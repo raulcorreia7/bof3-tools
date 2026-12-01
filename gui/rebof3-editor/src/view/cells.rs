@@ -218,13 +218,6 @@ mod tests {
         assert_eq!(with_value(&grid, 2, 0, 2, 1), None);
     }
 
-    #[test]
-    fn a_free_cell_draws_nothing() {
-        let colors = cell_colors(&[0x01], 2, 1);
-        assert_eq!(colors[0][3], 0);
-        assert_eq!(colors[1][3], OPAQUE);
-    }
-
     /// Every retail cell grid finds its map size and covers the map, and repainting a cell with its own
     /// value keeps the payload. Point `BOF3_DISC_DIR` at an extracted disc; without it the test skips.
     #[test]

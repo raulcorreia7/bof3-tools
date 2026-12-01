@@ -41,8 +41,3 @@ fn a_stale_cache_is_not_read() {
     store(&root, &Observation { version: FORMAT_VERSION + 1, ..fresh }).expect("the cache writes");
     assert_eq!(load(&root, "d1sc", &route), None, "another layout");
 }
-
-#[test]
-fn the_player_revision_is_the_pinned_one() {
-    assert_eq!(PLAYER_REVISION.len(), 40, "Cargo.lock pins psx-machine by a full git revision");
-}

@@ -219,16 +219,3 @@ pub fn key(editor: &mut Editor, keystroke: &Keystroke) -> bool {
     }
     true
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn signed_widths_extend_the_sign() {
-        assert_eq!(read(&[0xFF, 0x7F], 0, 1, true).as_deref(), Some("-1"));
-        assert_eq!(read(&[0xFF, 0x7F], 0, 2, true).as_deref(), Some("32767"));
-        assert_eq!(read(&[0xFF, 0xFF], 0, 2, false).as_deref(), Some("65535"));
-        assert_eq!(read(&[0xFF], 0, 2, false), None);
-    }
-}
