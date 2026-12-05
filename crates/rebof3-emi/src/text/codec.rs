@@ -19,10 +19,10 @@ pub enum Encoding {
     Ascii,
 }
 
-/// Punctuation that draws as one byte. The high slots `0x8D` and `0x8F` are spelled with the fullwidth characters,
-/// so each slot keeps its own spelling.
+/// Punctuation that draws as one byte, by what its font cell draws. The colon is the fullwidth `0x8F`; `0x8D` draws a
+/// wide shape that is not a comma and keeps its fullwidth comma spelling, so each slot keeps its own spelling.
 const PUNCTUATION: &[(u8, char)] =
-    &[(0x3A, ':'), (0x3B, ';'), (0x3C, ','), (0x3D, '-'), (0x3E, '.'), (0x5C, '?'), (0x5D, '!'), (0x8B, '+'), (0x8D, '\u{FF0C}'), (0x8E, '\''), (0x8F, '\u{FF1A}'), (0xFF, ' ')];
+    &[(0x3A, '('), (0x3B, ')'), (0x3C, ','), (0x3D, '-'), (0x3E, '.'), (0x5C, '?'), (0x5D, '!'), (0x8B, '+'), (0x8D, '\u{FF0C}'), (0x8E, '\''), (0x8F, '\u{FF1A}'), (0xFF, ' ')];
 
 /// Codes that take no operand, with their tags.
 const MESSAGE_SINGLE: &[(u8, &str)] = &[
@@ -232,4 +232,27 @@ pub fn name_field(text: &str, width: usize) -> Result<Vec<u8>> {
     }
     bytes.resize(width, 0);
     Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_bytes_of_the_parentheses_draw_them() {
+        assert_eq!(decode(Encoding::Message, &[0x3A, 0x73, 0x3B]), "(s)");
+        assert_eq!(encode(Encoding::Message, "(s)").unwrap(), [0x3A, 0x73, 0x3B]);
+        assert!(encode(Encoding::Message, ":").is_err());
+    }
+
+    #[test]
+    fn every_message_byte_survives_a_round_trip() {
+        let bytes: Vec<u8> = (0..=u8::MAX).collect();
+        for byte in bytes {
+            let raw = [byte, 0x41, 0x00];
+            assert_eq!(encode(Encoding::Message, &decode(Encoding::Message, &raw)).unwrap(), raw, "byte {byte:#04x}");
+        }
+        let text = decode(Encoding::Message, &[0x8D, 0x8F]);
+        assert_eq!(text, "\u{FF0C}\u{FF1A}");
+    }
 }

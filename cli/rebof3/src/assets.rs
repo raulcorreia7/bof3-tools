@@ -46,6 +46,7 @@ use rebof3_formats::map::terrain;
 use rebof3_formats::vab::soundfont;
 use rebof3_formats::vram::TextureImport;
 
+mod font;
 mod psyq;
 
 /// Exit codes: 0 success, 1 some payloads failed to write, 2 an error.
@@ -207,6 +208,7 @@ Types:
   characters         the eight playable characters as JSON
   character-sprites  the character sprites' palette tables as JSON
   sprite-sheet       a character sprites section as a PNG sheet and Aseprite JSON
+  font               the game's bitmap fonts as PNG atlas, BMFont, BDF, C header and JSON
 
 Every asset type has focused help: bof3 assets export <TYPE> --help.
 Export switches: -o/--output OUT, --load-arg HEX, --depth 4|8, --palette CLUT_BLOCK,
@@ -676,6 +678,7 @@ fn export_help(asset_type: &str) -> &'static str {
         "characters" => EXPORT_CHARACTERS_HELP,
         "character-sprites" => EXPORT_CHARACTER_SPRITES_HELP,
         "sprite-sheet" => EXPORT_SPRITE_SHEET_HELP,
+        "font" => font::EXPORT_FONT_HELP,
         _ => EXPORT_HELP,
     }
 }
@@ -907,6 +910,7 @@ fn bespoke_convert(direction: Direction, asset_type: &str, rest: &[String]) -> O
         (Direction::Import, "seq") => psyq::import_seq(rest),
         (Direction::Export, "terrain") => terrain_command(rest),
         (Direction::Export, "sprite-sheet") => export_sprite_sheet(rest),
+        (Direction::Export, "font") => font::export_font(rest),
         (Direction::Import, "sprite-sheet") => import_sprite_sheet(rest),
         (Direction::Import, "texture") => import_texture(rest),
         (Direction::Import, "emi") => import_emi(rest),
@@ -922,7 +926,7 @@ fn run_codec_op(direction: Direction, asset_type: &str, rest: &[String]) -> Resu
     let Some(op) = codec::find(asset_type).and_then(|codec| codec.op(direction)) else {
         return Err(Error::Usage(match direction {
             Direction::Export => format!(
-                "export has no {asset_type:?} direction; run `bof3 assets export --help` for texture, tim, palette, terrain, vag, vab, sequence, seq, sep, message, message-po, script, strings, characters, character-sprites and sprite-sheet"
+                "export has no {asset_type:?} direction; run `bof3 assets export --help` for texture, tim, palette, terrain, vag, vab, sequence, seq, sep, message, message-po, script, strings, characters, character-sprites, sprite-sheet and font"
             ),
             Direction::Import => {
                 format!("import has no {asset_type:?} direction; run `bof3 assets import --help` for the supported types")
