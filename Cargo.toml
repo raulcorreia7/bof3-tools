@@ -8,7 +8,6 @@
 [workspace]
 resolver = "3"
 members = [
-    "capi",
     "crates/rebof3-catalog",
     "crates/rebof3-emi",
     "crates/rebof3-formats",
@@ -46,7 +45,6 @@ bof3player = { git = "https://github.com/raulcorreia7/bof3-player.git", rev = "4
 psx-audio = { git = "https://github.com/raulcorreia7/bof3-player.git", rev = "4bea64d9bf5e4d720811c68e42f50cc3e132672b", version = "0.1.3", default-features = false }
 psx-cd = { git = "https://github.com/raulcorreia7/bof3-player.git", rev = "4bea64d9bf5e4d720811c68e42f50cc3e132672b", version = "0.1.3" }
 psx-formats = { git = "https://github.com/raulcorreia7/bof3-player.git", rev = "4bea64d9bf5e4d720811c68e42f50cc3e132672b", version = "0.1.3", default-features = false }
-psx-capi = { git = "https://github.com/raulcorreia7/bof3-player.git", rev = "4bea64d9bf5e4d720811c68e42f50cc3e132672b", version = "0.1.3" }
 psx-machine = { git = "https://github.com/raulcorreia7/bof3-player.git", rev = "4bea64d9bf5e4d720811c68e42f50cc3e132672b", version = "0.1.3" }
 clap = { version = "4.6.9", default-features = false, features = ["std", "derive", "error-context"] }
 serde = { version = "1.0.229", features = ["derive"] }
@@ -56,8 +54,6 @@ toml = { version = "1.2.2", default-features = false, features = ["parse", "serd
 gpui = "=0.2.2"
 glow = "0.18.0"
 khronos-egl = { version = "6.0.0", features = ["dynamic"] }
-cc = "1"
-cbindgen = { version = "=0.29.4", default-features = false }
 image = { version = "0.25.10", default-features = false }
 cpal = "0.18.2"
 # Pinned: its majors come quickly and change the API.
