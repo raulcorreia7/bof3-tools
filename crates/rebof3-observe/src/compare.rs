@@ -12,10 +12,9 @@ use psx_formats::gfx::texture::{Clut, Depth};
 use rebof3_emi::replay::scenes;
 use rebof3_emi::replay::{self, Vram};
 use rebof3_emi::texture::Code;
-use rebof3_emi::texture::scene::scene_joins;
+use rebof3_emi::texture::scene::{ActorSheet, scene_joins};
 use rebof3_emi::{Archive, Entry};
-use rebof3_formats::joins::joined_rows;
-use rebof3_formats::map::MapBundle;
+use rebof3_formats::joins::{joined_rows, scene_rules};
 use rebof3_formats::{Format, classify};
 
 use crate::{Error, Observation};
@@ -65,8 +64,8 @@ pub fn against_rules(observation: &Observation, image: &Path) -> Result<Vec<Comp
             }
         }
         if let Some(scene) = scenes::home(archive) {
-            let (vram, descriptors) = disc.replay(&scene);
-            for join in scene_joins(&scene, &vram, &descriptors, &disc.code(&scene)) {
+            let (vram, descriptors, actors) = disc.replay(&scene);
+            for join in scene_joins(&scene, &vram, &descriptors, &actors, &disc.code(&scene)) {
                 if let Some((owner, slot)) = join.texture.as_entry()
                     && owner == archive
                 {
@@ -130,8 +129,8 @@ pub fn coverage(observations: &[Observation], image: &Path) -> Result<Vec<Covera
         let archive_rule: HashMap<usize, String> = joined_rows(&archive, &loaded.entries, &payloads).into_iter().filter_map(|(slot, rows)| Some((slot, rows.into_iter().next()?.evidence))).collect();
         let scene = scenes::home(&archive);
         let scene_joins = scene.as_ref().map(|scene| {
-            let (vram, descriptors) = disc.replay(scene);
-            scene_joins(scene, &vram, &descriptors, &disc.code(scene))
+            let (vram, descriptors, actors) = disc.replay(scene);
+            scene_joins(scene, &vram, &descriptors, &actors, &disc.code(scene))
                 .into_iter()
                 .filter_map(|join| join.texture.as_entry().filter(|(owner, _)| *owner == archive).map(|(_, slot)| (slot, join.rule.evidence())))
                 .collect::<Vec<_>>()
@@ -207,8 +206,9 @@ impl Disc {
         code
     }
 
-    /// The scene's replayed VRAM and the tile descriptors of its area map bundles.
-    fn replay(&mut self, scene: &scenes::Scene) -> (Vram, Vec<u32>) {
+    /// The scene's replayed VRAM, the tile descriptors of its area map bundles and the actor sheets
+    /// of its area scene tables.
+    fn replay<'s>(&mut self, scene: &'s scenes::Scene) -> (Vram, Vec<u32>, Vec<ActorSheet<'s>>) {
         for path in scene.archives() {
             self.archive(path);
         }
@@ -218,18 +218,13 @@ impl Disc {
             let payloads = (0..archive.entries.len()).map(|slot| archive.payload(slot)).collect();
             Some(replay::Archive { entries: &archive.entries, payloads })
         });
-        let mut descriptors = Vec::new();
+        let (mut descriptors, mut actors) = (Vec::new(), Vec::new());
         for path in scene.archives() {
             let Some(Some(archive)) = loaded.get(path) else { continue };
             for (slot, entry) in archive.entries.iter().enumerate() {
-                let payload = archive.payload(slot);
-                if classify(entry, payload) == Format::AreaMapBundle
-                    && let Ok(bundle) = MapBundle::decode(payload)
-                {
-                    descriptors.extend(bundle.descriptors());
-                }
+                scene_rules(path, entry, archive.payload(slot), &mut descriptors, &mut actors);
             }
         }
-        (vram, descriptors)
+        (vram, descriptors, actors)
     }
 }

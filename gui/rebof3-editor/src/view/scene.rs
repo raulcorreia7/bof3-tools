@@ -7,8 +7,7 @@ use rebof3_emi::replay::scenes::{self, Scene};
 use rebof3_emi::replay::{self, Region, Vram};
 use rebof3_emi::texture::Code;
 use rebof3_emi::texture::scene::{Join, scene_joins};
-use rebof3_formats::map::MapBundle;
-use rebof3_formats::{Format, classify};
+use rebof3_formats::joins::scene_rules;
 
 use crate::project::{ArchivePath, Project};
 
@@ -50,20 +49,17 @@ pub fn replay(project: &mut Project, scene: &Scene) -> Rc<Replayed> {
         Some(replay::Archive { entries: tables.get(path)?, payloads })
     });
     let mut descriptors = Vec::new();
+    let mut actors = Vec::new();
     let mut code = Vec::new();
     for path in scene.archives() {
         let Some(loaded) = project.loaded(&ArchivePath(path.to_string())) else { continue };
         for (index, entry) in project.entries_of(loaded).iter().enumerate() {
             let payload = project.payload(loaded, index);
             code.push(Code { archive: path, slot: index, ram: entry.ram_ptr, bytes: payload });
-            if classify(entry, payload) == Format::AreaMapBundle
-                && let Ok(bundle) = MapBundle::decode(payload)
-            {
-                descriptors.extend(bundle.descriptors());
-            }
+            scene_rules(path, entry, payload, &mut descriptors, &mut actors);
         }
     }
-    let joins = scene_joins(scene, &vram, &descriptors, &code);
+    let joins = scene_joins(scene, &vram, &descriptors, &actors, &code);
     let regions = vram.regions();
     Rc::new(Replayed { scene: scene.clone(), vram, regions, joins, revision: project.revision() })
 }

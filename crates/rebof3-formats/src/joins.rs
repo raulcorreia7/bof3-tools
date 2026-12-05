@@ -9,8 +9,10 @@ use std::collections::HashMap;
 use rebof3_emi::texture as draw;
 
 use crate::clut;
+use crate::formation;
 use crate::map::MapBundle;
 use crate::registry::{Format, classify};
+use crate::scene::SceneTable;
 use crate::vram::RowUse;
 
 /// The palette rows each texture of one archive is drawn with, keyed by texture slot.
@@ -97,4 +99,27 @@ fn push_row(rows: &mut HashMap<usize, Vec<RowUse>>, source: &str, join: draw::Jo
         words: words.to_vec(),
         evidence,
     });
+}
+
+/// The rule inputs one entry of `archive` gives a replayed scene: an area map bundle's tile
+/// descriptors, and an area scene table's actor sprite sheets. Actors start from cleared work flags
+/// (`Actor_ResetMotion`), so their CLUT is the one `formation::placement` gives an enemy.
+pub fn scene_rules<'a>(archive: &'a str, entry: &rebof3_emi::Entry, payload: &[u8], descriptors: &mut Vec<u32>, actors: &mut Vec<draw::scene::ActorSheet<'a>>) {
+    match classify(entry, payload) {
+        Format::AreaMapBundle => {
+            if let Ok(bundle) = MapBundle::decode(payload) {
+                descriptors.extend(bundle.descriptors());
+            }
+        }
+        Format::AreaActorDefsTable => {
+            let Ok(table) = SceneTable::decode(payload) else { return };
+            for record in table.records() {
+                let placement = formation::placement(record);
+                let (column, row) = placement.texture_page();
+                let (Ok(column), Ok(row)) = (u16::try_from(column), u16::try_from(row)) else { continue };
+                actors.push(draw::scene::ActorSheet { archive, id: record.id, page: (column, row), row: row + u16::from(placement.row), clut: placement.clut(), depth: placement.depth() });
+            }
+        }
+        _ => {}
+    }
 }
