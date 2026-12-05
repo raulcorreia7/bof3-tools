@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
-use rebof3_observe::compare::{self, Comparison, Verdict};
+use rebof3_observe::compare::{self, Comparison, Coverage, Verdict};
 use rebof3_observe::{Observation, ObserveInput, Progress, Route, cache};
 
 use crate::disc::{IMAGE_DIR, find_disc_image};
@@ -26,19 +26,23 @@ in ROOT/build/cache/observe/<disc sha>/<route>.json and rebuilt when the route o
 machine changes.
 
 Usage: bof3 observe --route NAME|FILE.toml [-i IMAGE.cue] [--root DIR] [--force] [-q]
+       bof3 observe --coverage [-i IMAGE.cue] [--root DIR]
 
 Options:
-  -r, --route NAME   a built-in route (new-game) or a route file (required)
+  -r, --route NAME   a built-in route (new-game, areas, menus, bosses) or a route file
   -i, --input PATH   disc image or .cue sheet (default: the image in inputs/external)
       --root DIR     the project folder whose build/cache holds the result
                      (default: the current folder)
       --force        run the route even when a fresh cache exists
+      --coverage     after the route, if any, list every type-3 upload of the disc
+                     with the draw or rule that joins it, from every cached route
   -q, --quiet        print the summary only, no progress
   -h, --help         print this text
 
 Examples:
   bof3 observe --route new-game
   bof3 observe --route new-game -i \"Breath of Fire III (USA).cue\" --root my-mod
+  bof3 observe --coverage --root my-mod
 ";
 
 #[derive(Default)]
@@ -48,6 +52,7 @@ struct Options {
     root: Option<PathBuf>,
     force: bool,
     quiet: bool,
+    coverage: bool,
 }
 
 pub fn main(args: Vec<OsString>) -> ExitCode {
@@ -66,27 +71,41 @@ fn run(args: Vec<OsString>) -> Result<(), String> {
         return Ok(());
     }
     let options = parse(&args)?;
-    let route = route(options.route.as_deref().ok_or("pass --route NAME; run `bof3 observe --help`")?)?;
+    if options.route.is_none() && !options.coverage {
+        return Err("pass --route NAME or --coverage; run `bof3 observe --help`".into());
+    }
     let current = env::current_dir().map_err(|error| error.to_string())?;
-    let image = match options.input {
+    let image = match options.input.clone() {
         Some(image) => image,
         None => find_disc_image(&current).map_err(|error| format!("{error}. Put the CUE/BIN set in {IMAGE_DIR}/ or pass -i IMAGE."))?,
     };
-    let root = options.root.unwrap_or(current);
+    let root = options.root.clone().unwrap_or(current);
     let disc_sha = rebof3_observe::disc_sha(&image).map_err(|error| error.to_string())?;
+    if let Some(name) = options.route.as_deref() {
+        observe(&route(name)?, &image, &root, &disc_sha, &options)?;
+    }
+    if options.coverage {
+        let observations = cache::load_all(&root, &disc_sha);
+        let found = compare::coverage(&observations, &image).map_err(|error| error.to_string())?;
+        print!("{}", coverage(&observations, &found));
+    }
+    Ok(())
+}
 
-    let cached = if options.force { None } else { cache::load(&root, &disc_sha, &route) };
+/// Runs `route`, or reads its fresh cache, and prints what it observed and how it compares with the rules.
+fn observe(route: &Route, image: &Path, root: &Path, disc_sha: &str, options: &Options) -> Result<(), String> {
+    let cached = if options.force { None } else { cache::load(root, disc_sha, route) };
     let observation = match cached {
         Some(observation) => {
             if !options.quiet {
-                eprintln!("fresh cache: {}", cache::path(&root, &disc_sha, &route.name).display());
+                eprintln!("fresh cache: {}", cache::path(root, disc_sha, &route.name).display());
             }
             observation
         }
         None => {
             let quiet = options.quiet;
             let started = Instant::now();
-            let mut observation = rebof3_observe::run(ObserveInput { image: &image, route: &route, disc_sha: &disc_sha }, |progress: Progress| {
+            let mut observation = rebof3_observe::run(ObserveInput { image, route, disc_sha }, |progress: Progress| {
                 if !quiet && progress.frame.is_multiple_of(PROGRESS_FRAMES) {
                     eprint!("\rframe {} of {}", progress.frame, progress.frames);
                     let _ = std::io::stderr().flush();
@@ -98,7 +117,7 @@ fn run(args: Vec<OsString>) -> Result<(), String> {
             if !quiet {
                 eprintln!();
             }
-            let path = cache::store(&root, &observation).map_err(|error| error.to_string())?;
+            let path = cache::store(root, &observation).map_err(|error| error.to_string())?;
             if !quiet {
                 eprintln!("wrote {}", path.display());
             }
@@ -106,7 +125,7 @@ fn run(args: Vec<OsString>) -> Result<(), String> {
         }
     };
     print!("{}", summary(&observation));
-    let comparisons = compare::against_rules(&observation, &image).map_err(|error| error.to_string())?;
+    let comparisons = compare::against_rules(&observation, image).map_err(|error| error.to_string())?;
     print!("{}", rules(&comparisons));
     Ok(())
 }
@@ -137,6 +156,31 @@ fn summary(observation: &Observation) -> String {
     out.push_str(&format!("{} entries observed in {} archives; {} ways drawn, {named} of {indexed} CLUT rows named\n", coverage.values().sum::<usize>(), coverage.len(), observation.textures.len(),));
     for (archive, entries) in coverage {
         out.push_str(&format!("  {archive}  {entries}\n"));
+    }
+    if !observation.missed.is_empty() {
+        let missed: Vec<String> = observation.missed.iter().map(u32::to_string).collect();
+        out.push_str(&format!("steps the game never reached: {}\n", missed.join(" ")));
+    }
+    if observation.restarts > 0 {
+        out.push_str(&format!("{} new boots: after a fresh sweep's step, or for a step that stalled or halted\n", observation.restarts));
+    }
+    out
+}
+
+/// The disc's type-3 uploads: how many are joined, by what source, and every one that is not, with the reason.
+fn coverage(observations: &[Observation], found: &[Coverage]) -> String {
+    let routes: Vec<&str> = observations.iter().map(|observation| observation.route.as_str()).collect();
+    let joined = found.iter().filter(|upload| upload.join.is_ok()).count();
+    let observed = found.iter().filter(|upload| upload.join.as_ref().is_ok_and(|join| join.starts_with("observed"))).count();
+    let mut out = format!(
+        "coverage: {joined} of {} type-3 uploads joined, {observed} by a draw of the cached routes ({})\n",
+        found.len(),
+        if routes.is_empty() { "none".to_string() } else { routes.join(", ") }
+    );
+    for upload in found {
+        if let Err(reason) = &upload.join {
+            out.push_str(&format!("  {} #{}: {reason}\n", upload.archive, upload.slot));
+        }
     }
     out
 }
@@ -170,6 +214,7 @@ fn parse(args: &[OsString]) -> Result<Options, String> {
         match flag {
             "-q" | "--quiet" => options.quiet = true,
             "--force" => options.force = true,
+            "--coverage" => options.coverage = true,
             "-r" | "--route" | "-i" | "--input" | "--root" => {
                 index += 1;
                 let value = args.get(index).and_then(|value| value.to_str()).ok_or_else(|| format!("option {flag} needs a value; run `bof3 observe --help`"))?;

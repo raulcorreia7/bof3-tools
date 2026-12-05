@@ -103,8 +103,8 @@ The counts are the US disc's 6,344 entries in 880 archives. "Retail" tests skip 
 
 ## Observed draws
 
-The Texture view uses the game's own draws as evidence. **Routes → Run new-game** boots the disc image
-in `psx-machine` and plays a button script (`crates/rebof3-observe/routes/*.toml`) in a background
+The Texture view uses the game's own draws as evidence. **Routes → Run NAME** boots the disc image
+in `psx-machine` and plays a route (`crates/rebof3-observe/routes/*.toml`) in a background
 thread, with its progress and **Cancel** on the Routes line; the window keeps working. While it runs,
 `rebof3-observe` follows the files the game reads (`Setloc`), names the type-3 entry each 32×32 upload
 came from, and joins every textured draw to the entry whose uploads wrote all the VRAM words its page
@@ -125,10 +125,18 @@ of the nearest folder above the disc folder. Results are a cache, never project 
 bof3-player revision (from `Cargo.lock`), another route text or another file layout is not read.
 `bof3 observe` writes the same file ([command line](cli.md#observe)).
 
-The `new-game` route runs 8,100 frames in about 16 s in a release build: 14 entries in 6 archives.
-It reads `BOSS/BOSS001` for the first battle and never `BATTLE/BATL_DRA`, which only battle overlay
-15 streams (`Battle_LoadDraArchive`); that archive needs a route that reaches a normal battle. Where
-a rule and a draw both name a row (14 rows), 10 agree; the depths agree everywhere.
+A route is a button script, and a route that must reach many scenes also sweeps the game's own
+requests through RAM: at each step it writes the fields field code writes before a request (an area
+id and `GAME_REQUEST_AREA_CHANGE`, an encounter and `GAME_REQUEST_BATTLE`, a menu request), every
+frame until a game variable shows the request taken. A step the game does not take, or one that
+stops the machine, is played again from a new boot that replays the frames before the sweep, then
+skipped; the cache lists the steps never reached. An evidence line names the step
+(`route areas step 37`).
+
+ROUTES_TABLE
+
+`bof3 observe --coverage` lists every type-3 upload with the draw or rule that joins it, from every
+cached route, and the reason for each one nothing joins ([command line](cli.md#observe)).
 
 ## Shell
 

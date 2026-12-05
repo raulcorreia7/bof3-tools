@@ -52,13 +52,15 @@ depends on `bof3player` for the SPU envelope steps.
 
 The game's own draws as evidence for the texture joins. It is not a format and no format imports
 it. `run` boots the disc image in `psx-machine` (bof3-player, pinned by revision with the other
-bof3-player crates), plays a `Route` (a TOML button script, `routes/*.toml`), and joins the GPU log
+bof3-player crates), plays a `Route` (a TOML button script with RAM-write sweeps, `routes/*.toml`;
+a step the game does not take boots the machine again), and joins the GPU log
 to the EMI entries: `sources` maps each `Setloc` to the file read and each 32×32 upload to the
 type-3 entry that holds it; `record` keeps an owner for every VRAM word and proves an entry's depth
 when one entry wrote every word a textured draw samples. `cache` keeps the result per disc and route
-below `build/cache/observe/`, and `compare` sets it against the archive and scene rules. A run uses
+below `build/cache/observe/`, and `compare` sets it against the archive and scene rules and lists
+every type-3 upload of the disc with what joins it (`coverage`). A run uses
 one thread. The retail test (`tests/retail.rs`, `BOF3_DISC_IMAGE`) pins the `new-game` route's
-counts and its comparison with the rules. The editor and `bof3 observe` use it.
+counts, its comparison with the rules and the disc's joined uploads. The editor and `bof3 observe` use it.
 
 ## rebof3-assets
 

@@ -112,8 +112,15 @@ impl Recorder {
         uses
     }
 
-    /// Joins one frame's GPU log.
-    pub fn log(&mut self, log: &[Logged]) {
+    /// Starts over from an empty VRAM, for a new machine; the uses found so far stay.
+    pub fn restart(&mut self) {
+        self.vram.fill(0);
+        self.owner.fill(NOBODY);
+        self.seen.clear();
+    }
+
+    /// Joins one frame's GPU log; `offset` turns the machine's frames into the route's.
+    pub fn log(&mut self, log: &[Logged], offset: u64) {
         for logged in log {
             match &logged.command {
                 Command::Upload { rect, pixels } => {
@@ -160,7 +167,7 @@ impl Recorder {
                     }
                     self.seen.clear();
                 }
-                Command::Draw(draw) => self.draw(logged.frame, draw),
+                Command::Draw(draw) => self.draw(logged.frame + offset, draw),
                 _ => {}
             }
         }

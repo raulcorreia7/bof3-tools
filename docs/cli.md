@@ -175,15 +175,26 @@ rerun only those steps; the others keep their files and index rows. `assets` nee
 
 ## observe
 
-`observe --route NAME|FILE.toml [-i IMAGE] [--root DIR] [--force] [-q]` boots the disc image in
-`psx-machine`, plays the route's buttons and records which depth and CLUT row the game draws each
+`observe --route NAME|FILE.toml [-i IMAGE] [--root DIR] [--force] [-q] [--coverage]` boots the disc
+image in `psx-machine`, plays the route and records which depth and CLUT row the game draws each
 texture upload with ([editor](editor.md#observed-draws)). The result goes to
 `DIR/build/cache/observe/<disc sha256>/<route>.json` (`DIR` defaults to the current folder; pass the
 editor's project folder to share it); a fresh cache is read instead of running again unless
-`--force`. The command prints the entries observed by archive and every row where a draw rule and
-the draws disagree. A route is a TOML file: `name`, `frames` and `[[press]]` tables with `buttons`,
-`from`, `until`, `every` and `hold`; `new-game` is built in.
+`--force`. The command prints the entries observed by archive, the sweep steps the game never
+reached, and every row where a draw rule and the draws disagree. `--coverage`, with or without a
+route, then lists every type-3 upload of the disc that no cached draw and no rule joins, with the
+reason. `new-game`, `areas`, `menus` and `bosses` are built in.
+
+A route is a TOML file: `name`, `frames`, `[[press]]` tables with `buttons`, `from`, `until`,
+`every` and `hold`, and `[[sweep]]` tables. A sweep runs one step every `every` frames from frame
+`at`, one per value of `values` (or `range = [first, end]`); each step writes its `[[sweep.write]]`
+tables (`address`, `width` 1, 2 or 4, and `value`, else the step's value) before the frame runs.
+With `until = { address, width, value }` the writes repeat every frame of the step until that RAM
+holds `value` (else the step's value); a step that never gets there, or that stops the machine, is
+played again from a new boot, then skipped. `fresh = true` starts every step after the first from a
+new boot. The built-in routes are the examples.
 
 ```sh
 target/release/bof3 observe --route new-game --root my-mod
+target/release/bof3 observe --route areas --coverage --root my-mod
 ```

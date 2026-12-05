@@ -946,6 +946,7 @@ mod tests {
             palette,
             words: vec![0x1234; if bits == 4 { 16 } else { 256 }],
             frame: 7000 + draws,
+            step: None,
             opcode: 0x2C,
             draws,
             area: [896, 256, 960, 512],
@@ -965,6 +966,8 @@ mod tests {
             uploads: 0,
             attributed_uploads: 0,
             textured_draws: 0,
+            missed: Vec::new(),
+            restarts: 0,
             textures,
         }
     }

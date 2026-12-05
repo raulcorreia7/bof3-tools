@@ -19,7 +19,7 @@ pub mod record;
 pub mod route;
 pub mod sources;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -37,7 +37,7 @@ use sources::Sources;
 /// The bof3-player revision of the machine that made an observation (`Cargo.lock`).
 pub const PLAYER_REVISION: &str = env!("BOF3_PLAYER_REVISION");
 /// The layout of [`Observation`]; a cache with another number is rebuilt.
-pub const FORMAT_VERSION: u32 = 1;
+pub const FORMAT_VERSION: u32 = 2;
 /// Instructions one frame may run before the run counts as stuck: at the machine's two cycles per
 /// instruction and 33.8688 MHz, about three seconds of game time.
 const FRAME_BUDGET: u64 = 50_000_000;
@@ -96,6 +96,8 @@ pub struct Texture {
     pub words: Vec<u16>,
     /// The frame of the first draw.
     pub frame: u64,
+    /// The route's sweep step value at the first draw, such as the area it requested.
+    pub step: Option<u32>,
     /// The `GP0` command byte of the first draw.
     pub opcode: u8,
     /// Draws seen; a draw repeated in one VRAM state counts once per state it is seen in.
@@ -133,7 +135,10 @@ impl Texture {
 
     /// One line of evidence: the route, the frame and the draw command.
     pub fn evidence(&self, route: &str) -> String {
-        format!("observed: route {route}, frame {}, GP0({:02X}h)", self.frame, self.opcode)
+        match self.step {
+            Some(step) => format!("observed: route {route} step {step}, frame {}, GP0({:02X}h)", self.frame, self.opcode),
+            None => format!("observed: route {route}, frame {}, GP0({:02X}h)", self.frame, self.opcode),
+        }
     }
 }
 
@@ -162,6 +167,13 @@ pub struct Observation {
     pub attributed_uploads: u64,
     /// Textured draws.
     pub textured_draws: u64,
+    /// Sweep steps the game never reached, such as an area request it did not take.
+    #[serde(default)]
+    pub missed: Vec<u32>,
+    /// Times the machine was booted again: for a step that stalled or halted, or after a step of a
+    /// fresh sweep.
+    #[serde(default)]
+    pub restarts: usize,
     /// Every entry the draws proved, each way it was drawn, most-drawn first.
     pub textures: Vec<Texture>,
 }
@@ -174,7 +186,7 @@ impl Observation {
 
     /// Entries observed, by archive.
     pub fn coverage(&self) -> BTreeMap<&str, usize> {
-        let mut entries: BTreeMap<&str, std::collections::BTreeSet<usize>> = BTreeMap::new();
+        let mut entries: BTreeMap<&str, BTreeSet<usize>> = BTreeMap::new();
         for texture in &self.textures {
             entries.entry(&texture.archive).or_default().insert(texture.slot);
         }
@@ -213,17 +225,55 @@ pub struct ObserveInput<'a> {
 /// [`Error::Cancelled`] when `progress` says stop.
 pub fn run(input: ObserveInput, mut progress: impl FnMut(Progress) -> bool) -> Result<Observation, Error> {
     let ObserveInput { image, route, disc_sha } = input;
-    let mut machine = Machine::boot_image(image).map_err(|error| Error::Disc(error.to_string()))?;
+    let boot = || Machine::boot_image(image).map_err(|error| Error::Disc(error.to_string()));
+    let mut machine = boot()?;
     let disc = psx_cd::Image::open(image).map_err(|error| Error::Disc(error.to_string()))?;
     let mut recorder = Recorder::new(Sources::new(disc).map_err(|error| Error::Disc(error.to_string()))?);
-    while machine.frame() < route.frames {
+    let mut reached = BTreeSet::new();
+    // A step the game does not reach, or a halt inside one, restarts the machine: it plays the
+    // route's prefix again and resumes at that step once, then at the next one. A fresh sweep
+    // restarts after every step.
+    let mut retried = BTreeSet::new();
+    let mut restarts = 0;
+    let mut resume: Option<u64> = None;
+    let mut offset = 0;
+    let mut frame = 0;
+    while frame < route.frames {
+        machine.kernel_mut().buttons = route.buttons(frame);
+        for write in route.writes(frame, machine.ram()) {
+            machine.write_ram(write.address, &write.bytes());
+        }
         let next = machine.frame() + 1;
-        machine.kernel_mut().buttons = route.buttons(machine.frame());
-        machine.run_until(|machine| machine.frame() >= next, FRAME_BUDGET).map_err(|halt| Error::Halt { frame: machine.frame(), reason: halt.to_string() })?;
-        recorder.sources.follow(&machine.bus().cdrom.commands);
-        let log = machine.bus_mut().gpu.take_log();
-        recorder.log(&log);
-        if !progress(Progress { frame: machine.frame(), frames: route.frames }) {
+        let halt = machine.run_until(|machine| machine.frame() >= next, FRAME_BUDGET).err();
+        let stalled = match halt {
+            Some(halt) => Some(route.checked_step(frame).ok_or_else(|| Error::Halt { frame, reason: halt.to_string() })?.0),
+            None => {
+                reached.extend(route.reached(frame, machine.ram()));
+                recorder.sources.follow(&machine.bus().cdrom.commands, offset);
+                let log = machine.bus_mut().gpu.take_log();
+                recorder.log(&log, offset);
+                route.step_ending(frame).filter(|(_, value)| !reached.contains(value)).map(|(start, _)| start)
+            }
+        };
+        let restart = match stalled {
+            Some(start) if retried.insert(start) => Some(Some(start)),
+            Some(start) => Some(route.step_after(start)),
+            None => route.fresh_after(frame).map(Some),
+        };
+        frame = machine.frame() + offset;
+        if let Some(target) = restart {
+            let Some(target) = target else { break };
+            machine = boot()?;
+            recorder.restart();
+            recorder.sources.restart();
+            restarts += 1;
+            (resume, offset, frame) = (Some(target), 0, 0);
+        } else if let Some(target) = resume
+            && Some(frame) == route.checked_from()
+        {
+            (resume, offset, frame) = (None, target - frame, target);
+        }
+        if !progress(Progress { frame: resume.unwrap_or(frame), frames: route.frames }) {
             return Err(Error::Cancelled);
         }
     }
@@ -249,6 +299,7 @@ pub fn run(input: ObserveInput, mut progress: impl FnMut(Progress) -> bool) -> R
                 }),
                 words: used.words,
                 frame: used.frame,
+                step: route.step_at(used.frame),
                 opcode: used.opcode,
                 draws: used.draws,
                 area: used.area,
@@ -261,12 +312,14 @@ pub fn run(input: ObserveInput, mut progress: impl FnMut(Progress) -> bool) -> R
         route_sha: route.sha.clone(),
         disc_sha: disc_sha.to_string(),
         player_revision: PLAYER_REVISION.to_string(),
-        frames: machine.frame(),
+        frames: frame,
         seconds: 0.0,
         files: recorder.sources.files.iter().map(|file| file.path.clone()).collect(),
         uploads: recorder.uploads.total,
         attributed_uploads: recorder.uploads.attributed,
         textured_draws: recorder.textured_draws,
+        missed: route.checked_steps().filter(|step| !reached.contains(step)).collect(),
+        restarts,
         textures,
     })
 }

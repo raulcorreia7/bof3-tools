@@ -86,9 +86,14 @@ impl Sources {
         Ok(Self { image, disc, files: Vec::new(), by_path: HashMap::new(), chunks: HashMap::new(), seen: 0 })
     }
 
+    /// Follows a new machine; the files read so far stay indexed.
+    pub fn restart(&mut self) {
+        self.seen = 0;
+    }
+
     /// Reads the `Setloc` commands added to `commands` since the last call, and indexes each EMI
-    /// file they point into the first time.
-    pub fn follow(&mut self, commands: &[CommandRecord]) {
+    /// file they point into the first time; `offset` turns the machine's frames into the route's.
+    pub fn follow(&mut self, commands: &[CommandRecord], offset: u64) {
         let start = self.seen.min(commands.len());
         self.seen = commands.len();
         for record in &commands[start..] {
@@ -109,7 +114,7 @@ impl Sources {
                 Some(&file) => file,
                 None => self.index(&entry, path),
             };
-            self.files[file].last_read = record.frame;
+            self.files[file].last_read = record.frame + offset;
         }
     }
 

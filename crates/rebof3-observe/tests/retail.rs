@@ -3,7 +3,7 @@
 
 mod support;
 
-use rebof3_observe::compare::{Verdict, against_rules};
+use rebof3_observe::compare::{self, Verdict, against_rules};
 use rebof3_observe::{ObserveInput, Route, disc_sha, run};
 
 /// EMI files the route reads.
@@ -17,6 +17,9 @@ const ROWS_NAMED: usize = 41;
 /// Rule rows that a draw also names, and of those the ones the draws agree with.
 const RULE_ROWS: usize = 29;
 const RULE_ROWS_AGREEING: usize = 15;
+/// Type-3 uploads on the disc, and those a rule or the route's draws join.
+const UPLOADS: usize = 593;
+const UPLOADS_JOINED: usize = 253;
 
 #[test]
 fn the_new_game_route_proves_texture_depths_and_rows() {
@@ -73,4 +76,12 @@ fn the_new_game_route_proves_texture_depths_and_rows() {
     // area's sheet, which the draws of page (448, 256) use as rows 486 and 488; ten are portrait rows the
     // route never draws (it shows one portrait).
     assert!(comparisons.iter().all(|comparison| !matches!(comparison.verdict, Verdict::OtherDepth(_))));
+
+    let uploads = compare::coverage(std::slice::from_ref(&observation), &image).expect("the archives read");
+    assert_eq!(uploads.len(), UPLOADS);
+    assert_eq!(uploads.iter().filter(|upload| upload.join.is_ok()).count(), UPLOADS_JOINED);
+    let drawn = uploads.iter().find(|upload| upload.archive == "BIN/WORLD00/AREA024.EMI" && upload.slot == 7).expect("the terrain sheet is listed");
+    assert!(drawn.join.as_ref().is_ok_and(|join| join.starts_with("observed: route new-game")), "{:?}", drawn.join);
+    let unread = uploads.iter().find(|upload| upload.archive == "BIN/ETC/STATUS.EMI" && upload.slot == 1).expect("the status menu sheet is listed");
+    assert!(unread.join.as_ref().is_err_and(|reason| reason.starts_with("no route reads its archive")), "{:?}", unread.join);
 }
