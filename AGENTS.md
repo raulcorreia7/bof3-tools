@@ -12,7 +12,6 @@ It is a Cargo workspace with one CLI, `bof3`, and one editor, `bof3-edit`. Read 
 | `crates/rebof3-emi/`     | The EMI archive reader and writer                                | [docs/crates.md](docs/crates.md#rebof3-emi) |
 | `crates/rebof3-formats/` | The format registry, `classify` and the coverage table          | [docs/crates.md](docs/crates.md#rebof3-formats) |
 | `crates/rebof3-assets/`  | Asset conversion and the extract-all output                      | [docs/assets.md](docs/assets.md)           |
-| `capi/`                  | The C ABI over the library crates                                | [docs/c-api.md](docs/c-api.md)             |
 | `crates/rebof3-catalog/` | The editor's catalog, record layouts and edit store, with no GUI and no file access | [docs/crates.md](docs/crates.md) |
 | `crates/rebof3-observe/` | The disc run on a route: how the game draws each texture       | [docs/crates.md](docs/crates.md#rebof3-observe) |
 | `crates/psx-render/`  | Field scenes drawn offscreen with OpenGL ES or in software       | [ADR 0003](docs/adr/0003-area-3d-rendering.md) |
