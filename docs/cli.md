@@ -137,7 +137,7 @@ payload that holds text writes `text/<disc path without .EMI>/<slot>.bin`, `<slo
 
 | Operation | Verbs                                                                                                                                                                                     |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Export    | `terrain` (glTF or OBJ), `soundfont`, `tables`, `encounters`, and `export` for `texture`, `palette`, `terrain`, `vag`, `sequence`, `message`, `message-po`, `script`, `strings`, `characters` or `character-sprites` |
+| Export    | `terrain` (glTF or OBJ), `soundfont`, `tables`, `encounters`, and `export` for `texture`, `palette`, `terrain`, `vag`, `sequence`, `message`, `message-po`, `script`, `strings`, `characters`, `character-sprites` or `font` |
 | Import    | `import` for `texture`, `palette`, `terrain`, `vag`, `table`, `encounters`, `layout`, `emi`, `sequence`, `disc`, `soundfont`, `message`, `message-po`, `script`, `strings`, `characters` or `character-sprites`      |
 
 Each verb has focused help with its own switches and defaults, for example
