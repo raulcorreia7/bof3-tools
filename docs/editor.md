@@ -78,7 +78,7 @@ The counts are the US disc's 6,344 entries in 880 archives. "Retail" tests skip 
 
 | Format | Entries | View | Edit | Round-trip test | Gap or reason |
 | ------ | ------: | ---- | ---- | --------------- | ------------- |
-| VRAM texture upload (type 3) | 593 | Texture: 4, 8 or 16 bpp, opened at the depth and row a route saw the game draw it with, else a row a rule joins in the scene that loads it, else 16 bpp with the reason; a ranked suggestion or a chosen row; export and import a TIM; VRAM: the scene's whole frame buffer, each region labelled by its entry, any region decoded at any depth with any CLUT row of the scene, exported as PNG | paint texels | retail: words back to the payload, 593/593; every upload of an archive a default scene loads shows in VRAM, except FIRST entry 4 | 245 of 593 are joined, among them `BATL_DRA` entry 0, `BATL_OVR` entry 1, 32 `BMAGIC` effects (a literal page and CLUT in the effect's overlay) and the menu portrait sheets (`Menu_DrawPortrait`'s atlas, read from the overlay); the battle icon page (256, 256) of `func_801D7D10` is written by no upload, and the scenario controllers' sites (`SCENA00`) draw over whichever area is loaded, so neither joins; the `new-game` route observes 14 entries (see [Observed draws](#observed-draws)); the rest show a suggestion, never applied. FIRST entry 12 covers all of entry 4. `SCENA17` and `ENDKANJI` replay in the two Ending scenes (`Scene_EnterSaveArea`, then `func_801F77B4`'s stream); palettes actors stage with `GFX_LoadPalette` are not replayed |
+| VRAM texture upload (type 3) | 593 | Texture: 4, 8 or 16 bpp, opened at the depth and row a route saw the game draw it with, else a row a rule joins in the scene that loads it, else 16 bpp with the reason; a ranked suggestion or a chosen row; export and import a TIM; VRAM: the scene's whole frame buffer, each region labelled by its entry, any region decoded at any depth with any CLUT row of the scene, exported as PNG | paint texels | retail: words back to the payload, 593/593; every upload of an archive a default scene loads shows in VRAM, except FIRST entry 4 | 316 of 593 are joined with the built-in routes cached (253 with `new-game` alone), the rules among them `BATL_DRA` entry 0, `BATL_OVR` entry 1, 32 `BMAGIC` effects (a literal page and CLUT in the effect's overlay) and the menu portrait sheets (`Menu_DrawPortrait`'s atlas, read from the overlay); the battle icon page (256, 256) of `func_801D7D10` is written by no upload, and the scenario controllers' sites (`SCENA00`) draw over whichever area is loaded, so neither joins; the built-in routes draw 267 (see [Observed draws](#observed-draws); `bof3 observe --coverage` lists the rest with the reason); the rest show a suggestion, never applied. FIRST entry 12 covers all of entry 4. `SCENA17` and `ENDKANJI` replay in the two Ending scenes (`Scene_EnterSaveArea`, then `func_801F77B4`'s stream); palettes actors stage with `GFX_LoadPalette` are not replayed |
 | CLUT block | 620 | Palette, Decoded; VRAM: where the scene's palette upload puts it | colour channels and STP bit | retail: an edit rewrites only its colour word, 620/620 blocks | none |
 | VRAM layout (type 3 and CLUT block) | 593 + 620 | Layout: the scene's texture and palette placements as labelled rectangles in the frame buffer, with each entry's depth, the draw sites that read it and its collisions in red | move a texture by column and row (its load argument), or a bank by its palette-arena address; back to the disc's value | retail: AREA024 lays out, and a move and its reverse rebuild the archive byte for byte; synthetic: moves, undo, save and rebuild | a placement the game sets in code cannot move and is shown grey with its reason: palette words of a compressed bank, uploads by named code. Draw sites in the executable and overlays name pages and rows as literals; a move changes the data only |
 | VAB header (type 6) | 1,020 | Sound: samples, programs and tones; Tables: bank, programs, tones | master volume and pan, every program and tone field | retail: every sheet rewrites its bytes | none; the counts and sizes that lay out the header are not editable |
@@ -103,8 +103,8 @@ The counts are the US disc's 6,344 entries in 880 archives. "Retail" tests skip 
 
 ## Observed draws
 
-The Texture view uses the game's own draws as evidence. **Routes → Run new-game** boots the disc image
-in `psx-machine` and plays a button script (`crates/rebof3-observe/routes/*.toml`) in a background
+The Texture view uses the game's own draws as evidence. **Routes → Run NAME** boots the disc image
+in `psx-machine` and plays a route (`crates/rebof3-observe/routes/*.toml`) in a background
 thread, with its progress and **Cancel** on the Routes line; the window keeps working. While it runs,
 `rebof3-observe` follows the files the game reads (`Setloc`), names the type-3 entry each 32×32 upload
 came from, and joins every textured draw to the entry whose uploads wrote all the VRAM words its page
@@ -125,10 +125,28 @@ of the nearest folder above the disc folder. Results are a cache, never project 
 bof3-player revision (from `Cargo.lock`), another route text or another file layout is not read.
 `bof3 observe` writes the same file ([command line](cli.md#observe)).
 
-The `new-game` route runs 8,100 frames in about 16 s in a release build: 14 entries in 6 archives.
-It reads `BOSS/BOSS001` for the first battle and never `BATTLE/BATL_DRA`, which only battle overlay
-15 streams (`Battle_LoadDraArchive`); that archive needs a route that reaches a normal battle. Where
-a rule and a draw both name a row (14 rows), 10 agree; the depths agree everywhere.
+A route is a button script, and a route that must reach many scenes also sweeps the game's own
+requests through RAM: at each step it writes the fields field code writes before a request (an area
+id and `GAME_REQUEST_AREA_CHANGE`, an encounter and `GAME_REQUEST_BATTLE`, a menu request), every
+frame until a game variable shows the request taken. A step the game does not take, or one that
+stops the machine, is played again from a new boot that replays the frames before the sweep, then
+skipped; the cache lists the steps never reached. An evidence line names the step
+(`route areas step 37`).
+
+| Route | Frames | Time | What it reaches | Entries drawn |
+| ----- | -----: | ---: | --------------- | ------------: |
+| `new-game` | 8,100 | 25 s | the opening, AREA024 and the first boss battle (`BOSS001`) | 14 |
+| `areas` | 98,400 | 8 min | every area id 0-199 from the opening's first field, 480 frames each; 37 new boots | 257 in 192 archives |
+| `menus` | 8,400 | 1 min | the camp menu, a shop, the ability and the master's menus (`STATUS`, `SHOP`, `BATE`, `SHISU`) | 17 |
+| `bosses` | 68,400 | 18 min | one scripted battle per boss archive (40), each from a new boot | 15 |
+
+The times are a release build running the four routes at once. With all four cached, 316 of the
+593 type-3 uploads are joined, 267 of them by a draw. A boss archive's upload (64×256 words at
+(832, 256)) is never drawn alone: every boss battle samples it together with words other uploads
+wrote.
+
+`bof3 observe --coverage` lists every type-3 upload with the draw or rule that joins it, from every
+cached route, and the reason for each one nothing joins ([command line](cli.md#observe)).
 
 ## Shell
 

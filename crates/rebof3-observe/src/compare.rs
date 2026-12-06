@@ -97,6 +97,67 @@ pub fn against_rules(observation: &Observation, image: &Path) -> Result<Vec<Comp
     Ok(comparisons)
 }
 
+/// How one type-3 upload of the disc is joined to its depth and palette row.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Coverage {
+    /// The upload's archive.
+    pub archive: String,
+    /// The upload's slot.
+    pub slot: usize,
+    /// What joins it, or why nothing does.
+    pub join: Result<String, String>,
+}
+
+/// Every type-3 upload on the disc image with what joins it, in disc order: a draw on one of
+/// `observations`, else a rule of the scene that loads its archive (`scenes::home`), else, when no
+/// scene loads it, the archive rule. These are the sources the editor's Texture view opens with.
+///
+/// # Errors
+///
+/// [`Error::Disc`] when the image's file system does not read.
+pub fn coverage(observations: &[Observation], image: &Path) -> Result<Vec<Coverage>, Error> {
+    let mut disc = Disc::open(image)?;
+    let mut paths: Vec<String> = disc.files.keys().filter(|path| path.ends_with(".EMI")).cloned().collect();
+    paths.sort();
+    let mut found = Vec::new();
+    for archive in paths {
+        let Some(loaded) = disc.archive(&archive) else { continue };
+        let uploads: Vec<usize> = (0..loaded.entries.len()).filter(|&slot| classify(&loaded.entries[slot], loaded.payload(slot)) == Format::VramUpload).collect();
+        if uploads.is_empty() {
+            continue;
+        }
+        let payloads: Vec<&[u8]> = (0..loaded.entries.len()).map(|slot| loaded.payload(slot)).collect();
+        let archive_rule: HashMap<usize, String> = joined_rows(&archive, &loaded.entries, &payloads).into_iter().filter_map(|(slot, rows)| Some((slot, rows.into_iter().next()?.evidence))).collect();
+        let scene = scenes::home(&archive);
+        let scene_joins = scene.as_ref().map(|scene| {
+            let (vram, descriptors) = disc.replay(scene);
+            scene_joins(scene, &vram, &descriptors, &disc.code(scene))
+                .into_iter()
+                .filter_map(|join| join.texture.as_entry().filter(|(owner, _)| *owner == archive).map(|(_, slot)| (slot, join.rule.evidence())))
+                .collect::<Vec<_>>()
+        });
+        let read_by: Vec<&str> = observations.iter().filter(|observation| observation.files.contains(&archive)).map(|observation| observation.route.as_str()).collect();
+        for slot in uploads {
+            let drawn = observations.iter().find_map(|observation| observation.of(&archive, slot).next().map(|used| used.evidence(&observation.route)));
+            let join = if let Some(drawn) = drawn {
+                Ok(drawn)
+            } else if let Some(joins) = &scene_joins {
+                let scene = scene.as_ref().map_or("", |scene| scene.name.as_str());
+                joins.iter().find(|(owner, _)| *owner == slot).map(|(_, rule)| format!("{rule}; scene {scene}")).ok_or_else(|| unjoined(&read_by, &format!("no rule of scene {scene} names it")))
+            } else {
+                archive_rule.get(&slot).cloned().ok_or_else(|| unjoined(&read_by, "no scene loads its archive and no archive rule names it"))
+            };
+            found.push(Coverage { archive: archive.clone(), slot, join });
+        }
+    }
+    Ok(found)
+}
+
+/// Why an upload is not joined: what the routes did and what the rules say.
+fn unjoined(read_by: &[&str], rules: &str) -> String {
+    if read_by.is_empty() { format!("no route reads its archive, and {rules}") } else { format!("route {} reads its archive but draws no texel of it alone, and {rules}", read_by.join(", ")) }
+}
+
 /// An archive read from the disc image.
 struct Loaded {
     bytes: Vec<u8>,

@@ -20,6 +20,8 @@ fn observation(route: &Route) -> Observation {
         uploads: 0,
         attributed_uploads: 0,
         textured_draws: 0,
+        missed: Vec::new(),
+        restarts: 0,
         textures: Vec::new(),
     }
 }
