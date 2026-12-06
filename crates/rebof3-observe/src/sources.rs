@@ -48,8 +48,8 @@ pub struct EntryRef {
 pub struct File {
     /// The disc path, `/`-separated (`BIN/BATTLE/BATL_DRA.EMI`).
     pub path: String,
-    /// The frame of the latest `Setloc` into the file.
-    pub last_read: u64,
+    /// The frame of the latest `Setloc` into the file since the machine booted.
+    pub last_read: Option<u64>,
     /// The CLUT blocks it loads into the arena.
     banks: Vec<ResidentClutBlock>,
 }
@@ -86,9 +86,13 @@ impl Sources {
         Ok(Self { image, disc, files: Vec::new(), by_path: HashMap::new(), chunks: HashMap::new(), seen: 0 })
     }
 
-    /// Follows a new machine; the files read so far stay indexed.
+    /// Follows a new machine: the files read so far stay indexed, but name no upload until it
+    /// reads them again.
     pub fn restart(&mut self) {
         self.seen = 0;
+        for file in &mut self.files {
+            file.last_read = None;
+        }
     }
 
     /// Reads the `Setloc` commands added to `commands` since the last call, and indexes each EMI
@@ -114,7 +118,7 @@ impl Sources {
                 Some(&file) => file,
                 None => self.index(&entry, path),
             };
-            self.files[file].last_read = record.frame + offset;
+            self.files[file].last_read = Some(record.frame + offset);
         }
     }
 
@@ -143,7 +147,7 @@ impl Sources {
             }
         }
         self.by_path.insert(path.clone(), file);
-        self.files.push(File { path, last_read: 0, banks });
+        self.files.push(File { path, last_read: None, banks });
         file
     }
 
@@ -156,13 +160,19 @@ impl Sources {
     }
 
     /// The entry whose rectangle an upload of `width`×`height` words at (`x`, `y`) sent, or `None`
-    /// when no file read holds it. Two files with the same rectangle name the one read last.
+    /// when no file read since the boot holds it. Two files with the same rectangle name the one read last.
     pub fn upload(&self, rect: &Rect, pixels: &[u16]) -> Option<EntryRef> {
         let Rect { x, y, width, height } = *rect;
         if usize::from(width) != RECTANGLE_SIDE || usize::from(height) != RECTANGLE_SIDE {
             return None;
         }
-        self.chunks.get(&(x, y, hash(pixels)))?.iter().filter(|chunk| *chunk.words == *pixels).max_by_key(|chunk| self.files[chunk.entry.file].last_read).map(|chunk| chunk.entry)
+        self.chunks
+            .get(&(x, y, hash(pixels)))?
+            .iter()
+            .filter(|chunk| *chunk.words == *pixels)
+            .filter_map(|chunk| Some((self.files[chunk.entry.file].last_read?, chunk.entry)))
+            .max_by_key(|(read, _)| *read)
+            .map(|(_, entry)| entry)
     }
 
     /// The arena bank that holds `words` as the CLUT row at `clut`, or `None` when no file read
@@ -172,7 +182,7 @@ impl Sources {
             .iter()
             .enumerate()
             .flat_map(|(file, record)| record.banks.iter().map(move |bank| (file, bank)))
-            .filter(|(_, bank)| bank.row(clut, depth) == Some(words))
+            .filter(|(file, bank)| self.files[*file].last_read.is_some() && bank.row(clut, depth) == Some(words))
             .max_by_key(|(file, _)| self.files[*file].last_read)
             .map(|(file, bank)| EntryRef { file, slot: bank.block.slot })
     }

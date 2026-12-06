@@ -158,6 +158,14 @@ every byte the open form does not name.
   sheet gives the stored payload byte for byte; two different changes to one shared texel, paint
   outside every cell, and an edit that outgrows the section's padding are refused. The editor's Character sprites
   view writes and reads the same files.
+- **Fonts.** `export font ETC/FIRST.EMI -o DIR [--palette-cell N] [--format LIST]` reads the font page (entry 3)
+  and the text palette (entry 8) and writes four faces: `message` (8 by 12), `small`, `ascii` and `digits` (8 by 8).
+  Each face has `FACE.png` (an RGBA atlas of 16 glyphs a row), `FACE.fnt` (BMFont text), `FACE.bdf` (BDF 2.1, a
+  pixel set wherever the glyph has ink), `FACE.h` (a C header with the glyph table and the RGBA pixels) and
+  `FACE.json` (each game byte with its cell on the page). A glyph is the character `Encoding::glyph` gives its
+  byte, the table `export message` uses. `sheet.png` is the whole page as an indexed PNG; `import texture`
+  writes an edited copy back to the stored payload, which is byte for byte the original when unedited. The
+  `message` face keeps seven ink levels, so the BDF loses the shadow's separate level and the PNG keeps it.
 - **Archives and discs.** `import emi CONTAINER --entry INDEX=FILE` keeps every entry's type and load
   address; a changed payload moves the entries after it. `import disc CUE --file PATH=FILE -o DIR` writes
   a patched copy of the disc; a replacement file cannot grow past its last sector.

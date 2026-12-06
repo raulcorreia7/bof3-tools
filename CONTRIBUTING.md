@@ -17,8 +17,8 @@ Run before every push:
 make check
 ```
 
-CI runs the same checks on Linux and Windows, checks the minimum supported Rust version (`rust-version` in `Cargo.toml`) and
-builds the CLI. The release workflow also builds for macOS. A pull request that changes only docs runs
+CI runs the same checks on Linux, checks the minimum supported Rust version (`rust-version` in `Cargo.toml`),
+checks dependencies with `cargo deny` and builds the CLI. A pull request that changes only docs runs
 the format check only.
 
 ## Test data

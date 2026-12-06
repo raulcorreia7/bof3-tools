@@ -8,6 +8,7 @@
 pub mod check;
 pub mod discover;
 pub mod font;
+pub mod fonts;
 pub mod known;
 pub mod layout;
 pub mod render;
