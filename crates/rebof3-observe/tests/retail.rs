@@ -15,11 +15,11 @@ const WAYS_DRAWN: usize = 53;
 /// Of the indexed ways, those whose CLUT row an entry of a file read holds.
 const ROWS_NAMED: usize = 41;
 /// Rule rows that a draw also names, and of those the ones the draws agree with.
-const RULE_ROWS: usize = 29;
-const RULE_ROWS_AGREEING: usize = 15;
+const RULE_ROWS: usize = 32;
+const RULE_ROWS_AGREEING: usize = 18;
 /// Type-3 uploads on the disc, and those a rule or the route's draws join.
 const UPLOADS: usize = 593;
-const UPLOADS_JOINED: usize = 253;
+const UPLOADS_JOINED: usize = 452;
 
 #[test]
 fn the_new_game_route_proves_texture_depths_and_rows() {
@@ -82,6 +82,9 @@ fn the_new_game_route_proves_texture_depths_and_rows() {
     assert_eq!(uploads.iter().filter(|upload| upload.join.is_ok()).count(), UPLOADS_JOINED);
     let drawn = uploads.iter().find(|upload| upload.archive == "BIN/WORLD00/AREA024.EMI" && upload.slot == 7).expect("the terrain sheet is listed");
     assert!(drawn.join.as_ref().is_ok_and(|join| join.starts_with("observed: route new-game")), "{:?}", drawn.join);
+    // An area's actor sheet that no route draws is joined by its scene table.
+    let actors = uploads.iter().find(|upload| upload.archive == "BIN/WORLD00/AREA003.EMI" && upload.slot == 5).expect("the actor sheet is listed");
+    assert!(actors.join.as_ref().is_ok_and(|join| join.starts_with("scene record")), "{:?}", actors.join);
     let unread = uploads.iter().find(|upload| upload.archive == "BIN/ETC/STATUS.EMI" && upload.slot == 1).expect("the status menu sheet is listed");
     assert!(unread.join.as_ref().is_err_and(|reason| reason.starts_with("no route reads its archive")), "{:?}", unread.join);
 }
