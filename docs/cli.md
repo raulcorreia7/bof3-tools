@@ -16,13 +16,6 @@ bin/bof3 emi list build/disc/BIN/BGM/BGM000.EMI
 bin/bof3 assets extract-all -i "Breath of Fire III (USA).cue" -o build/extract
 ```
 
-| Command       | Does                                                           | Reference         |
-| ------------- | -------------------------------------------------------------- | ----------------- |
-| `bof3 disc`   | Extract, checksum, verify and rebuild a PlayStation disc image | [Disc](#disc)     |
-| `bof3 emi`    | List, extract, pack and inspect EMI archives                   | [EMI](#emi)       |
-| `bof3 assets` | Extract the disc's assets or convert one asset                 | [Assets](#assets) |
-| `bof3 observe` | Run the disc on a route and record how the game draws each texture | [Observe](#observe) |
-
 Switch names match across commands: `-i/--input`, `-o/--output`, `--list`, `--json`, `-q/--quiet`.
 Without `-i`, a command that reads a disc image looks for one in `inputs/external`, then in `./disk`.
 
@@ -36,15 +29,7 @@ bin/bof3 disc checksum -i dumps -o build/checksums.json
 bin/bof3 disc verify -i dumps -o build/checksums.json
 ```
 
-| Verb       | Switches                                                                                                            |
-| ---------- | ------------------------------------------------------------------------------------------------------------------- |
-| `extract`  | `-i IMAGE`, `-o DIR` (default `build/extracted`), `-p FILE.xml` (default `DIR/IMAGE.xml`), `-q`                     |
-| `rebuild`  | `-i DIR` and `-o IMAGE.iso`, both required; writes a synthetic ISO of the folder's top-level files, not a game disc |
-| `lba-json` | `-i IMAGE`, `-o FILE.json`, `-x DIR`, `-p FILE.xml` (all required), `-r DIR` (default `processed/emi_raw`)          |
-| `checksum` | `-i DIR`, `-o FILE.json`, both required; hashes the `.bin`, `.cue`, `.img` and `.iso` files below `DIR`             |
-| `verify`   | `-i DIR`, `-o FILE.json`, both required; compares those files with the checksums file                               |
-
-Every verb takes `-q/--quiet`. `verify` exits 0 when every file matches, 1 on a mismatch and 2 on an
+`extract` writes the folder's XML map to `DIR/IMAGE.xml`; `rebuild` writes a synthetic ISO of the top-level files, not a game disc; `checksum` hashes the `.bin`, `.cue`, `.img` and `.iso` files below `DIR`. `verify` exits 0 when every file matches, 1 on a mismatch and 2 on an
 error.
 
 ## emi
@@ -61,17 +46,7 @@ bin/bof3 emi vram -i build/disc/BIN/BATTLE/BATL_DRA.EMI -o build/page.png
 ```
 
 `bof3 emi ARCHIVE.EMI` extracts the archive. Every verb takes the archive as `-i/--input` or as the
-first positional.
-
-| Verb         | Switches                                                                                                          |
-| ------------ | ----------------------------------------------------------------------------------------------------------------- |
-| `list`       | `--json` prints a JSON array, one object per entry                                                                |
-| `extract`    | `-o PATH`, `-n INDEX` (one entry), `-e` (typed extensions), `-J [FILE]` (write `emi.json`), `-d` (dry run), `-q`  |
-| `pack`       | `-o ARCHIVE` (required), `-i FILE...`, `-t TYPE` (default 255), `-I/-X PATTERN`, `-J [FILE]`, `-k/-K`, `-d`, `-q` |
-| `vram`       | `-o PAGE.png`; decodes the type-3 uploads into one page set                                                       |
-| `clut`       | `INDEX`, `-j FILE.json`, `-p FILE.png`                                                                            |
-| `vab`, `sep` | `INDEX`, `--dump` (every field; default is a summary)                                                             |
-| `coverage`   | `-i DIR` (default `raw/disc/BIN`), `-o FILE` (JSONL table), `--json`                                              |
+first positional. `vram` decodes the type-3 uploads into one page set; `coverage` writes a JSONL table.
 
 `extract` validates the header, the table bounds, the payload bounds and the entry index before it
 writes. `-I` and `-X` filter the files of a folder pack (`-X` defaults to `emi.json`). A bare `-J` must be
@@ -112,17 +87,7 @@ bin/bof3 assets extract-all -i "Breath of Fire III (USA).cue" -o build/extract
 bin/bof3 assets coverage -i "Breath of Fire III (USA).cue"
 ```
 
-`assets extract` writes to `build/game-assets` by default.
-
-| Switch               | Meaning                                                                              |
-| -------------------- | ------------------------------------------------------------------------------------ |
-| `-i/--input IMAGE`   | CUE sheet or image; `--image` is an alias                                            |
-| `--only TYPES`       | Comma-separated types (default every type)                                           |
-| `--mode raw\|modern` | `raw` writes the stored bytes, `modern` the conversions; the default writes both     |
-| `--audio-format FMT` | `wav`, `flac` or `ogg` for rendered audio (default `wav`)                            |
-| `--list`             | Classify everything and write nothing                                                |
-| `--jobs N`           | Worker threads (default every core)                                                  |
-| `--text-disc DIR`    | Extracted disc the `text` type reads (default `build/disc` in the working directory) |
+`assets extract` writes to `build/game-assets` by default; `--mode raw` writes the stored bytes, `modern` the conversions, the default both; `--list` classifies everything and writes nothing; `--text-disc DIR` names the extracted disc the `text` type reads (default `build/disc`).
 
 `assets types` lists every type and what it writes. `assets coverage [-i IMAGE]` reports which types
 rebuild their own bytes ([round-trip coverage](assets.md#round-trip-coverage)).
@@ -135,12 +100,7 @@ payload that holds text writes `text/<disc path without .EMI>/<slot>.bin`, `<slo
 
 ### Converting one asset
 
-| Operation | Verbs                                                                                                                                                                                     |
-| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Export    | `terrain` (glTF or OBJ), `soundfont`, `tables`, `encounters`, and `export` for `texture`, `palette`, `terrain`, `vag`, `sequence`, `message`, `message-po`, `script`, `strings`, `characters`, `character-sprites` or `font` |
-| Import    | `import` for `texture`, `palette`, `terrain`, `vag`, `table`, `encounters`, `layout`, `emi`, `sequence`, `disc`, `soundfont`, `message`, `message-po`, `script`, `strings`, `characters` or `character-sprites`      |
-
-Each verb has focused help with its own switches and defaults, for example
+`terrain`, `soundfont`, `tables` and `encounters` export; `export` and `import` take a type (`bof3 assets export --help` lists them). Each verb has focused help with its own switches and defaults, for example
 `bof3 assets export texture --help` and `bof3 assets import disc --help`. Common export switches are
 `-o/--output`, `--load-arg HEX`, `--depth 4|8`, `--palette CLUT_BLOCK`, `--palette-offset WORDS` and
 `--index N`. Common import switches are `-o/--output`, `--payload PATH`, `--palette OUT`, `--base BLOCK`,

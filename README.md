@@ -70,11 +70,7 @@ bin/bof3 emi list test.EMI
 
 ## CLI
 
-| Command       | Does                                                           |
-| ------------- | -------------------------------------------------------------- |
-| `bof3 disc`   | Extract, checksum, verify and rebuild a PlayStation disc image |
-| `bof3 emi`    | List, extract, pack and inspect EMI archives                   |
-| `bof3 assets` | Extract the disc's assets or convert one asset                 |
+`bof3 disc`, `bof3 emi`, `bof3 assets` and `bof3 observe`: [command line](docs/cli.md).
 
 ## Asset editor
 
