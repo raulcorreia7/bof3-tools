@@ -29,9 +29,9 @@ builds the `bof3` command with only the C compiler):
 | Arch | `base-devel alsa-lib fontconfig wayland libxkbcommon libxkbcommon-x11 libxcb vulkan-icd-loader` |
 
 The editor draws with [gpui](https://crates.io/crates/gpui) and needs a Vulkan driver at run time.
-Release archives for Linux, macOS and Windows are on
+Linux release archives (x86-64 and AArch64) are on
 [Releases](https://github.com/raulcorreia7/bof3-tools/releases); each has a `.sha256` file to check with
-`sha256sum -c` (Linux) or `shasum -a 256 -c` (macOS).
+`sha256sum -c`.
 
 Keep the disc dump outside Git.
 
@@ -109,7 +109,7 @@ retail disc skip without it; `make check-retail` runs them with `BOF3_DISC_DIR` 
 ## More
 
 [docs/cli.md](docs/cli.md) (commands), [docs/assets.md](docs/assets.md) (output layout),
-[docs/editor.md](docs/editor.md), [docs/crates.md](docs/crates.md), [docs/c-api.md](docs/c-api.md),
+[docs/editor.md](docs/editor.md), [docs/crates.md](docs/crates.md),
 [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md). Related:
 [bof3-player](https://github.com/raulcorreia7/bof3-player) plays the extracted audio; the
 [bof3 workspace](https://github.com/raulcorreia7/bof3) links all projects.
