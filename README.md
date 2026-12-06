@@ -13,7 +13,7 @@ the disc and asset commands. This is a fan project, not affiliated with or endor
 ## Requirements
 
 | Need | Version | Get it |
-| ---- | ------- | ------ |
+| --- | --- | --- |
 | Rust (`rustup`, `cargo`) | 1.99 or later | [rustup.rs](https://rustup.rs); `rust-toolchain.toml` selects stable, and `rustup update stable` updates it |
 | Git, GNU make, a C compiler, `pkg-config` | any recent | the distribution's packages |
 | `cargo-deny` | any | `cargo install cargo-deny --locked` (the check gate only) |
@@ -24,7 +24,7 @@ System libraries for the editor (`make build` builds it, so install them; `cargo
 builds the `bof3` command with only the C compiler):
 
 | Distribution | Packages |
-| ------------ | -------- |
+| --- | --- |
 | Debian, Ubuntu | `build-essential pkg-config libasound2-dev libfontconfig1-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libvulkan-dev` |
 | Arch | `base-devel alsa-lib fontconfig wayland libxkbcommon libxkbcommon-x11 libxcb vulkan-icd-loader` |
 
@@ -70,11 +70,7 @@ bin/bof3 emi list test.EMI
 
 ## CLI
 
-| Command       | Does                                                           |
-| ------------- | -------------------------------------------------------------- |
-| `bof3 disc`   | Extract, checksum, verify and rebuild a PlayStation disc image |
-| `bof3 emi`    | List, extract, pack and inspect EMI archives                   |
-| `bof3 assets` | Extract the disc's assets or convert one asset                 |
+`bof3 disc`, `bof3 emi`, `bof3 assets` and `bof3 observe`: [command line](docs/cli.md).
 
 ## Asset editor
 
@@ -84,14 +80,14 @@ It reads an extracted disc and saves edits to a project folder. The views, keys 
 
 ## Supported formats
 
-| Input                             | Output                                                   |
-| --------------------------------- | -------------------------------------------------------- |
-| CUE and BIN disc image, ISO 9660  | Extracted files, checksums, a rebuilt ISO                |
-| EMI archive                       | Entries by type; a packed archive from files or a folder |
-| Textures, palettes                | PNG, TIM, JSON                                           |
-| Sound banks, sequences, XA, CD-DA | SoundFont 2, WAV, FLAC or Ogg, MIDI                      |
-| Area maps                         | OBJ, glTF                                                |
-| Text, game tables, encounters     | JSON and plain text                                      |
+| Input | Output |
+| --- | --- |
+| CUE and BIN disc image, ISO 9660 | Extracted files, checksums, a rebuilt ISO |
+| EMI archive | Entries by type; a packed archive from files or a folder |
+| Textures, palettes | PNG, TIM, JSON |
+| Sound banks, sequences, XA, CD-DA | SoundFont 2, WAV, FLAC or Ogg, MIDI |
+| Area maps | OBJ, glTF |
+| Text, game tables, encounters | JSON and plain text |
 
 `bof3 assets types` lists every asset type and how it is handled. The formats are described in the
 [wiki](https://raulcorreia7.github.io/bof3-wiki/).
@@ -100,19 +96,19 @@ It reads an extracted disc and saves edits to a project folder. The views, keys 
 
 `make help` lists them.
 
-| Command              | Does |
-| --------------------- | ---- |
-| `make help`           | List the targets (default). |
-| `make setup`          | Fetch the locked dependencies and install `cargo-deny` when missing. |
-| `make doctor`         | List the host tools the targets need and which are missing. |
-| `make build`          | Build the release workspace and link `bof3` and `bof3-edit` into `bin/`. |
-| `make test`           | Run the workspace tests; retail tests skip without the disc. |
-| `make format`         | Format with `cargo fmt`; `CHECK=1` only verifies. |
-| `make lint`           | Run clippy with warnings denied, `cargo deny` and the repository checks. |
-| `make check`          | The full gate: format check, lint and test. |
-| `make check-retail`   | Run the tests with the retail disc required (`BOF3_DISC_DIR`, `BOF3_DISC_IMAGE`). |
-| `make clean`          | Remove the `bin/` links and the release build. |
-| `make distclean`      | Also remove every cargo build output. |
+| Command | Does |
+| --- | --- |
+| `make help` | List the targets (default). |
+| `make setup` | Fetch the locked dependencies and install `cargo-deny` when missing. |
+| `make doctor` | List the host tools the targets need and which are missing. |
+| `make build` | Build the release workspace and link `bof3` and `bof3-edit` into `bin/`. |
+| `make test` | Run the workspace tests; retail tests skip without the disc. |
+| `make format` | Format with `cargo fmt`; `CHECK=1` only verifies. |
+| `make lint` | Run clippy with warnings denied, `cargo deny` and the repository checks. |
+| `make check` | The full gate: format check, lint and test. |
+| `make check-retail` | Run the tests with the retail disc required (`BOF3_DISC_DIR`, `BOF3_DISC_IMAGE`). |
+| `make clean` | Remove the `bin/` links and the release build. |
+| `make distclean` | Also remove every cargo build output. |
 
 Tests that need the retail disc skip without it; `make check-retail` fails on a skip
 ([CONTRIBUTING.md](CONTRIBUTING.md#test-data)).

@@ -57,7 +57,7 @@ the draft's recommendation; the owner chose gpui. C (keep both) keeps two GUI tr
 ### Vendored patches and their exit conditions
 
 | Patch | What it changes | Why | Exit condition |
-| ----- | --------------- | --- | -------------- |
+| --- | --- | --- | --- |
 | `vendor/taffy` (taffy 0.9.0) | The `grid` dependency moves from 0.18.0 to 1.0.1; the rest is the crates.io source | gpui 0.2.2 pins taffy 0.9.0, and grid 0.18 has a vulnerability report (Dependabot alert 1) | Remove when the gpui release in use depends on a taffy release that uses a fixed `grid` (1.0 or later) |
 | `vendor/stacksafe-macro` (0.1.4) | `proc-macro-error2` is replaced by `proc-macro-error3` | gpui requires `stacksafe` 0.1, and its macro crate used the unmaintained `proc-macro-error2` (RUSTSEC-2026-0173) | Remove when `stacksafe-macro` on crates.io drops `proc-macro-error2`, or when gpui drops `stacksafe` |
 

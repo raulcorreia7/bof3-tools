@@ -12,24 +12,24 @@ sample's waveform data `vag`, a sequence package `seq`, an LZ77 blob `lz77`, and
 `emi8`. Other entries carry the EMI type tag `emi0`. `assets.jsonl` records the source and the SHA-256
 of every file.
 
-| Type              | Original file                                                      | Viewable file                                                             |
-| ----------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------- |
-| `texture`         | `texture/<disc path>/<slot>.img`                                   | `<slot>.png` (16 bpp), `<slot>.clut-<x>-<y>.png` (an indexed row), `.tim` |
-| `palette`         | `palette/<disc path>/<slot>.clut`                                  | `<slot>.json`, `<slot>.png` (swatch strip)                                |
-| `audio-bank`      | `<slot>.vh`, `<slot>.vb`, `<slot>.vab`, `<sample>.vag`             | `<slot>.sf2`, `<sample>.wav`                                              |
-| `audio-sequence`  | `<slot>.seq`                                                       | `<music>.mid`                                                             |
-| `audio-cues`      | `<slot>.emi8`                                                      | `<slot>.json`                                                             |
-| `area-map`        | `<slot>.map`                                                       | `<slot>.obj`, `.mtl`, `.glb`, `.layout.json`                              |
-| `area-actor-defs` | `<slot>.emi0`                                                      | `<slot>.json`                                                             |
-| `area-encounters` | `<slot>.emi0`                                                      | `<slot>.json`                                                             |
-| `area-script`     | `<slot>.emi0`                                                      | `<slot>.json`, `<slot>.txt` (the ops)                                     |
-| `battle-script`   | `<slot>.emi0`                                                      | `<slot>.json`, `<slot>.txt` (the ops)                                     |
-| `bmagic-script`    | `<slot>.emi0`                                                      | `<slot>.json`, `<slot>.txt` (the ops)                                     |
-| `character-sprites`  | `<slot>.lz77` or `<slot>.emi0`                                     | the decoded blob `<slot>.bin` of an LZ77 character sprites                             |
-| `cdda`            | `cdda/track<NN>.pcm` (16-bit stereo, 44.1 kHz, no header)          | `track<NN>.wav`                                                           |
-| `data-table`      | `data-table/BIN/ETC/GAME/<name>.bin` (the table's span of entry 0) | `<name>.json`                                                             |
-| `xa-audio`        | the `.STR` file as stored                                          | `.wav`                                                                    |
-| `text`            | `text/<disc path>/<slot>.bin`                                      | `<slot>.json`, `<slot>.txt`, `text/index.jsonl`                           |
+| Type | Original file | Viewable file |
+| --- | --- | --- |
+| `texture` | `texture/<disc path>/<slot>.img` | `<slot>.png` (16 bpp), `<slot>.clut-<x>-<y>.png` (an indexed row), `.tim` |
+| `palette` | `palette/<disc path>/<slot>.clut` | `<slot>.json`, `<slot>.png` (swatch strip) |
+| `audio-bank` | `<slot>.vh`, `<slot>.vb`, `<slot>.vab`, `<sample>.vag` | `<slot>.sf2`, `<sample>.wav` |
+| `audio-sequence` | `<slot>.seq` | `<music>.mid` |
+| `audio-cues` | `<slot>.emi8` | `<slot>.json` |
+| `area-map` | `<slot>.map` | `<slot>.obj`, `.mtl`, `.glb`, `.layout.json` |
+| `area-actor-defs` | `<slot>.emi0` | `<slot>.json` |
+| `area-encounters` | `<slot>.emi0` | `<slot>.json` |
+| `area-script` | `<slot>.emi0` | `<slot>.json`, `<slot>.txt` (the ops) |
+| `battle-script` | `<slot>.emi0` | `<slot>.json`, `<slot>.txt` (the ops) |
+| `bmagic-script` | `<slot>.emi0` | `<slot>.json`, `<slot>.txt` (the ops) |
+| `character-sprites` | `<slot>.lz77` or `<slot>.emi0` | the decoded blob `<slot>.bin` of an LZ77 character sprites |
+| `cdda` | `cdda/track<NN>.pcm` (16-bit stereo, 44.1 kHz, no header) | `track<NN>.wav` |
+| `data-table` | `data-table/BIN/ETC/GAME/<name>.bin` (the table's span of entry 0) | `<name>.json` |
+| `xa-audio` | the `.STR` file as stored | `.wav` |
+| `text` | `text/<disc path>/<slot>.bin` | `<slot>.json`, `<slot>.txt`, `text/index.jsonl` |
 
 `assets types` lists every type with its handling: `decoded` (stored bytes and a derived file), `raw`
 (stored bytes only) or `none`.
@@ -46,21 +46,21 @@ stores no TIM of its own.
 No flag writes both. A type with no conversion has nothing to add in `modern`, so its stored bytes are
 its modern output too.
 
-| Type                                                                                                                                               | `--mode raw`                 | `--mode modern`                                    |
-| -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- | -------------------------------------------------- |
-| `texture`                                                                                                                                          | `.img`                       | `.png`, `.tim`                                     |
-| `palette`                                                                                                                                          | `.clut`                      | `.json`, `.png`                                    |
-| `audio-bank`                                                                                                                                       | `.vh`, `.vb`, `.vab`, `.vag` | `.sf2`, `.wav`                                     |
-| `audio-sequence`                                                                                                                                   | `.seq`                       | `.mid`                                             |
-| `audio-cues`, `area-actor-defs`, `area-encounters`                                                                                                 | `.emi8`, `.emi0`             | `.json`                                            |
-| `area-script`, `battle-script`, `bmagic-script`                                                                                                     | `.emi0`                      | `.json`, `.txt`                                    |
-| `character-sprites`                                                                                                                                   | `.lz77` or `.emi0`           | `.bin` for an LZ77 character sprites; an unpacked bank has none |
-| `area-map`                                                                                                                                         | `.map`                       | `.obj`, `.mtl`, `.glb`, `.layout.json`             |
-| `cdda`                                                                                                                                             | `.pcm`                       | `.wav`                                             |
-| `data-table`                                                                                                                                       | `.bin`                       | `.json`                                            |
-| `xa-audio`                                                                                                                                         | the `.STR` file              | `.wav`                                             |
-| `executable`, `system`, `video`, `area-message`, `area-cells`, `area-module`, `resource-table`, `code`, `unknown`                                  | the stored bytes             | the stored bytes                                   |
-| `text`                                                                                                                                             | `<slot>.bin`                 | `.json`, `.txt`, `index.jsonl`                     |
+| Type | `--mode raw` | `--mode modern` |
+| --- | --- | --- |
+| `texture` | `.img` | `.png`, `.tim` |
+| `palette` | `.clut` | `.json`, `.png` |
+| `audio-bank` | `.vh`, `.vb`, `.vab`, `.vag` | `.sf2`, `.wav` |
+| `audio-sequence` | `.seq` | `.mid` |
+| `audio-cues`, `area-actor-defs`, `area-encounters` | `.emi8`, `.emi0` | `.json` |
+| `area-script`, `battle-script`, `bmagic-script` | `.emi0` | `.json`, `.txt` |
+| `character-sprites` | `.lz77` or `.emi0` | `.bin` for an LZ77 character sprites; an unpacked bank has none |
+| `area-map` | `.map` | `.obj`, `.mtl`, `.glb`, `.layout.json` |
+| `cdda` | `.pcm` | `.wav` |
+| `data-table` | `.bin` | `.json` |
+| `xa-audio` | the `.STR` file | `.wav` |
+| `executable`, `system`, `video`, `area-message`, `area-cells`, `area-module`, `resource-table`, `code`, `unknown` | the stored bytes | the stored bytes |
+| `text` | `<slot>.bin` | `.json`, `.txt`, `index.jsonl` |
 
 ## Catalog
 
@@ -77,11 +77,11 @@ file. A derived file of one entry carries the same `source` and `slot` as that e
 For every payload that holds text, the `text` type writes three files below
 `text/<disc path without .EMI>/`:
 
-| File          | Contents                                                         |
-| ------------- | ---------------------------------------------------------------- |
-| `<slot>.bin`  | the entry's stored bytes (the message table or name table)        |
-| `<slot>.json` | one row per string, with its source chain                        |
-| `<slot>.txt`  | one line per string: `offset<TAB>id<TAB>text`, the offset in hex |
+| File | Contents |
+| --- | --- |
+| `<slot>.bin` | the entry's stored bytes (the message table or name table) |
+| `<slot>.json` | one row per string, with its source chain |
+| `<slot>.txt` | one line per string: `offset<TAB>id<TAB>text`, the offset in hex |
 
 `text/index.jsonl` indexes the run with `source`, `asset_type`, `id`, `ram` and `text`. Its `source` is
 `<disc path>#<slot>+<offset>`, so a line found with `grep` names the bytes that produced it. The scan
@@ -215,21 +215,21 @@ means the command does not measure the type, not that the tool cannot write it b
 
 The other types round trip through their own commands. Results over the retail disc:
 
-| Type or path                                     | Result                                        | Verdict  |
-| ------------------------------------------------ | --------------------------------------------- | -------- |
-| EMI archive, `emi extract -J` then `emi pack -J` | 880 of 880 archives                           | lossless |
-| EMI archive, `emi pack` without `-J`             | entry types and load addresses are lost       | lossy    |
-| texture, 16 bpp view                             | every view reads back to the stored words     | lossless |
-| texture, indexed PNG                             | all 970 joined rows                           | lossless |
-| palette                                          | every palette reads back to its words         | lossless |
-| texture through TIM                              | all 239 joined textures (970 rows); 593 uploads | lossless |
-| sound bank through one VAB file or VH and VB     | 1,020 of 1,020 banks                          | lossless |
-| sequences through SEP and SEQ                    | 119 packages, 476 sequences                   | lossless |
-| sound bank through SoundFont                     | 0 of 1,020 banks come back to their own bytes | lossy    |
-| sound bank with `--mode raw`                     | 1,020 of 1,020 banks                          | lossless |
-| VAG sample through WAVE                          | no sample comes back byte for byte            | lossy    |
-| character sprites section through a sprite sheet       | 273 of 273 sections                           | lossless |
-| script table through its text                     | 279 of 279 tables                              | lossless |
+| Type or path | Result | Verdict |
+| --- | --- | --- |
+| EMI archive, `emi extract -J` then `emi pack -J` | 880 of 880 archives | lossless |
+| EMI archive, `emi pack` without `-J` | entry types and load addresses are lost | lossy |
+| texture, 16 bpp view | every view reads back to the stored words | lossless |
+| texture, indexed PNG | all 970 joined rows | lossless |
+| palette | every palette reads back to its words | lossless |
+| texture through TIM | all 239 joined textures (970 rows); 593 uploads | lossless |
+| sound bank through one VAB file or VH and VB | 1,020 of 1,020 banks | lossless |
+| sequences through SEP and SEQ | 119 packages, 476 sequences | lossless |
+| sound bank through SoundFont | 0 of 1,020 banks come back to their own bytes | lossy |
+| sound bank with `--mode raw` | 1,020 of 1,020 banks | lossless |
+| VAG sample through WAVE | no sample comes back byte for byte | lossy |
+| character sprites section through a sprite sheet | 273 of 273 sections | lossless |
+| script table through its text | 279 of 279 tables | lossless |
 
 `assets import vag` drops the end-marker block and the loop flags. The retail cases need the disc and
 skip without it.
