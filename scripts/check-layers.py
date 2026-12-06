@@ -5,6 +5,7 @@ import subprocess
 import sys
 
 APPS = {"rebof3", "rebof3-editor"}
+SHELLS = {"psx-capi"}
 UI = {"gpui", "ratatui", "cpal"}
 
 metadata = json.loads(subprocess.check_output(["cargo", "metadata", "--no-deps", "--format-version", "1", "--locked"]))
@@ -15,7 +16,7 @@ for package in metadata["packages"]:
     needs = {dep["name"] for dep in package["dependencies"] if dep["kind"] != "dev"}
     for dep in sorted(needs & APPS):
         failures.append(f"{name} depends on the app {dep}")
-    if name.startswith("psx-"):
+    if name.startswith("psx-") and name not in SHELLS:
         for dep in sorted(needs & members):
             if not dep.startswith("psx-"):
                 failures.append(f"{name} depends on {dep}, which is above the psx layer")

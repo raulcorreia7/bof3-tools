@@ -879,6 +879,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "cbindgen"
+version = "0.29.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2ecb53484c9c167ba674026b656d8a27d7657a58e6066aa902bfb1a4aa00ae20"
+dependencies = [
+ "heck 0.5.0",
+ "indexmap",
+ "log",
+ "proc-macro2",
+ "quote",
+ "serde",
+ "serde_json",
+ "syn 2.0.119",
+ "tempfile",
+ "toml 0.9.12+spec-1.1.0",
+]
+
+[[package]]
 name = "cc"
 version = "1.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2379,7 +2397,7 @@ dependencies = [
  "bytemuck",
  "calloop",
  "calloop-wayland-source",
- "cbindgen",
+ "cbindgen 0.28.0",
  "cocoa 0.26.0",
  "cocoa-foundation 0.2.0",
  "core-foundation 0.10.0",
@@ -4492,6 +4510,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "psx-capi"
+version = "0.1.3"
+source = "git+https://github.com/raulcorreia7/bof3-player.git?rev=4bea64d9bf5e4d720811c68e42f50cc3e132672b#4bea64d9bf5e4d720811c68e42f50cc3e132672b"
+dependencies = [
+ "emi",
+ "psx-formats",
+]
+
+[[package]]
 name = "psx-cd"
 version = "0.1.3"
 source = "git+https://github.com/raulcorreia7/bof3-player.git?rev=4bea64d9bf5e4d720811c68e42f50cc3e132672b#4bea64d9bf5e4d720811c68e42f50cc3e132672b"
@@ -4875,6 +4902,19 @@ dependencies = [
  "rebof3-formats",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "rebof3-capi"
+version = "0.1.0"
+dependencies = [
+ "cbindgen 0.29.4",
+ "cc",
+ "psx-capi",
+ "rebof3-assets",
+ "rebof3-capi",
+ "rebof3-emi",
+ "rebof3-formats",
 ]
 
 [[package]]
@@ -6257,6 +6297,21 @@ dependencies = [
 
 [[package]]
 name = "toml"
+version = "0.9.12+spec-1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cf92845e79fc2e2def6a5d828f0801e29a2f8acc037becc5ab08595c7d5e9863"
+dependencies = [
+ "indexmap",
+ "serde_core",
+ "serde_spanned 1.1.3",
+ "toml_datetime 0.7.5+spec-1.1.0",
+ "toml_parser",
+ "toml_writer",
+ "winnow 0.7.15",
+]
+
+[[package]]
+name = "toml"
 version = "1.2.3+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "26b1f26e9485c1fa43ee89fe76e9f3fb9e2e52bb227f8594b4d687496b83d073"
@@ -6277,6 +6332,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "22cddaf88f4fbc13c51aebbf5f8eceb5c7c5a9da2ac40a13519eb5b0a0e8f11c"
 dependencies = [
  "serde",
+]
+
+[[package]]
+name = "toml_datetime"
+version = "0.7.5+spec-1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "92e1cfed4a3038bc5a127e35a2d360f145e1f4b971b551a2ba5fd7aedf7e1347"
+dependencies = [
+ "serde_core",
 ]
 
 [[package]]
