@@ -68,7 +68,7 @@ bin/bof3 emi pack -o test.EMI -i a.bin b.bin
 bin/bof3 emi list test.EMI
 ```
 
-## Commands
+## CLI
 
 | Command       | Does                                                           |
 | ------------- | -------------------------------------------------------------- |
@@ -96,15 +96,26 @@ It reads an extracted disc and saves edits to a project folder. The views, keys 
 `bof3 assets types` lists every asset type and how it is handled. The formats are described in the
 [wiki](https://raulcorreia7.github.io/bof3-wiki/).
 
-## Check
+## Commands
 
-```sh
-make check
-```
+`make help` lists them.
 
-`make check` runs the format check, `cargo clippy`, `cargo deny` and the tests. Tests that need the
-retail disc skip without it; `make check-retail` runs them with `BOF3_DISC_DIR` (the extracted disc) and
-`BOF3_DISC_IMAGE` (the CUE sheet) set, and a skip fails ([CONTRIBUTING.md](CONTRIBUTING.md#test-data)).
+| Command              | Does |
+| --------------------- | ---- |
+| `make help`           | List the targets (default). |
+| `make setup`          | Fetch the locked dependencies and install `cargo-deny` when missing. |
+| `make doctor`         | List the host tools the targets need and which are missing. |
+| `make build`          | Build the release workspace and link `bof3` and `bof3-edit` into `bin/`. |
+| `make test`           | Run the workspace tests; retail tests skip without the disc. |
+| `make format`         | Format with `cargo fmt`; `CHECK=1` only verifies. |
+| `make lint`           | Run clippy with warnings denied, `cargo deny` and the repository checks. |
+| `make check`          | The full gate: format check, lint and test. |
+| `make check-retail`   | Run the tests with the retail disc required (`BOF3_DISC_DIR`, `BOF3_DISC_IMAGE`). |
+| `make clean`          | Remove the `bin/` links and the release build. |
+| `make distclean`      | Also remove every cargo build output. |
+
+Tests that need the retail disc skip without it; `make check-retail` fails on a skip
+([CONTRIBUTING.md](CONTRIBUTING.md#test-data)).
 
 ## More
 
