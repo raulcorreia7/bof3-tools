@@ -37,9 +37,7 @@ nothing about retail data. Run `make check-retail` with both set: any skip fails
 - Commit no game data, disc images, extracted assets or game text. Tests use synthetic fixtures;
   a test that needs the retail disc skips without it.
 - Change only what the task names; report anything else it needs.
-- Commit as `type(scope): subject`, imperative and lowercase, for example
-  `fix(emi): reject a short header`. Add no AI attribution. Never amend, force-push or rewrite
-  history.
+- Never amend, force-push or rewrite history. CI rejects a pull request title or body that breaks the [template](.github/PULL_REQUEST_TEMPLATE.md) or names a tool.
 
 ## Index
 
