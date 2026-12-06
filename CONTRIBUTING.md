@@ -30,7 +30,7 @@ absent, so you can work on every crate without one. To run them, dump your own U
 Two variables name the retail data, for every crate:
 
 | Variable | Value |
-| -------- | ----- |
+| --- | --- |
 | `BOF3_DISC_DIR` | the extracted disc, the folder that holds `BIN/` (`bof3 disc extract`) |
 | `BOF3_DISC_IMAGE` | the disc's `.cue` sheet |
 

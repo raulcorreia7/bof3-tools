@@ -121,13 +121,13 @@ Import behavior and round-trip results are in [assets](assets.md#import).
 `assets extract-all [-i IMAGE] [-o DIR] [--jobs N] [-q] [STEP...]` runs five steps and writes one
 folder per step below `DIR` (default `build/extract`).
 
-| Step            | Writes                                                          |
-| --------------- | --------------------------------------------------------------- |
-| `disc`          | the disc's files as stored                                      |
-| `emi`           | each `.EMI` archive, one folder per archive, typed extensions   |
-| `assets`        | classified payloads, the text, `assets.jsonl` and `summary.txt` |
-| `assets-export` | terrain glTF, message JSON, SoundFont and MIDI                  |
-| `audio`         | sample WAVs rendered by the audio library                       |
+| Step | Writes |
+| --- | --- |
+| `disc` | the disc's files as stored |
+| `emi` | each `.EMI` archive, one folder per archive, typed extensions |
+| `assets` | classified payloads, the text, `assets.jsonl` and `summary.txt` |
+| `assets-export` | terrain glTF, message JSON, SoundFont and MIDI |
+| `audio` | sample WAVs rendered by the audio library |
 
 `DIR/index.json` and `DIR/index.md` list every file with its step, type, size and SHA-256. Named steps
 rerun only those steps; the others keep their files and index rows. `assets` needs the folder the

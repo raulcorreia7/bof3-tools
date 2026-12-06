@@ -13,11 +13,11 @@ module name inside the crate moves.
 
 ### Migration
 
-| Removed                    | Replacement    |
-| -------------------------- | -------------- |
-| `bof3-emi` (Cargo package) | `rebof3-emi`   |
-| `bof3_emi` (Rust path)     | `rebof3_emi`   |
-| `emi ...` (command)        | `bof3 emi ...` |
+| Removed | Replacement |
+| --- | --- |
+| `bof3-emi` (Cargo package) | `rebof3-emi` |
+| `bof3_emi` (Rust path) | `rebof3_emi` |
+| `emi ...` (command) | `bof3 emi ...` |
 
 ## 0.1.0
 

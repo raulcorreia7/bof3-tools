@@ -66,7 +66,7 @@ The editor turns the backend on through its own `gles` feature (on by default). 
 ## Alternatives
 
 | Option | Why not |
-| ------ | ------- |
+| --- | --- |
 | Share gpui's blade device and draw into its surface | gpui 0.2.2 exposes neither the device nor a surface element outside macOS. It would mean forking gpui. |
 | wgpu offscreen, read back the same way | Adds a large dependency tree (naga, wgpu-hal) beside blade for the same readback design. Its WGSL has no integer texture fetch through a CLUT that is simpler than GLES's. |
 | Draw quads as gpui paths | gpui paths have no texture coordinates, depth test or blend modes. Texturing would mean one image per tile, re-projected on the CPU each frame. |

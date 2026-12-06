@@ -10,7 +10,7 @@
 What the tools know about one format is spread over three crates:
 
 | Where | What it holds for a format | Size |
-| ----- | -------------------------- | ---: |
+| --- | --- | ---: |
 | `rebof3-emi` | the parser and encoder, the entry classifier, the coverage table | 5,699 lines in 22 format modules, plus 1,191 of container and primitives |
 | `rebof3-assets` | the conversion to open files, the imports, the extract-all `match` over types | 3,257 lines of conversion, 1,697 of extraction, types, codec table and report |
 | `rebof3-editor` | the view, the tab list, the colours, the schema | `Format::` is matched in 17 files |
@@ -34,7 +34,7 @@ Each format is one module with these parts. A part that a format cannot have (no
 LZ77 blob, no open form for the reserve) is absent, and the description says so.
 
 | Part | Shape | Rule |
-| ---- | ----- | ---- |
+| --- | --- | --- |
 | `decode` / `encode` | `decode(&[u8]) -> Result<T>`, `T::encode(&self) -> Vec<u8>` | Identity on unchanged data: `encode(decode(b)) == b` for every retail payload. A payload that does not parse is an error, never a panic. |
 | `export` / `import` | `export(&[u8]) -> Result<Vec<u8>>`, `import(&[u8], base) -> Result<Vec<u8>>` | The standard files: indexed PNG for textures and palettes, WAV for samples, SF2 for banks, MIDI for sequences, glTF and OBJ for terrain, JSON or CSV for tables and text. `import(export(b), b)` is `b`. |
 | `describe` | a `Description` static | The game meaning and the evidence: the name, the selector that recognises the entry (type and load address), the extension, the documentation and codec state, the citation, and the round-trip check. |
@@ -87,7 +87,7 @@ bof3, bof3-edit             command line; editor views (a table from format to v
 Chosen: **one crate, `rebof3-formats`, with a module per format**. Rejected: a crate per format.
 
 | Fact | One crate | A crate per format (about 16) |
-| ---- | --------- | ----------------------------- |
+| --- | --- | --- |
 | Clean build today | `rebof3-emi` (all formats and container) 4.3 s wall, 27 s CPU; `rebof3-assets` 3.9 s wall, 48 s CPU, at `opt-level = 2` in the dev profile | Cargo builds independent crates in parallel, but each adds a rustc start, a metadata step and a link of its dependents; the workspace is already 4.3 s wide at the container, so parallel crates save little |
 | Rebuild after one edit | Recompiles the formats crate: about 4 s | Recompiles the edited crate and the registry crate that names it: about the same, because the registry depends on all of them |
 | Workspace entries | one manifest, one `[profile.dev.package.*]` override | 16 manifests, 16 overrides (the dev profile names each crate that decodes on the test path), 16 `[workspace.dependencies]` rows |

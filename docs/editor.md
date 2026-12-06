@@ -27,22 +27,22 @@ number, enemy bank, boss, spell effect). Every entry of every archive is in it o
 places is under Unsorted with the reason. **Disc** is the file tree. The filter works in both, and
 each line opens the views below. [Game catalog](#game-catalog) says how the catalog files an entry.
 
-| View    | Entries                       | What you can do                                                    |
-| ------- | ----------------------------- | ------------------------------------------------------------------ |
-| Info    | every entry                   | type, load address, size, format and what is known about it        |
-| Hex     | every entry                   | edit bytes; read and write the value at the cursor as any int width |
-| Texture | VRAM uploads                  | view at 4, 8 or 16 bits with a palette row a draw rule joins in the scene that loads it, or pick one; a ranked depth and row suggestion when no rule joins; paint |
-| VRAM    | VRAM uploads, palette banks   | the whole 1024×512 VRAM of a field, world-map, menu, battle or effect scene, replayed from its archives; each region outlined with the entry that wrote it; decode any region at any depth with any CLUT row; export PNG |
-| Palette | palette banks                 | edit any color's 5-bit channels and semi-transparency bit          |
-| Tables  | `ETC/GAME.EMI` entry 0, `ETC/START.EMI` entry 8, area encounter blocks, actor definitions, cue tables, VAB headers | spreadsheets of items, equipment, shops, abilities, level growth, party members, encounters, enemies and their AI blocks, actor definitions, sound cues, and a sound bank's programs and tones; drops, equipment, skills and encounter slots show the name they point at |
-| Text    | message banks, any strings    | rewrite a string in place (it must fit its old bytes); preview it as message windows with pages, lines and colours |
-| Sound   | VAB banks, sequence packages  | play samples, tones at a chosen note and sequences through the audio library's SPU, in stereo (with the archive's own bank and your edits); export a raw sample as WAVE, SoundFont and MIDI; replace a sample from WAVE; edit a sequence's resolution, tempo and time signature; import a sequence from MIDI |
-| Map     | area map bundles              | the map from above, textured from its area's replayed VRAM or coloured by tile bank and height; export the textured map as PNG; edit a cell's corner heights |
-| 3D      | area map bundles              | the area as the field renderer draws it, through a free or the game's camera, drawn with OpenGL ES or in software; layers for exits, cell codes, the battle grid, encounter zones and actors; paint codes and battle values, raise cells, edit tile descriptors, move and turn actors, edit encounter rows; export and import glTF |
+| View | Entries | What you can do |
+| --- | --- | --- |
+| Info | every entry | type, load address, size, format and what is known about it |
+| Hex | every entry | edit bytes; read and write the value at the cursor as any int width |
+| Texture | VRAM uploads | view at 4, 8 or 16 bits with a palette row a draw rule joins in the scene that loads it, or pick one; a ranked depth and row suggestion when no rule joins; paint |
+| VRAM | VRAM uploads, palette banks | the whole 1024×512 VRAM of a field, world-map, menu, battle or effect scene, replayed from its archives; each region outlined with the entry that wrote it; decode any region at any depth with any CLUT row; export PNG |
+| Palette | palette banks | edit any color's 5-bit channels and semi-transparency bit |
+| Tables | `ETC/GAME.EMI` entry 0, `ETC/START.EMI` entry 8, area encounter blocks, actor definitions, cue tables, VAB headers | spreadsheets of items, equipment, shops, abilities, level growth, party members, encounters, enemies and their AI blocks, actor definitions, sound cues, and a sound bank's programs and tones; drops, equipment, skills and encounter slots show the name they point at |
+| Text | message banks, any strings | rewrite a string in place (it must fit its old bytes); preview it as message windows with pages, lines and colours |
+| Sound | VAB banks, sequence packages | play samples, tones at a chosen note and sequences through the audio library's SPU, in stereo (with the archive's own bank and your edits); export a raw sample as WAVE, SoundFont and MIDI; replace a sample from WAVE; edit a sequence's resolution, tempo and time signature; import a sequence from MIDI |
+| Map | area map bundles | the map from above, textured from its area's replayed VRAM or coloured by tile bank and height; export the textured map as PNG; edit a cell's corner heights |
+| 3D | area map bundles | the area as the field renderer draws it, through a free or the game's camera, drawn with OpenGL ES or in software; layers for exits, cell codes, the battle grid, encounter zones and actors; paint codes and battle values, raise cells, edit tile descriptors, move and turn actors, edit encounter rows; export and import glTF |
 | Sprite bank | character sprite banks, raw or LZ77 | play each section's animations at the game's tick (loop, once, reverse; step by tick or step) with the frame stitched through VRAM and its cells outlined; the frame sheet; edit any palette colour; export and import a PNG sprite sheet with Aseprite JSON |
 | Formation | area encounter blocks | each encounter's enemies placed as the field places them for battle, drawn through the area's VRAM and animated, for each scroll direction |
-| Cell grid | area 4-bit cell grids       | the grid over the map's width and height; paint any cell's value   |
-| Script  | area, battle and magic-effect script banks | each record's animation stream one op per line: `show` a frame for its ticks, `jump` to a labelled step; edit any operand or cell; add or remove a step at the end of a stream; export and import the bank as text |
+| Cell grid | area 4-bit cell grids | the grid over the map's width and height; paint any cell's value |
+| Script | area, battle and magic-effect script banks | each record's animation stream one op per line: `show` a frame for its ticks, `jump` to a labelled step; edit any operand or cell; add or remove a step at the end of a stream; export and import the bank as text |
 | Decoded | cue, scene, area, battle and magic-effect script, palette, LZ77 | the decoder's structured reading |
 
 `Ctrl+Z` and `Ctrl+Y` undo and redo; `Ctrl+S` saves and `Ctrl+E` exports. The editor uses the system's fonts; set `BOF3_EDIT_FONT` (and `BOF3_EDIT_MONO`) to the name of an installed font
@@ -77,7 +77,7 @@ The counts are the US disc's 6,344 entries in 880 archives. "Retail" tests skip 
 `BOF3_DISC_DIR` (and fail under `BOF3_REQUIRE_RETAIL=1`).
 
 | Format | Entries | View | Edit | Round-trip test | Gap or reason |
-| ------ | ------: | ---- | ---- | --------------- | ------------- |
+| --- | ---: | --- | --- | --- | --- |
 | VRAM texture upload (type 3) | 593 | Texture: 4, 8 or 16 bpp, opened at the depth and row a route saw the game draw it with, else a row a rule joins in the scene that loads it, else 16 bpp with the reason; a ranked suggestion or a chosen row; export and import a TIM; VRAM: the scene's whole frame buffer, each region labelled by its entry, any region decoded at any depth with any CLUT row of the scene, exported as PNG | paint texels | retail: words back to the payload, 593/593; every upload of an archive a default scene loads shows in VRAM, except FIRST entry 4 | 464 of 593 are joined with the built-in routes cached (452 with `new-game` alone). The rules: every area scene record names its actors' sheet (`Area_SceneSelectRecord` copies the page, sheet row, CLUT selector and palette type that `Area_DrawObjectSprite` and `Area_BuildClut` draw with), which joins the actor sheet of 198 of the 200 areas; the literal sites, among them `BATL_DRA` entry 0, `BATL_OVR` entry 1, 32 `BMAGIC` effects (a literal page and CLUT in the effect's overlay) and the menu portrait sheets (`Menu_DrawPortrait`'s atlas, read from the overlay); the battle icon page (256, 256) of `func_801D7D10` is written by no upload, and the scenario controllers' sites (`SCENA00`) draw over whichever area is loaded, so neither joins; the built-in routes draw 267 (see [Observed draws](#observed-draws); `bof3 observe --coverage` lists the rest with the reason); the rest show a suggestion, never applied. FIRST entry 12 covers all of entry 4. `SCENA17` and `ENDKANJI` replay in the two Ending scenes (`Scene_EnterSaveArea`, then `func_801F77B4`'s stream); palettes actors stage with `GFX_LoadPalette` are not replayed |
 | CLUT block | 620 | Palette, Decoded; VRAM: where the scene's palette upload puts it | colour channels and STP bit | retail: an edit rewrites only its colour word, 620/620 blocks | none |
 | VRAM layout (type 3 and CLUT block) | 593 + 620 | Layout: the scene's texture and palette placements as labelled rectangles in the frame buffer, with each entry's depth, the draw sites that read it and its collisions in red | move a texture by column and row (its load argument), or a bank by its palette-arena address; back to the disc's value | retail: AREA024 lays out, and a move and its reverse rebuild the archive byte for byte; synthetic: moves, undo, save and rebuild | a placement the game sets in code cannot move and is shown grey with its reason: palette words of a compressed bank, uploads by named code. Draw sites in the executable and overlays name pages and rows as literals; a move changes the data only |
@@ -134,7 +134,7 @@ skipped; the cache lists the steps never reached. An evidence line names the ste
 (`route areas step 37`).
 
 | Route | Frames | Time | What it reaches | Entries drawn |
-| ----- | -----: | ---: | --------------- | ------------: |
+| --- | ---: | ---: | --- | ---: |
 | `new-game` | 8,100 | 25 s | the opening, AREA024 and the first boss battle (`BOSS001`) | 14 |
 | `areas` | 98,400 | 8 min | every area id 0-199 from the opening's first field, 480 frames each; 37 new boots | 257 in 192 archives |
 | `menus` | 8,400 | 1 min | the camp menu, a shop, the ability and the master's menus (`STATUS`, `SHOP`, `BATE`, `SHISU`) | 17 |
