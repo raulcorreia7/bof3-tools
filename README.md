@@ -14,7 +14,7 @@ the disc and asset commands. This is a fan project, not affiliated with or endor
 
 | Need | Version | Get it |
 | --- | --- | --- |
-| Rust (`rustup`, `cargo`) | 1.99 or later | [rustup.rs](https://rustup.rs); `rust-toolchain.toml` selects stable, and `rustup update stable` updates it |
+| Rust (`rustup`, `cargo`) | 1.100 or later | [rustup.rs](https://rustup.rs); `rust-toolchain.toml` selects stable, and `rustup update stable` updates it |
 | Git, GNU make, a C compiler, `pkg-config` | any recent | the distribution's packages |
 | `cargo-deny` | any | `cargo install cargo-deny --locked` (the check gate only) |
 | System libraries | Linux only | below |
@@ -95,20 +95,6 @@ It reads an extracted disc and saves edits to a project folder. The views, keys 
 ## Commands
 
 `make help` lists them.
-
-| Command | Does |
-| --- | --- |
-| `make help` | List the targets (default). |
-| `make setup` | Fetch the locked dependencies and install `cargo-deny` when missing. |
-| `make doctor` | List the host tools the targets need and which are missing. |
-| `make build` | Build the release workspace and link `bof3` and `bof3-edit` into `bin/`. |
-| `make test` | Run the workspace tests; retail tests skip without the disc. |
-| `make format` | Format with `cargo fmt`; `CHECK=1` only verifies. |
-| `make lint` | Run clippy with warnings denied, `cargo deny` and the repository checks. |
-| `make check` | The full gate: format check, lint and test. |
-| `make check-retail` | Run the tests with the retail disc required (`BOF3_DISC_DIR`, `BOF3_DISC_IMAGE`). |
-| `make clean` | Remove the `bin/` links and the release build. |
-| `make distclean` | Also remove every cargo build output. |
 
 Tests that need the retail disc skip without it; `make check-retail` fails on a skip
 ([CONTRIBUTING.md](CONTRIBUTING.md#test-data)).
