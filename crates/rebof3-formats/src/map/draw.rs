@@ -324,13 +324,6 @@ pub fn quads(bundle: &MapBundle) -> Vec<Quad> {
     quads
 }
 
-/// The quads of one cell, in [`quads`] order; empty for a cell the renderer does not draw.
-pub fn quads_of_cell(bundle: &MapBundle, cell: usize) -> Vec<Quad> {
-    let mut quads = Vec::new();
-    push_cell(bundle, cell, &mut quads);
-    quads
-}
-
 /// Whether the field renderer draws `cell`: strictly inside the bundle, with a grid value that names
 /// a descriptor (`Area_GetCell`, `func_801530D0`).
 pub fn is_drawn(bundle: &MapBundle, cell: usize) -> bool {

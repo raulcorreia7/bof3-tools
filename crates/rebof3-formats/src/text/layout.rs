@@ -58,8 +58,6 @@ pub const GLYPH_DROP: i32 = 1;
 const GOTO_BUDGET: u8 = 6;
 const VAR_BUDGET: u8 = 33;
 const LINK_BUDGET: u8 = 17;
-/// The bytes of one character name's field in the party record: the longest `{INSERT}` or `{GOTO}` text.
-pub const NAME_FIELD_BYTES: usize = (GOTO_BUDGET - 1) as usize;
 /// Bytes of the window-style flags: bit 7 hides the frame, bit 6 picks the narrow window
 /// (`func_80159050 (exe/slus_004_22@0x80159050)`).
 const BOX_NO_FRAME: u8 = 0x80;

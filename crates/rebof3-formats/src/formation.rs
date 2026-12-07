@@ -61,11 +61,6 @@ impl Offsets {
         let pairs = (0..ENEMY_OFFSET_COUNT).map(|index| start + index * PAIR_BYTES).map(|at| (word(at), word(at + 4))).collect();
         Ok(Self { pairs })
     }
-
-    /// The table from its pairs.
-    pub fn from_pairs(pairs: Vec<(i32, i32)>) -> Self {
-        Self { pairs }
-    }
 }
 
 /// One enemy of a formation, where the field places it.
