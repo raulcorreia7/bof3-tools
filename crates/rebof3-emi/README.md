@@ -10,8 +10,3 @@ cargo test -p rebof3-emi
 
 Container, manifest contract, module map and tests:
 [rebof3-emi](../../docs/crates.md#rebof3-emi).
-
-## Notice
-
-A fan project, not affiliated with or endorsed by Capcom. Breath of Fire is a Capcom trademark. No
-game data is included: bring your own disc.

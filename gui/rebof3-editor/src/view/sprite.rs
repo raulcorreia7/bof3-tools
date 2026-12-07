@@ -19,9 +19,9 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui::{AnyElement, Bounds as Area, Context, Div, Pixels, Window, canvas, div, fill, point, prelude::*, px, rgba, size};
-use rebof3_assets::decode::color_rgba;
 use rebof3_assets::sprites::{self, SpriteSizes};
 use rebof3_emi::replay::Vram;
+use rebof3_formats::clut::color_rgba;
 use rebof3_formats::sprite::{
     self as format, Animation, Bounds, COLOURS, CharacterSprites, Frame, Image, Palette, Placement, Playback, Player, Reader, Section, Stage, TICK_MICROS, animation_bounds, cell_rect, compose,
     duration_ms, frame_bounds, ticks_of,

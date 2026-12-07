@@ -11,8 +11,3 @@ cargo test -p rebof3-assets
 Modules, output contract and tests:
 [rebof3-assets](../../docs/crates.md#rebof3-assets); the output layout and round trips:
 [asset output](../../docs/assets.md).
-
-## Notice
-
-A fan project, not affiliated with or endorsed by Capcom. Breath of Fire is a Capcom trademark. No
-game data is included: bring your own disc.

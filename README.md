@@ -68,10 +68,6 @@ bin/bof3 emi pack -o test.EMI -i a.bin b.bin
 bin/bof3 emi list test.EMI
 ```
 
-## CLI
-
-`bof3 disc`, `bof3 emi`, `bof3 assets` and `bof3 observe`: [command line](docs/cli.md).
-
 ## Asset editor
 
 `bof3-edit` is a desktop editor for the disc's EMI archives (Linux with X11 or Wayland, macOS, Windows).
@@ -92,18 +88,11 @@ It reads an extracted disc and saves edits to a project folder. The views, keys 
 `bof3 assets types` lists every asset type and how it is handled. The formats are described in the
 [wiki](https://raulcorreia7.github.io/bof3-wiki/).
 
-## Commands
-
-`make help` lists them.
-
-Tests that need the retail disc skip without it; `make check-retail` fails on a skip
-([CONTRIBUTING.md](CONTRIBUTING.md#test-data)).
-
 ## More
 
-[docs/cli.md](docs/cli.md) (commands), [docs/assets.md](docs/assets.md) (output layout),
+[docs/cli.md](docs/cli.md) (`bof3 disc`, `emi`, `assets`, `observe`), [docs/assets.md](docs/assets.md) (output layout),
 [docs/editor.md](docs/editor.md), [docs/crates.md](docs/crates.md), [docs/c-api.md](docs/c-api.md),
-[CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md). Related:
+`make help` lists the targets. [CONTRIBUTING.md](CONTRIBUTING.md) covers the checks and the retail tests, [SECURITY.md](SECURITY.md). Related:
 [bof3-player](https://github.com/raulcorreia7/bof3-player) plays the extracted audio; the
 [bof3 workspace](https://github.com/raulcorreia7/bof3) links all projects.
 
