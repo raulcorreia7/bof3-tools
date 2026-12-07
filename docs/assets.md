@@ -2,7 +2,7 @@
 
 `bof3 assets extract` writes every asset twice: the bytes the disc stores, in a file named by the
 format they are in, and the view a human opens. The commands are in [the command line](cli.md#assets);
-the formats are in the [wiki](https://raulcorreia7.github.io/bof3-wiki/formats/assets.html).
+the formats are in the [wiki](https://raulcorreia7.github.io/bof3-wiki/formats/assets/).
 
 ## Output layout
 
@@ -86,7 +86,7 @@ For every payload that holds text, the `text` type writes three files below
 `text/index.jsonl` indexes the run with `source`, `asset_type`, `id`, `ram` and `text`. Its `source` is
 `<disc path>#<slot>+<offset>`, so a line found with `grep` names the bytes that produced it. The scan
 keeps a payload only when it holds text; `--list` prints each payload it drops. The string
-encoding and the tables are in the [text page](https://raulcorreia7.github.io/bof3-wiki/data/text.html).
+encoding and the tables are in the [text page](https://raulcorreia7.github.io/bof3-wiki/data/text/).
 
 ## Import
 
@@ -177,7 +177,7 @@ Cue tables, area cells, actor definitions, XA and STR streams and CDDA tracks ha
 A 1997 PlayStation studio kept its textures as TIM files from TIMTOOL, its sound banks as VAB, VH and
 VB files from VABTOOL, and its sequences as SEQ files, or SEP files for several, from smf2seq. The
 tools write and read these beside the modern formats. The layouts follow Sony's *File Formats*
-manual (`FileFormat47.pdf`: TIM in chapter 2, VAB in chapter 3, SEQ and SEP in chapter 4) and
+manual (`FileFormat47.pdf`: TIM in chapter 3, VAB, SEQ and SEP in chapter 4) and
 [psx-spx](https://psx-spx.consoledev.net/). A studio's tool reads the files by those layouts; this
 repository does not run those tools.
 
