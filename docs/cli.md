@@ -36,7 +36,7 @@ error.
 
 `emi` lists and extracts EMI archives, packs an archive from files or a folder, and inspects image,
 palette, bank and sequence entries. The container layout is in the
-[EMI format](https://raulcorreia7.github.io/bof3-wiki/formats/emi.html).
+[EMI format](https://raulcorreia7.github.io/bof3-wiki/formats/emi/).
 
 ```sh
 bin/bof3 emi list build/disc/BIN/BGM/BGM000.EMI
@@ -155,6 +155,6 @@ played again from a new boot, then skipped. `fresh = true` starts every step aft
 new boot. The built-in routes are the examples.
 
 ```sh
-target/release/bof3 observe --route new-game --root my-mod
-target/release/bof3 observe --route areas --coverage --root my-mod
+bin/bof3 observe --route new-game --root my-mod
+bin/bof3 observe --route areas --coverage --root my-mod
 ```

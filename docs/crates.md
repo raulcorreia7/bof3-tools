@@ -1,24 +1,23 @@
 # Library crates
 
-The libraries behind the `bof3` command: six crates in this workspace and the public
-[bof3-player](https://github.com/raulcorreia7/bof3-player) repository, which supplies the audio,
-disc and bundled-names libraries.
+Nine crates in this workspace — six libraries, the `bof3` command, the asset editor and the C
+interface — alongside the public [bof3-player](https://github.com/raulcorreia7/bof3-player)
+repository, which supplies the audio, disc and bundled-names libraries.
 
 | Crate | What it is |
 | --- | --- |
 | `rebof3-emi` | EMI container, game records and area formats, LZ77, cue tables. |
-| `rebof3-formats`| One module per entry format (codec, open files, description), the registry and the coverage table. |
+| `rebof3-formats` | One module per entry format (codec, open files, description), the registry and the coverage table. |
 | `rebof3-assets` | The all-assets extractor: classify every file and EMI slot, write a tree. |
-| `rebof3-observe`| Runs the disc on a route in `psx-machine` and records how the game draws each texture. |
-| `rebof3-catalog`| The editor's rules over bytes: the game catalog, the table record layouts, the edit store and the rebuild plan. |
+| `rebof3-observe` | Runs the disc on a route in `psx-machine` and records how the game draws each texture. |
+| `rebof3-catalog` | The editor's rules over bytes: the game catalog, the table record layouts, the edit store and the rebuild plan. |
 | `psx-render` | Draws field scenes with the GPU's texturing rules, offscreen through OpenGL ES (the `gles` feature) or in software ([ADR 0003](adr/0003-area-3d-rendering.md)). |
 | `rebof3` | The `bof3` command line; argument parsing and printing only. |
-
-The C interface is `capi/` (`rebof3-capi`): it wraps the library crates and is not part of the
-command. [C interface](c-api.md) has its build, ownership rules and example.
+| `rebof3-editor` | The `bof3-edit` desktop asset editor ([editor](editor.md)). |
+| `rebof3-capi` | The C interface in `capi/` wrapping the library crates ([C interface](c-api.md)). |
 
 Every first-party crate is MIT; `cargo deny check` keeps dependencies permissive. The container
-layout is in the [EMI format](https://raulcorreia7.github.io/bof3-wiki/formats/emi.html). The
+layout is in the [EMI format](https://raulcorreia7.github.io/bof3-wiki/formats/emi/). The
 PlayStation formats inside the entries (VAB, SEP, VRAM, CLUT) are in
 [psx-formats](https://github.com/raulcorreia7/bof3-player/blob/main/docs/crates.md#psx-formats).
 
@@ -30,7 +29,7 @@ round trip (`verify`). Without the `std` feature the crate is
 `no_std + alloc` and keeps the container table and the cue table, which the audio library reads. The
 extractor validates the header, the table bounds, the payload bounds and the entry index before it
 writes. The packer reproduces the retail fill bytes
-([padding](https://raulcorreia7.github.io/bof3-wiki/formats/emi.html#padding)). The packing
+([padding](https://raulcorreia7.github.io/bof3-wiki/formats/emi/#padding)). The packing
 contract is in [the command line](cli.md#manifest-packing-contract).
 
 ## rebof3-formats
@@ -67,7 +66,7 @@ counts, its comparison with the rules and the disc's joined uploads. The editor 
 The all-assets extractor: reads the disc through `psx-cd`, classifies every file and every EMI slot
 with `rebof3-emi`, and writes one tree of assets plus `assets.jsonl` and `summary.txt`. The output
 layout and the round trips are in [assets](assets.md); the types and joins are in the
-[asset extraction format page](https://raulcorreia7.github.io/bof3-wiki/formats/assets.html). The
+[asset extraction format page](https://raulcorreia7.github.io/bof3-wiki/formats/assets/). The
 tests run synthetic disc cases and, when the retail image is present, a pinned inventory of every
 type and a digest of every stored byte; the retail cases skip without the disc.
 
