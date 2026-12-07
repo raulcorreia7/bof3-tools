@@ -10,8 +10,3 @@ target/release/bof3 --help
 ```
 
 Commands, flags and `extract-all` steps: [the bof3 command line](../../docs/cli.md).
-
-## Notice
-
-A fan project, not affiliated with or endorsed by Capcom. Breath of Fire is a Capcom trademark. No
-game data is included: bring your own disc.

@@ -26,7 +26,7 @@ Three costs follow.
   the text codec; `texture` and `replay` use each other's constants; the coverage table names
   every format's codec.
 
-A parallel lane that adds a format has no seam to add it at.
+A new format has no one place to be added.
 
 ## Decision 1: the contract of a format module
 
@@ -48,8 +48,7 @@ Dependency rules:
    a `crate::<other format>` path.
 2. The EMI container (`rebof3-emi`) knows entries and the primitives: the table, the payload
    bytes, packing, manifests, LZ77, the record readers, the text codec, the VRAM model and the
-   round trip of the container itself. It imports no format module. Its error keeps the variants
-   for the character table, which the sprite lane still edits (see below).
+   round trip of the container itself. It imports no format module. Its error has no variant for a format.
 3. A **registry** (`registry.rs` in `rebof3-formats`) lists every `Description` in one table. It
    answers "which format is this entry" (`classify`), "what is it called, how well is it known, what
    extension does it take" and "does its codec rebuild the bytes". The coverage table, the
@@ -147,8 +146,7 @@ Every format moved into `rebof3-formats`, one commit per move:
 - `clut` and `vram`, with the palette and texture PNG, TIM and JSON conversion and their imports;
 - `message` (the bank and its JSON) and the shared `text` module (scan rules, strings, known
   tables, string sources);
-- `sprite` (frame sheets, animations, records, draw), `character_bank` and `characters`, after the
-  sprite-frames lane merged, with `GameTableShort`, `CharacterTable`, `CharacterBank` and
+- `sprite` (frame sheets, animations, records, draw), `character_bank` and `characters`, with `GameTableShort`, `CharacterTable`, `CharacterBank` and
   `SpriteBank` moving from the container error to the formats error;
 - description-only rows: `cells`, `window`, `resources`, `residue`.
 

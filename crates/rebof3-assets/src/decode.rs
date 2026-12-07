@@ -2,8 +2,6 @@
 
 use rebof3_formats::Format;
 
-/// Kept for the sprite view, which the sprite lane edits; new callers use `rebof3_formats::clut::color_rgba`.
-pub use rebof3_formats::clut::color_rgba;
 pub use rebof3_formats::registry::Derived;
 
 /// The files a format's decoder adds to the stored bytes.
