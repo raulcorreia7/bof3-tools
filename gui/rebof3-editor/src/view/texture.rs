@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use gpui::{AnyElement, Bounds, Context, Div, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, anchored, canvas, deferred, div, fill, point, prelude::*, px, rgba, size};
+use gpui::{AnyElement, Bounds, Context, Div, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, anchored, deferred, div, prelude::*, px};
 use psx_formats::gfx::texture::{Clut, Depth, texel_indices, texel_words};
 use psx_formats::gfx::vram;
 use rebof3_emi::replay::Writer;
@@ -31,13 +31,13 @@ use rebof3_formats::vram::RowUse;
 use rebof3_formats::vram::{self as texture_vram, TextureWords, texture_words};
 use rebof3_observe::{Observation, ObserveInput, Palette, Progress, Route, cache};
 
+use super::canvas::{PaletteBar, PixelCanvas, Swatch, View, grid_hit, scroll_surface};
 use super::palette::{SWATCH, SWATCH_GAP, words as words_of};
 use super::scene::Replayed;
 use super::{Entry, Menu, editing_menu};
 use crate::app::{Editor, Menu as WindowMenu};
 use crate::project::ArchivePath;
-use crate::theme::{BACKGROUND, MUTED, color};
-use crate::widgets::{GAP, button, menu_item, menu_panel, mono, muted, outline, separator, slider, swatch, tab, tip};
+use crate::widgets::{GAP, button, menu_item, menu_panel, mono, muted, separator, slider, tab, tip};
 
 const ZOOM_MIN: u32 = 1;
 const ZOOM_MAX: u32 = 16;
@@ -46,8 +46,6 @@ const ZOOM_DEFAULT: u32 = 2;
 const CHANNEL_MAX: usize = 31;
 const GREEN_SHIFT: u32 = 5;
 const BLUE_SHIFT: u32 = 10;
-/// The alpha of a pixel that draws nothing.
-const TRANSPARENT: u8 = 0;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Bits {
@@ -509,22 +507,14 @@ pub fn show(editor: &Editor, entry: &Entry<'_>, cx: &mut Context<Editor>) -> Any
     let pixels = render(entry, state, &words.words).0;
     let zoom = state.zoom as f32;
 
-    let measure = Rc::clone(&state.image);
-    let image =
-        canvas(move |area, _, _| measure.set(area), move |area, (), window, _| paint_pixels(window, area, &pixels, width, zoom)).w(px(width as f32 * zoom)).h(px(height as f32 * zoom)).flex_none();
+    let image = PixelCanvas::new(pixels, width, height, zoom).measure(&state.image).build();
 
     let hover = match state.hover {
         Some((x, y, value)) => format!("x {x}  y {y}  value {value:#X}"),
         None => "Left-click or drag paints; right-click picks the ink.".into(),
     };
 
-    let canvas_area = div()
-        .id("texture")
-        .flex_1()
-        .min_h_0()
-        .overflow_scroll()
-        .bg(color(BACKGROUND))
-        .child(image)
+    let canvas_area = scroll_surface("texture", image)
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(|editor, event: &MouseDownEvent, _, cx| {
@@ -547,46 +537,7 @@ pub fn show(editor: &Editor, entry: &Entry<'_>, cx: &mut Context<Editor>) -> Any
             cx.notify();
         }));
 
-    div()
-        .flex()
-        .flex_col()
-        .flex_1()
-        .min_h_0()
-        .gap(px(GAP))
-        .child(controls(editor, entry, &words, cx))
-        .child(separator(false))
-        .child(mono(hover).text_color(color(MUTED)))
-        .child(canvas_area)
-        .into_any_element()
-}
-
-/// Paints the texture's pixels at `zoom` pixels per texel, one quad per run of equal pixels, only for
-/// the rows the window shows.
-pub(super) fn paint_pixels(window: &mut gpui::Window, area: Bounds<Pixels>, pixels: &[[u8; 4]], width: usize, zoom: f32) {
-    if width == 0 {
-        return;
-    }
-    let visible = window.content_mask().bounds;
-    let texel = px(zoom);
-    let first = ((visible.origin.y - area.origin.y) / texel).floor().max(0.0) as usize;
-    let last = ((visible.origin.y + visible.size.height - area.origin.y) / texel).ceil().max(0.0) as usize;
-
-    for (y, row) in pixels.chunks(width).enumerate().take(last).skip(first) {
-        let mut x = 0;
-        while x < row.len() {
-            let start = x;
-            while x < row.len() && row[x] == row[start] {
-                x += 1;
-            }
-            let [red, green, blue, alpha] = row[start];
-            if alpha == TRANSPARENT {
-                continue;
-            }
-            let origin = point(area.origin.x + texel * start as f32, area.origin.y + texel * y as f32);
-            let run = size(texel * (x - start) as f32, texel);
-            window.paint_quad(fill(Bounds::new(origin, run), rgba(u32::from_be_bytes([red, green, blue, alpha]))));
-        }
-    }
+    View::new().child(controls(editor, entry, &words, cx)).separator().status(hover).child(canvas_area).into_any_element()
 }
 
 /// The texel under `position`, and its value.
@@ -595,17 +546,7 @@ fn texel_at(editor: &Editor, position: Point<Pixels>) -> Option<(usize, usize, u
     let entry = editor.current()?;
     let words = texture_words(entry.load_arg(), entry.payload()).ok()?;
     let width = words.width * state.bits.depth().map_or(1, Depth::texels_per_word);
-
-    let area = state.image.get();
-    let texel = px(state.zoom as f32);
-    let (x, y) = (position.x - area.origin.x, position.y - area.origin.y);
-    if x < Pixels::ZERO || y < Pixels::ZERO {
-        return None;
-    }
-    let (x, y) = ((x / texel) as usize, (y / texel) as usize);
-    if x >= width || y >= words.height {
-        return None;
-    }
+    let (x, y) = grid_hit(state.image.get(), position, width, words.height, state.zoom as f32)?;
     let values = render(&entry, state, &words.words).1;
     Some((x, y, values[y * width + x]))
 }
@@ -724,16 +665,14 @@ fn controls(editor: &Editor, entry: &Entry<'_>, words: &TextureWords, cx: &mut C
     }
     column = column.child(div().flex().items_center().gap(px(GAP)).child("Colors").child(chooser_column));
 
-    let mut inks = div().flex().flex_wrap().items_center().gap(px(SWATCH_GAP)).child(div().mr(px(GAP)).child("Ink"));
-    for (index, &word) in palette(entry, state, depth).iter().enumerate() {
-        let selected = usize::from(state.ink) == index;
-        inks = inks.child(swatch(("ink", index), color_rgba(word), SWATCH, outline(selected, false)).tooltip(tip(format!("index {index}  word {word:#06X}"))).on_click(cx.listener(
-            move |editor, _, _, cx| {
-                editor.views.texture.ink = index as u16;
-                cx.notify();
-            },
-        )));
-    }
+    let swatches = palette(entry, state, depth)
+        .iter()
+        .enumerate()
+        .map(|(index, &word)| Swatch { rgba: color_rgba(word), tooltip: format!("index {index}  word {word:#06X}"), selected: usize::from(state.ink) == index, edited: false })
+        .collect();
+    let inks = PaletteBar::new("ink", div().mr(px(GAP)).child("Ink"), swatches, SWATCH, SWATCH_GAP).build(cx, |editor, index| {
+        editor.views.texture.ink = index as u16;
+    });
     column.child(inks)
 }
 

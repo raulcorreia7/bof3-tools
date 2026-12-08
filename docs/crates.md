@@ -1,7 +1,7 @@
 # Library crates
 
-Nine crates in this workspace — six libraries, the `bof3` command, the asset editor and the C
-interface — alongside the public [bof3-player](https://github.com/raulcorreia7/bof3-player)
+Eight crates in this workspace — six libraries, the `bof3` command and the asset editor —
+alongside the public [bof3-player](https://github.com/raulcorreia7/bof3-player)
 repository, which supplies the audio, disc and bundled-names libraries.
 
 | Crate | What it is |
@@ -14,7 +14,6 @@ repository, which supplies the audio, disc and bundled-names libraries.
 | `psx-render` | Draws field scenes with the GPU's texturing rules, offscreen through OpenGL ES (the `gles` feature) or in software ([ADR 0003](adr/0003-area-3d-rendering.md)). |
 | `rebof3` | The `bof3` command line; argument parsing and printing only. |
 | `rebof3-editor` | The `bof3-edit` desktop asset editor ([editor](editor.md)). |
-| `rebof3-capi` | The C interface in `capi/` wrapping the library crates ([C interface](c-api.md)). |
 
 Every first-party crate is MIT; `cargo deny check` keeps dependencies permissive. The container
 layout is in the [EMI format](https://raulcorreia7.github.io/bof3-wiki/formats/emi/). The
@@ -73,4 +72,4 @@ type and a digest of every stored byte; the retail cases skip without the disc.
 The `codec` module is the table of conversions between stored bytes and an open form: one row
 per type, with an export and an import op that name their files, options, error texts, default
 extension and function. `bof3 assets export` and `import` parse their arguments with `clap` and
-run the row of the type named; their `--help` texts are hand-written.
+run the row of the type named, with `clap` deriving their `--help` text.

@@ -253,6 +253,67 @@ impl Section {
     pub fn free(&self) -> usize {
         self.layout.len - self.layout.used
     }
+
+    /// The bytes of the section's palette table: its offset words and its palettes.
+    pub fn palette_table_bytes(&self) -> usize {
+        self.palettes.len() * (WORD + PALETTE_BYTES)
+    }
+}
+
+impl CharacterSprites {
+    /// The bytes of the palette layer: every section's palette table.
+    pub fn table_bytes(&self) -> usize {
+        self.sections.iter().map(Section::palette_table_bytes).sum()
+    }
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct PalettesJson {
+    sections: Vec<PalettesSectionJson>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct PalettesSectionJson {
+    palettes: Vec<Vec<String>>,
+}
+
+/// The JSON of the palettes of the character sprites in `payload`.
+pub fn export_palettes(payload: &[u8]) -> Result<Vec<u8>> {
+    let sprites = decode(payload)?;
+    let json = PalettesJson {
+        sections: sprites
+            .sections
+            .iter()
+            .map(|section| PalettesSectionJson { palettes: section.palettes.iter().map(|palette| palette.iter().map(|colour| format!("{colour:04x}")).collect()).collect() })
+            .collect(),
+    };
+    Ok(serde_json::to_vec_pretty(&json).expect("a palette serializes"))
+}
+
+/// The payload with its palettes replaced by the JSON that [`export_palettes`] wrote.
+pub fn import_palettes(json: &[u8], payload: &[u8]) -> Result<Vec<u8>> {
+    let json: PalettesJson = serde_json::from_slice(json).map_err(|error| Error::CharacterPalettes(format!("the palettes JSON does not read: {error}")))?;
+    let mut sprites = decode(payload)?;
+    if json.sections.len() != sprites.sections.len() {
+        return Err(Error::CharacterPalettes(format!("{} sections; the character sprites have {}", json.sections.len(), sprites.sections.len())));
+    }
+    for (index, (section, rows)) in sprites.sections.iter_mut().zip(&json.sections).enumerate() {
+        if rows.palettes.len() != section.palettes.len() {
+            return Err(Error::CharacterPalettes(format!("section {index} has {} palettes; the character sprites have {}", rows.palettes.len(), section.palettes.len())));
+        }
+        for (palette_index, (palette, row)) in section.palettes.iter_mut().zip(&rows.palettes).enumerate() {
+            if row.len() != COLOURS {
+                return Err(Error::CharacterPalettes(format!("section {index} palette {palette_index} has {} colours; a palette has {COLOURS}", row.len())));
+            }
+            for (slot, text) in palette.iter_mut().zip(row) {
+                if text.len() != 4 || !text.bytes().all(|digit| digit.is_ascii_hexdigit()) {
+                    return Err(Error::CharacterPalettes(format!("{text:?} is not a colour: four hex digits")));
+                }
+                *slot = u16::from_str_radix(text, 16).map_err(|_| Error::CharacterPalettes(format!("{text:?} is not a colour")))?;
+            }
+        }
+    }
+    encode(&sprites)
 }
 
 /// The character sprites in `payload`: a container when its first word is [`CONTAINER_HEAD`], otherwise one section.

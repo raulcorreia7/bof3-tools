@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use gpui::{AnyElement, Bounds as Area, Context, Div, Pixels, Window, canvas, div, fill, point, prelude::*, px, rgba, size};
+use gpui::{AnyElement, Bounds as Area, Context, Div, Pixels, div, prelude::*, px};
 use rebof3_assets::sprites::{self, SpriteSizes};
 use rebof3_emi::replay::Vram;
 use rebof3_formats::clut::color_rgba;
@@ -28,11 +28,11 @@ use rebof3_formats::sprite::{
 };
 
 use super::Entry;
+use super::canvas::{PaletteBar, PixelCanvas, Swatch, framed, paint_cross, paint_outline};
 use super::palette::{SWATCH, SWATCH_GAP, Sliders, picker};
-use super::texture::paint_pixels;
 use crate::app::Editor;
-use crate::theme::{BACKGROUND, MUTED, color};
-use crate::widgets::{GAP, GAP_SMALL, button, checkbox, mono, muted, outline, selectable, separator, slider, strong, swatch, tab, tip};
+use crate::theme::{MUTED, color};
+use crate::widgets::{GAP, GAP_SMALL, button, checkbox, mono, muted, selectable, separator, slider, strong, tab, tip};
 
 /// The executable in the disc folder that holds `g_SpriteSizes`.
 const EXECUTABLE: &str = "SLUS_004.22";
@@ -54,9 +54,6 @@ const OPAQUE: u8 = 255;
 const CELL_LINE: u32 = 0x4ec9b0ff;
 const FRAME_LINE: u32 = 0xffe650ff;
 const ORIGIN_LINE: u32 = 0xff5050ff;
-/// The width of an outline, and the half-length of the origin cross, in screen pixels.
-const LINE: f32 = 1.0;
-const CROSS: f32 = 6.0;
 /// The width of the animation list.
 const LIST_WIDTH: f32 = 330.0;
 /// Ticks a step with delay byte 0 lasts: the step function decrements the byte before it tests
@@ -511,19 +508,14 @@ fn stage_view(state: &State, section: &Section, animation: &Animation, player: P
     let origin = (-bounds.left, -bounds.top);
     let zoom = state.zoom as f32;
     let (width, height) = (bounds.width(), bounds.height());
-    let frame_canvas = canvas(
-        |_, _, _| {},
-        move |area, (), window, _| {
-            paint_pixels(window, area, &pixels, width, zoom);
+    let frame_canvas = PixelCanvas::new(pixels, width, height, zoom)
+        .overlay(move |window, area| {
             for (rect, line) in &outlines {
-                paint_rect(window, area, *rect, zoom, *line);
+                paint_outline(window, area, [rect.left as f32, rect.top as f32, rect.width() as f32, rect.height() as f32], zoom, *line);
             }
-            paint_cross(window, area, origin, zoom);
-        },
-    )
-    .w(px(width as f32 * zoom))
-    .h(px(height as f32 * zoom))
-    .flex_none();
+            paint_cross(window, area, origin, zoom, ORIGIN_LINE);
+        })
+        .build();
 
     let sheet = &section.images[staged.key.1];
     let sheet_view = sheet_canvas(sheet, section, frame, sizes, colours, &clear, state.zoom);
@@ -537,11 +529,6 @@ fn stage_view(state: &State, section: &Section, animation: &Animation, player: P
     }
 
     div().flex().flex_col().gap(px(GAP_SMALL)).child(muted(report)).child(row.child(framed(frame_canvas)).child(framed(sheet_view)))
-}
-
-/// A canvas on the view background.
-fn framed(child: impl IntoElement) -> Div {
-    div().flex_none().p(px(GAP_SMALL)).bg(color(BACKGROUND)).child(child)
 }
 
 /// The sheet's texels in the shown colours, with the frame's cells outlined at their `u`, `v`.
@@ -563,18 +550,13 @@ fn sheet_canvas(sheet: &Image, section: &Section, frame: &Frame, sizes: &SpriteS
         })
         .collect();
     let zoom = (zoom as f32 / 2.0).max(1.0);
-    canvas(
-        |_, _, _| {},
-        move |area, (), window, _| {
-            paint_pixels(window, area, &pixels, width, zoom);
+    PixelCanvas::new(pixels, width, height, zoom)
+        .overlay(move |window, area| {
             for rect in &cells {
-                paint_rect(window, area, *rect, zoom, CELL_LINE);
+                paint_outline(window, area, [rect.left as f32, rect.top as f32, rect.width() as f32, rect.height() as f32], zoom, CELL_LINE);
             }
-        },
-    )
-    .w(px(width as f32 * zoom))
-    .h(px(height as f32 * zoom))
-    .flex_none()
+        })
+        .build()
 }
 
 /// The colour of a composed texel.
@@ -620,26 +602,6 @@ fn offset(rect: Bounds, bounds: Bounds) -> Bounds {
     Bounds { left: rect.left - bounds.left, top: rect.top - bounds.top, right: rect.right - bounds.left, bottom: rect.bottom - bounds.top }
 }
 
-/// A one-pixel outline around `rect`, in texels.
-fn paint_rect(window: &mut Window, area: Area<Pixels>, rect: Bounds, zoom: f32, line: u32) {
-    let origin = point(area.origin.x + px(rect.left as f32 * zoom), area.origin.y + px(rect.top as f32 * zoom));
-    let (width, height) = (px(rect.width() as f32 * zoom), px(rect.height() as f32 * zoom));
-    let thin = px(LINE);
-    for (at, extent) in
-        [(origin, size(width, thin)), (point(origin.x, origin.y + height - thin), size(width, thin)), (origin, size(thin, height)), (point(origin.x + width - thin, origin.y), size(thin, height))]
-    {
-        window.paint_quad(fill(Area::new(at, extent), rgba(line)));
-    }
-}
-
-/// A cross at the actor's position, in texels.
-fn paint_cross(window: &mut Window, area: Area<Pixels>, (x, y): (i32, i32), zoom: f32) {
-    let centre = point(area.origin.x + px(x as f32 * zoom), area.origin.y + px(y as f32 * zoom));
-    let (arm, thin) = (px(CROSS), px(LINE));
-    window.paint_quad(fill(Area::new(point(centre.x - arm, centre.y), size(arm * 2.0, thin)), rgba(ORIGIN_LINE)));
-    window.paint_quad(fill(Area::new(point(centre.x, centre.y - arm), size(thin, arm * 2.0)), rgba(ORIGIN_LINE)));
-}
-
 /// The steps of the stream: each one's frame and time, or its jump. A click shows that step.
 fn step_list(animation: &Animation, player: Option<Player>, cx: &mut Context<Editor>) -> Div {
     let mut list = div().flex().flex_wrap().gap(px(GAP_SMALL));
@@ -666,21 +628,23 @@ fn palette_editor(state: &State, section: &Section, entry: &Entry<'_>, cx: &mut 
 
     let mut rows = div().flex().flex_col().gap(px(SWATCH_GAP));
     for (number, colours) in section.palettes.iter().enumerate() {
-        let mut line = div().flex().items_center().gap(px(SWATCH_GAP)).child(mono(format!("palette {number}")).w(px(LIST_WIDTH / 3.0)).text_color(color(MUTED)));
-        for (index, &value) in colours.iter().enumerate() {
-            let stored = original.as_ref().and_then(|section| section.palettes.get(number)).map(|stored| stored[index]);
-            let edited = stored.is_some_and(|stored| stored != value);
-            let id = number * COLOURS + index;
-            line = line.child(
-                swatch(("sprite-colour", id), color_rgba(value), SWATCH, outline((number, index) == state.colour, edited))
-                    .tooltip(tip(format!("palette {number} colour {index}: {value:#06X}")))
-                    .on_click(cx.listener(move |editor, _, _, cx| {
-                        editor.views.sprite.colour = (number, index);
-                        cx.notify();
-                    })),
-            );
-        }
-        rows = rows.child(line);
+        let swatches = colours
+            .iter()
+            .enumerate()
+            .map(|(index, &value)| {
+                let stored = original.as_ref().and_then(|section| section.palettes.get(number)).map(|stored| stored[index]);
+                Swatch {
+                    rgba: color_rgba(value),
+                    tooltip: format!("palette {number} colour {index}: {value:#06X}"),
+                    selected: (number, index) == state.colour,
+                    edited: stored.is_some_and(|stored| stored != value),
+                }
+            })
+            .collect();
+        let label = mono(format!("palette {number}")).w(px(LIST_WIDTH / 3.0)).text_color(color(MUTED));
+        rows = rows.child(PaletteBar::new("sprite-colour", label, swatches, SWATCH, SWATCH_GAP).nowrap().id_base(number * COLOURS).build(cx, move |editor, index| {
+            editor.views.sprite.colour = (number, index);
+        }));
     }
     div()
         .flex()

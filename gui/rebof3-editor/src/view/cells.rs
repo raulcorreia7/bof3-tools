@@ -8,14 +8,13 @@
 use std::cell::Cell as Shared;
 use std::rc::Rc;
 
-use gpui::{AnyElement, Bounds, Context, Div, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, canvas, div, prelude::*, px};
+use gpui::{AnyElement, Bounds, Context, Div, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, div, prelude::*, px};
 use rebof3_formats::Format;
 
 use super::Entry;
-use super::texture::paint_pixels;
+use super::canvas::{PaletteBar, PixelCanvas, Swatch, View, grid_hit, scroll_surface};
 use crate::app::Editor;
-use crate::theme::{BACKGROUND, MUTED, color};
-use crate::widgets::{GAP, GAP_SMALL, mono, muted, separator, swatch, tab};
+use crate::widgets::{GAP_SMALL, muted};
 
 /// Screen pixels per map cell.
 const CELL_PIXELS: f32 = 10.0;
@@ -99,24 +98,14 @@ pub fn show(editor: &Editor, entry: &Entry<'_>, cx: &mut Context<Editor>) -> Any
     let state = &editor.views.cells;
     let pixels = cell_colors(entry.payload(), width, height);
 
-    let measure = Rc::clone(&state.image);
-    let image = canvas(move |area, _, _| measure.set(area), move |area, (), window, _| paint_pixels(window, area, &pixels, width, CELL_PIXELS))
-        .w(px(width as f32 * CELL_PIXELS))
-        .h(px(height as f32 * CELL_PIXELS))
-        .flex_none();
+    let image = PixelCanvas::new(pixels, width, height, CELL_PIXELS).measure(&state.image).build();
 
     let hover = match state.hover {
         Some((x, y)) => format!("x {x}  y {y}  value {}", value(entry.payload(), width, x, y)),
         None => "Left-click or drag paints the ink; right-click picks it.".into(),
     };
 
-    let grid = div()
-        .id("cells")
-        .flex_1()
-        .min_h_0()
-        .overflow_scroll()
-        .bg(color(BACKGROUND))
-        .child(image)
+    let grid = scroll_surface("cells", image)
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(|editor, event: &MouseDownEvent, _, cx| {
@@ -141,47 +130,33 @@ pub fn show(editor: &Editor, entry: &Entry<'_>, cx: &mut Context<Editor>) -> Any
             cx.notify();
         }));
 
-    div()
-        .flex()
-        .flex_col()
-        .flex_1()
-        .min_h_0()
-        .gap(px(GAP))
+    View::new()
         .child(muted(format!("{width} × {height} cells, one 4-bit value each; 0 holds no battler, 1 to 12 hold battlers of reach 0 to 2 (func_801C7518)")))
         .child(inks(state.ink, cx))
-        .child(separator(false))
-        .child(mono(hover).text_color(color(MUTED)))
+        .separator()
+        .status(hover)
         .child(grid)
         .into_any_element()
 }
 
 /// The sixteen values as ink swatches.
 fn inks(ink: u8, cx: &mut Context<Editor>) -> Div {
-    let mut row = div().flex().items_center().gap(px(GAP_SMALL)).child("Ink");
-    for value in 0..VALUES as u8 {
-        let [red, green, blue] = VALUE_COLOURS[usize::from(value)];
-        let picked = value == ink;
-        row = row.child(div().flex().flex_col().items_center().child(swatch(("ink", usize::from(value)), [red, green, blue, OPAQUE], INK_SWATCH, None)).child(
-            tab(("ink-value", usize::from(value)), value.to_string(), picked).on_click(cx.listener(move |editor, _, _, cx| {
-                editor.views.cells.ink = value;
-                cx.notify();
-            })),
-        ));
-    }
-    row
+    let swatches = (0..VALUES as u8)
+        .map(|value| {
+            let [red, green, blue] = VALUE_COLOURS[usize::from(value)];
+            Swatch { rgba: [red, green, blue, OPAQUE], tooltip: format!("value {value}"), selected: value == ink, edited: false }
+        })
+        .collect();
+    PaletteBar::new("ink", div().mr(px(GAP_SMALL)).child("Ink"), swatches, INK_SWATCH, GAP_SMALL).build(cx, |editor, index| {
+        editor.views.cells.ink = index as u8;
+    })
 }
 
 /// The cell under `position`.
 fn cell_at(editor: &Editor, position: Point<Pixels>) -> Option<(usize, usize)> {
     let entry = editor.current()?;
     let (width, height) = map_size(&entry)?;
-    let area = editor.views.cells.image.get();
-    let (x, y) = (position.x - area.origin.x, position.y - area.origin.y);
-    if x < Pixels::ZERO || y < Pixels::ZERO {
-        return None;
-    }
-    let (x, y) = ((x / px(CELL_PIXELS)) as usize, (y / px(CELL_PIXELS)) as usize);
-    (x < width && y < height).then_some((x, y))
+    grid_hit(editor.views.cells.image.get(), position, width, height, CELL_PIXELS)
 }
 
 /// Tracks the pointer, and paints the ink at it when `paints`.

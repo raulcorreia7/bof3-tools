@@ -16,11 +16,12 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
+use clap::Args;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::assets::extract_command;
+use crate::assets::{ExtractArgs, extract_command};
 use crate::disc;
 use crate::disc::{IMAGE_DIR, find_disc_image};
 
@@ -40,32 +41,24 @@ const NO_PEER: &str = "none";
 const SHOWN_ERRORS: usize = 5;
 const HASH_BLOCK: usize = 1 << 20;
 
-pub(crate) const USAGE: &str = "\
-bof3 assets extract-all: every asset of the disc, one folder per step, plus index.json.
-
-Usage: bof3 assets extract-all [-i IMAGE] [-o DIR] [--jobs N] [-q] [STEP...]
-
-Steps (default: all, in this order):
-  disc           the disc's files, as they are on the disc
-  emi            every .EMI archive of disc, each entry as a file
-  assets         the classified payloads and the text, with assets.jsonl and summary.txt
-                 (needs the disc folder the disc step writes)
-  assets-export  terrain glTF, message JSON, SoundFont and MIDI made from assets
-  audio          the sample WAVs rendered by the audio library
-
-  -i, --input IMAGE  CUE sheet or image (default: the one in inputs/external, then ./disk)
-  -o, --output DIR   output folder (default: build/extract)
-      --jobs N       worker threads (default: all cores)
-  -q, --quiet        print only errors
-  -h, --help         this text
-
-DIR/index.json and DIR/index.md list every file with its step, asset_type, size and sha256.
-Naming STEPs reruns only those; the other steps keep their earlier files and index rows.
-Exit code: 0 success, 1 some step had failures, 2 an error.
-
-Examples:
-  bof3 assets extract-all -i \"Breath of Fire III (USA).cue\" -o build/extract
-  bof3 assets extract-all emi assets-export -o build/extract";
+/// Every asset of the disc, one folder per step, plus index.json.
+#[derive(Args)]
+pub(crate) struct ExtractAllArgs {
+    /// CUE sheet or image (default: the one in inputs/external, then ./disk).
+    #[arg(short = 'i', long = "input", alias = "image")]
+    image: Option<PathBuf>,
+    /// Output folder (default: build/extract).
+    #[arg(short = 'o', long = "output", alias = "out")]
+    out: Option<PathBuf>,
+    /// Worker threads (default: all cores).
+    #[arg(long)]
+    jobs: Option<usize>,
+    /// Print only errors.
+    #[arg(short, long)]
+    quiet: bool,
+    /// Steps to run: disc, emi, assets, assets-export, audio (default: all).
+    steps: Vec<String>,
+}
 
 /// What a step reports before its folder is scanned.
 #[derive(Default)]
@@ -87,41 +80,17 @@ impl Context {
     }
 }
 
-struct Arguments {
-    image: Option<PathBuf>,
-    out: Option<PathBuf>,
-    jobs: usize,
-    quiet: bool,
-    steps: Vec<String>,
-}
-
-fn parse(args: &[String]) -> Result<Option<Arguments>, String> {
-    let mut parsed = Arguments { image: None, out: None, jobs: std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get), quiet: false, steps: Vec::new() };
-    let mut rest = args.iter();
-    while let Some(flag) = rest.next() {
-        let mut value = |name: &str| rest.next().cloned().ok_or_else(|| format!("option {name} needs a value."));
-        match flag.as_str() {
-            "-h" | "--help" | "help" => return Ok(None),
-            "-i" | "--input" | "--image" => parsed.image = Some(PathBuf::from(value(flag)?)),
-            "-o" | "--output" | "--out" => parsed.out = Some(PathBuf::from(value(flag)?)),
-            "--jobs" => {
-                parsed.jobs = value(flag)?.parse::<usize>().ok().filter(|jobs| *jobs > 0).ok_or("--jobs needs a positive number, for example --jobs 4.")?;
-            }
-            "-q" | "--quiet" => parsed.quiet = true,
-            step if STEPS.contains(&step) => parsed.steps.push(step.to_string()),
-            other => {
-                return Err(format!("unknown step or option {other:?}: choose from {}; run `bof3 assets extract-all --help`.", STEPS.join(", ")));
-            }
+pub(crate) fn run(arguments: ExtractAllArgs) -> Result<i32, String> {
+    let jobs = match arguments.jobs {
+        Some(0) => return Err("--jobs needs a positive number, for example --jobs 4.".into()),
+        Some(n) => n,
+        None => std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get),
+    };
+    for step in &arguments.steps {
+        if !STEPS.contains(&step.as_str()) {
+            return Err(format!("unknown step {step:?}: choose from {}; run `bof3 assets extract-all --help`.", STEPS.join(", ")));
         }
     }
-    Ok(Some(parsed))
-}
-
-pub fn run(args: &[String]) -> Result<i32, String> {
-    let Some(arguments) = parse(args)? else {
-        println!("{USAGE}");
-        return Ok(0);
-    };
     let current = env::current_dir().map_err(|error| error.to_string())?;
     let image = match arguments.image {
         Some(image) => image,
@@ -129,7 +98,7 @@ pub fn run(args: &[String]) -> Result<i32, String> {
     };
     let out = arguments.out.unwrap_or_else(|| current.join(DEFAULT_OUT));
     fs::create_dir_all(&out).map_err(|error| format!("{}: {error}. Pass -o with a writable folder.", out.display()))?;
-    let context = Context { image, out, jobs: arguments.jobs };
+    let context = Context { image, out, jobs };
     let chosen: Vec<&str> = STEPS.into_iter().filter(|step| arguments.steps.is_empty() || arguments.steps.iter().any(|s| s == step)).collect();
 
     let (mut records, previous) = load_previous(&context.out);
@@ -248,19 +217,19 @@ fn assets_step(context: &Context) -> Outcome {
             ..Outcome::default()
         };
     }
-    let args = [
-        "-i".into(),
-        context.image.display().to_string(),
-        "-o".into(),
-        context.folder("assets").display().to_string(),
-        "--text-disc".into(),
-        disc.display().to_string(),
-        "--jobs".into(),
-        context.jobs.to_string(),
-        "-q".into(),
-    ];
+    let args = ExtractArgs {
+        image: Some(context.image.clone()),
+        out: Some(context.folder("assets")),
+        only: None,
+        mode: None,
+        audio: None,
+        list: false,
+        jobs: Some(context.jobs.to_string()),
+        text_disc: Some(disc),
+        quiet: true,
+    };
     let mut outcome = Outcome::default();
-    match extract_command(&args) {
+    match extract_command(args) {
         Ok(0) => {}
         Ok(_) => outcome.errors.push("some payloads failed to write; see assets/summary.txt".into()),
         Err(error) => outcome.errors.push(format!("extract: {error}")),

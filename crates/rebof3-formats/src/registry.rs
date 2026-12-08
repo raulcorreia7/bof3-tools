@@ -16,7 +16,7 @@ use rebof3_emi::manifest::Label;
 use rebof3_emi::{Archive, Entry};
 
 use crate::vram::RowUse;
-use crate::{cells, character_sprites, clut, cue, encounter, map, message, residue, resources, scene, script, sep, sprite_palettes, vab, vram, window};
+use crate::{cells, character_sprites, clut, cue, encounter, map, message, residue, resources, scene, script, sep, sprite, vab, vram, window};
 
 /// The entry type of a code or data image: the load address picks the format.
 pub const TYPE_DATA: u16 = 0;
@@ -312,7 +312,7 @@ pub fn classify(entry: &Entry, payload: &[u8]) -> Format {
     if entry.file_type == TYPE_DATA && payload.iter().all(|byte| *byte == 0) {
         return Format::Reserve;
     }
-    let selected = |description: &&&Description| description.selector.matches(entry) && (description.format != Format::CharacterSprites || sprite_palettes::parse(payload).is_ok());
+    let selected = |description: &&&Description| description.selector.matches(entry) && (description.format != Format::CharacterSprites || sprite::decode(payload).is_ok());
     REGISTRY.iter().find(selected).map_or(Format::Unclassified, |description| description.format)
 }
 

@@ -146,7 +146,6 @@ Run `make help` to list all Makefile targets.
 - [docs/assets.md](docs/assets.md): extracted asset tree layout and round-trip rules.
 - [docs/editor.md](docs/editor.md): `bof3-edit` views, shortcuts, and project format.
 - [docs/crates.md](docs/crates.md): workspace crates and responsibilities.
-- [docs/c-api.md](docs/c-api.md): C interface in `capi/`.
 - [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md): contribution checks, retail
   test setup, and security reporting.
 - Related: [bof3-player](https://github.com/raulcorreia7/bof3-player) plays the game's audio,

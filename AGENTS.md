@@ -1,7 +1,7 @@
 # Agent guide
 
 bof3-tools extracts and rebuilds *Breath of Fire III* (PlayStation) disc images and EMI archives.
-It is a Cargo workspace with one CLI, `bof3`, one editor, `bof3-edit`, and a C interface in `capi/` ([docs/c-api.md](docs/c-api.md)). Read [README.md](README.md) first, then
+It is a Cargo workspace with one CLI, `bof3`, and one editor, `bof3-edit`. Read [README.md](README.md) first, then
 [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Build and check

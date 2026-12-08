@@ -5,27 +5,8 @@ use std::fs;
 use std::path::Path;
 
 /// The modules of `src/` that hold one format each.
-const FORMATS: [&str; 19] = [
-    "cells",
-    "sprite_palettes",
-    "characters",
-    "clut",
-    "cue",
-    "encounter",
-    "game_tables",
-    "map",
-    "message",
-    "residue",
-    "resources",
-    "scene",
-    "script",
-    "sep",
-    "sprite",
-    "character_sprites",
-    "vab",
-    "vram",
-    "window",
-];
+const FORMATS: [&str; 18] =
+    ["cells", "characters", "clut", "cue", "encounter", "game_tables", "map", "message", "residue", "resources", "scene", "script", "sep", "sprite", "character_sprites", "vab", "vram", "window"];
 
 /// The modules a format may import: the registry row types, the identity check, the error type, the
 /// glTF writer, the text codec and the animation stream the sprite and script tables both hold.

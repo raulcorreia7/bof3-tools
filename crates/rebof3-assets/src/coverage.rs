@@ -9,9 +9,10 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use psx_cd::Image;
-use rebof3_emi::Archive;
+use rebof3_emi::{Archive, Entry};
 use rebof3_formats::game_tables::TABLES;
-use rebof3_formats::{Format, classify};
+use rebof3_formats::registry::RoundTrip;
+use rebof3_formats::{Format, classify, vab};
 
 use crate::error::Result;
 use crate::types::AssetType;
@@ -63,6 +64,7 @@ pub struct Report {
 /// Whether the type has a round trip in this module. The other types report their entries with zero round-tripped.
 pub fn has_round_trip(asset_type: AssetType) -> bool {
     matches!(asset_type, AssetType::AreaMessage | AssetType::AreaEncounters | AssetType::DataTable | AssetType::Text)
+        || Format::ALL.iter().any(|format| AssetType::of_format(*format) == asset_type && !matches!(format.describe().round_trip, RoundTrip::None))
 }
 
 /// Measures the round trips of every EMI entry on the disc at `image`.
@@ -76,38 +78,72 @@ pub fn run(image: &Path) -> Result<Report> {
         }
         let source = file.path.display().to_string();
         let container = disc.read_file(&file)?;
-        let Ok(archive) = Archive::parse(&container) else { continue };
-        for (index, entry) in archive.entries().iter().enumerate() {
-            let payload = archive.payload(&container, index)?;
-            let format = classify(entry, payload);
-            let both = format_round_trips(format, payload);
-            report.types.entry(AssetType::of_format(format)).or_default().count(payload.len() as u64, both);
-            if strings::holds_text(entry)
-                && let Some(text) = text_round_trips(entry, payload)
-            {
-                report.text.count(payload.len() as u64, text);
-            }
-            if matches!(format, Format::CharacterSpritesLz77 | Format::CharacterSprites) {
-                palettes(&mut report, format, payload);
-            }
-            if source == GAME_TABLES_SOURCE && index == GAME_TABLES_SLOT {
-                game_tables(&mut report, payload)?;
-            }
-            if source == CHARACTERS_SOURCE && index == CHARACTERS_SLOT {
-                characters(&mut report, payload);
-            }
-        }
+        check_archive(&mut report, &source, &container)?;
     }
     Ok(report)
 }
 
-/// Whether an entry of this format exports and imports to its own bytes. Formats without a round trip are `false`.
-fn format_round_trips(format: Format, payload: &[u8]) -> bool {
-    match format {
-        Format::AreaMessageTable => table_round_trips(payload),
-        Format::AreaEncounterTable => rebof3_formats::encounter::open::export(payload).and_then(|json| rebof3_formats::encounter::open::import(&json, payload)).is_ok_and(|rebuilt| rebuilt == payload),
-        _ => false,
+/// Measures the round trips of every entry in one EMI container.
+pub fn check_archive(report: &mut Report, source: &str, container: &[u8]) -> Result<()> {
+    let Ok(archive) = Archive::parse(container) else { return Ok(()) };
+    let banks = check_banks(&archive, container);
+    for (index, entry) in archive.entries().iter().enumerate() {
+        let payload = archive.payload(container, index)?;
+        let format = classify(entry, payload);
+        let both = format_round_trips(format, entry, payload, index, &banks);
+        report.types.entry(AssetType::of_format(format)).or_default().count(payload.len() as u64, both);
+        if strings::holds_text(entry)
+            && let Some(text) = text_round_trips(entry, payload)
+        {
+            report.text.count(payload.len() as u64, text);
+        }
+        if matches!(format, Format::CharacterSpritesLz77 | Format::CharacterSprites) {
+            palettes(report, format, payload);
+        }
+        if source == GAME_TABLES_SOURCE && index == GAME_TABLES_SLOT {
+            game_tables(report, payload)?;
+        }
+        if source == CHARACTERS_SOURCE && index == CHARACTERS_SLOT {
+            characters(report, payload);
+        }
     }
+    Ok(())
+}
+
+/// Whether an entry of this format exports and imports to its own bytes. Formats without a round trip are `false`.
+fn format_round_trips(format: Format, entry: &Entry, payload: &[u8], index: usize, banks: &BTreeMap<usize, bool>) -> bool {
+    match format.describe().round_trip {
+        RoundTrip::Payload(check) => check(entry, payload).is_ok(),
+        RoundTrip::Bank => banks.get(&index).copied().unwrap_or(false),
+        RoundTrip::None => match format {
+            Format::AreaMessageTable => table_round_trips(payload),
+            Format::AreaEncounterTable => {
+                rebof3_formats::encounter::open::export(payload).and_then(|json| rebof3_formats::encounter::open::import(&json, payload)).is_ok_and(|rebuilt| rebuilt == payload)
+            }
+            _ => false,
+        },
+    }
+}
+
+/// Checks each VAB header/body pair in `archive` and maps both slot indices to their round-trip result.
+fn check_banks(archive: &Archive, container: &[u8]) -> BTreeMap<usize, bool> {
+    let mut results = BTreeMap::new();
+    for (index, entry) in archive.entries().iter().enumerate() {
+        if !vab::is_header(entry) {
+            continue;
+        }
+        let ok = (|| -> bool {
+            let Ok(header) = archive.payload(container, index) else { return false };
+            let Ok(body_index) = rebof3_emi::entry::vab_body_index(archive.entries(), index) else { return false };
+            let Ok(body) = archive.payload(container, body_index) else { return false };
+            vab::round_trip(header, body).is_ok()
+        })();
+        if let Ok(body_index) = rebof3_emi::entry::vab_body_index(archive.entries(), index) {
+            results.insert(body_index, ok);
+        }
+        results.insert(index, ok);
+    }
+    results
 }
 
 /// The palette tables of character sprites: the decoded bytes, and its palette tables when they export and import to
@@ -124,8 +160,8 @@ fn palettes(report: &mut Report, format: Format, payload: &[u8]) {
 }
 
 fn palette_tables(report: &mut Report, decoded: &[u8]) {
-    let Ok(sprites) = rebof3_formats::sprite_palettes::parse(decoded) else { return };
-    let both = rebof3_formats::sprite_palettes::export(decoded).and_then(|json| rebof3_formats::sprite_palettes::import(&json, decoded)).is_ok_and(|rebuilt| rebuilt == decoded);
+    let Ok(sprites) = rebof3_formats::sprite::decode(decoded) else { return };
+    let both = rebof3_formats::sprite::export_palettes(decoded).and_then(|json| rebof3_formats::sprite::import_palettes(&json, decoded)).is_ok_and(|rebuilt| rebuilt == decoded);
     let typed = if both { sprites.table_bytes() as u64 } else { 0 };
     report.palettes.count_part(decoded.len() as u64, typed, both);
 }
@@ -165,4 +201,49 @@ fn game_tables(report: &mut Report, payload: &[u8]) -> Result<()> {
         report.types.entry(AssetType::DataTable).or_default().count(stored.len() as u64, both);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rebof3_emi::pack::{Payload, pack_payloads};
+
+    #[test]
+    fn has_round_trip_covers_all_codec_backed_types() {
+        for expected in [
+            AssetType::Texture,
+            AssetType::Palette,
+            AssetType::AudioBank,
+            AssetType::AudioSequence,
+            AssetType::AudioCues,
+            AssetType::AreaMessage,
+            AssetType::AreaScript,
+            AssetType::BattleScript,
+            AssetType::AreaActorDefs,
+            AssetType::AreaEncounters,
+            AssetType::AreaMap,
+            AssetType::MagicScriptTable,
+            AssetType::DataTable,
+            AssetType::Text,
+        ] {
+            assert!(has_round_trip(expected), "{} should report round-trip coverage", expected.name());
+        }
+        for raw_only in [AssetType::Code, AssetType::Reserve, AssetType::Unknown, AssetType::Executable, AssetType::System] {
+            assert!(!has_round_trip(raw_only), "{} should not report round-trip coverage", raw_only.name());
+        }
+    }
+
+    #[test]
+    fn check_archive_counts_round_trips_across_types() {
+        // One CLUT block (type 0 in the palette arena band, 16-color row = 32 bytes) and one cue table (type 8, 4-byte record).
+        let clut = vec![0x1Fu8; 32];
+        let cue = vec![0x01u8, 0x02, 0x03, 0x04];
+        let entries = [Payload { file_type: 0, ram_ptr: 0x8003_3800, bytes: &clut }, Payload { file_type: 8, ram_ptr: 0, bytes: &cue }];
+        let container = pack_payloads(0, &entries).expect("pack synthetic archive");
+        let mut report = Report::default();
+        check_archive(&mut report, "BIN/TEST.EMI", &container).expect("synthetic archive");
+
+        assert_eq!(report.types.get(&AssetType::Palette), Some(&Line { entries: 1, bytes: 32, both_entries: 1, both_bytes: 32 }));
+        assert_eq!(report.types.get(&AssetType::AudioCues), Some(&Line { entries: 1, bytes: 4, both_entries: 1, both_bytes: 4 }));
+    }
 }

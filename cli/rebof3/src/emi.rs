@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
-use crate::parse;
-use clap::Parser;
+use clap::{CommandFactory, Parser, Subcommand};
 use psx_formats::clut;
 use psx_formats::vram::{Plane, decode};
 use rebof3_emi::{Archive, PackEntry, PackFolderOptions, ensure_parent, entry_name, guess_type, manifest_entries, pack, pack_folder};
@@ -15,69 +14,91 @@ use std::str::FromStr;
 const EXIT_OK: i32 = 0;
 const EXIT_DIFFERS: i32 = 1;
 
-pub(crate) fn run(args: Vec<OsString>) -> Result<i32, String> {
-    let args: Vec<String> = args.into_iter().map(|arg| arg.to_string_lossy().into_owned()).collect();
-    let Some(first) = args.first() else {
-        print_usage();
-        return Ok(EXIT_OK);
-    };
-    if matches!(first.as_str(), "help" | "-h" | "--help") {
-        print_usage();
-        return Ok(EXIT_OK);
-    }
-    let rest = &args[1..];
-    if rest.iter().any(|arg| matches!(arg.as_str(), "help" | "-h" | "--help")) {
-        print!("{}", help_for(&args));
-        return Ok(EXIT_OK);
-    }
-    let args: Vec<OsString> = rest.iter().map(OsString::from).collect();
-    let command = match first.as_str() {
-        "extract" | "pack" | "list" | "vram" | "clut" | "vab" | "sep" | "coverage" => first.as_str(),
-        _ => "extract",
-    };
-    let result = match first.as_str() {
-        "extract" => run_extract(&args),
-        "pack" => run_pack(&args),
-        "list" => run_list(&args),
-        "vram" => run_vram(&args),
-        "clut" => run_clut(&args),
-        "vab" => run_vab(&args),
-        "sep" => run_sep(&args),
-        "coverage" => run_coverage(&args),
-        option if option.starts_with('-') => run_extract(&args_prefixed(&args, option)),
-        path if Path::new(path).exists() || path.to_ascii_lowercase().ends_with(".emi") => run_extract(&args_prefixed(&args, path)),
-        unknown => Err(format!(
-            "unknown command {unknown:?}; run `bof3 emi --help` for the commands, or name an .EMI \
-             archive to extract it"
-        )),
-    };
-    result.map_err(|message| if message.contains("--help") { message } else { format!("{message}; run `bof3 emi {command} --help`") })
+/// List, extract, pack and inspect EMI archives.
+#[derive(Parser)]
+pub(crate) struct EmiCli {
+    #[command(subcommand)]
+    command: Option<EmiCommand>,
 }
 
-/// The full argument list with `first` in front of the already-split `rest`.
-fn args_prefixed(rest: &[OsString], first: &str) -> Vec<OsString> {
-    std::iter::once(OsString::from(first)).chain(rest.iter().cloned()).collect()
+#[derive(Subcommand)]
+enum EmiCommand {
+    /// Write every entry of an archive, or one entry, as files.
+    Extract(ExtractArgs),
+    /// Build an archive from a folder or from named files.
+    Pack(PackArgs),
+    /// Show the entry table, as text or JSON.
+    List(ListArgs),
+    /// Decode the type-3 VRAM uploads into one page set.
+    Vram(VramArgs),
+    /// Decode one CLUT palette entry.
+    Clut(ClutArgs),
+    /// Parse one VAB sound bank entry.
+    Vab(AudioArgs),
+    /// Parse one sequence package entry.
+    Sep(AudioArgs),
+    /// Check which formats rebuild their own bytes.
+    Coverage(CoverageArgs),
+    /// Shorthand: `bof3 emi ARCHIVE.EMI [OPTIONS]` extracts the archive.
+    #[command(external_subcommand)]
+    Shorthand(Vec<OsString>),
 }
 
-/// `bof3 emi extract`.
+pub(crate) fn run(cli: EmiCli) -> Result<i32, String> {
+    let Some(command) = cli.command else {
+        let _ = EmiCli::command().print_help();
+        println!();
+        return Ok(EXIT_OK);
+    };
+    match command {
+        EmiCommand::Extract(args) => run_extract(args),
+        EmiCommand::Pack(args) => run_pack(args),
+        EmiCommand::List(args) => run_list(args),
+        EmiCommand::Vram(args) => run_vram(args),
+        EmiCommand::Clut(args) => run_clut(args),
+        EmiCommand::Vab(args) => run_vab(args),
+        EmiCommand::Sep(args) => run_sep(args),
+        EmiCommand::Coverage(args) => run_coverage(args),
+        EmiCommand::Shorthand(args) => {
+            let first = args.first().and_then(|value| value.to_str()).unwrap_or_default();
+            if first.starts_with('-') || Path::new(first).exists() || first.to_ascii_lowercase().ends_with(".emi") {
+                let parsed = ExtractArgs::try_parse_from(std::iter::once(OsString::from("extract")).chain(args)).map_err(|error| error.to_string())?;
+                run_extract(parsed)
+            } else {
+                Err(format!("unknown command {first:?}; run `bof3 emi --help` for the commands, or name an .EMI archive to extract it"))
+            }
+        }
+    }
+}
+
+/// Write every entry of an archive, or one entry, as files.
 #[derive(Parser)]
 struct ExtractArgs {
+    /// Add each entry's format extension.
     #[arg(short = 'e', long = "extensions", visible_alias = "typed-extensions")]
     typed: bool,
+    /// No completion line.
     #[arg(short, long)]
     quiet: bool,
+    /// Write nothing.
     #[arg(short, long = "dry-run")]
     dry_run: bool,
+    /// Print the emi.json manifest to stdout.
     #[arg(long)]
     print_manifest: bool,
+    /// Archive to read (or pass it as the only positional).
     #[arg(short, long)]
     input: Option<PathBuf>,
+    /// Output directory for every entry, or file for one index.
     #[arg(short, long)]
     output: Option<PathBuf>,
+    /// Write only this entry index.
     #[arg(short = 'n', long = "index")]
     explicit_index: Option<usize>,
+    /// Also write emi.json (default: DIR/emi.json).
     #[arg(short = 'J', long = "manifest-json", num_args = 0..=1)]
     manifest: Option<Option<PathBuf>>,
+    /// Archive path and optional entry index.
     positionals: Vec<OsString>,
 }
 
@@ -100,8 +121,7 @@ fn archive_and_index(command: &str, input: Option<PathBuf>, positionals: &[OsStr
     Ok((archive, parse_num(index, &format!("{command} entry index"))?))
 }
 
-fn run_extract(args: &[OsString]) -> Result<i32, String> {
-    let options: ExtractArgs = parse(args)?;
+fn run_extract(options: ExtractArgs) -> Result<i32, String> {
     let positional_index = match (&options.input, options.positionals.len()) {
         (Some(_), 0) => None,
         (Some(_), 1) => Some(parse_num(&options.positionals[0], "extract index")?),
@@ -172,29 +192,40 @@ fn run_extract(args: &[OsString]) -> Result<i32, String> {
     Ok(EXIT_OK)
 }
 
-/// `bof3 emi pack`.
+/// Build an EMI archive from a folder, or from named files.
 #[derive(Parser)]
 struct PackArgs {
+    /// Archive to write.
     #[arg(short, long)]
     output: Option<PathBuf>,
+    /// Write nothing.
     #[arg(short, long = "dry-run")]
     dry_run: bool,
+    /// No completion line.
     #[arg(short, long)]
     quiet: bool,
+    /// Keep the input files (default).
     #[arg(short = 'k', long = "keep-original", overrides_with = "no_keep")]
     _keep: bool,
+    /// Delete the inputs after the archive is written.
     #[arg(short = 'K', long = "no-keep", overrides_with = "_keep")]
     no_keep: bool,
+    /// File type for inputs whose extension names none (default: 255).
     #[arg(short = 't', long = "type")]
     default_type: Option<u16>,
+    /// Folder files to include.
     #[arg(short = 'I', long)]
     include: Vec<String>,
+    /// Folder files to exclude (default: emi.json).
     #[arg(short = 'X', long)]
     exclude: Vec<String>,
+    /// Read emi.json instead of guessing types (default: FOLDER/emi.json).
     #[arg(short = 'J', long = "manifest-json", num_args = 0..=1)]
     manifest: Option<Option<PathBuf>>,
+    /// Files to pack, in order.
     #[arg(short, long = "input", num_args = 1..)]
     inputs: Vec<PathBuf>,
+    /// Input folder to pack.
     folder: Vec<PathBuf>,
 }
 
@@ -211,8 +242,7 @@ struct PackOptions {
     inputs: Vec<PackEntry>,
 }
 
-fn parse_pack_args(args: &[OsString]) -> Result<PackOptions, String> {
-    let args: PackArgs = parse(args)?;
+fn parse_pack_args(args: PackArgs) -> Result<PackOptions, String> {
     if args.folder.len() > 1 || (!args.folder.is_empty() && !args.inputs.is_empty()) {
         return Err(format!("unexpected positional in pack mode: {}", args.folder[args.folder.len() - 1].display()));
     }
@@ -230,7 +260,7 @@ fn parse_pack_args(args: &[OsString]) -> Result<PackOptions, String> {
     })
 }
 
-fn run_pack(args: &[OsString]) -> Result<i32, String> {
+fn run_pack(args: PackArgs) -> Result<i32, String> {
     let options = parse_pack_args(args)?;
     let output = options.output.clone().ok_or("pack requires -o <archive.EMI>")?;
     if options.folder.is_some() && !options.inputs.is_empty() {
@@ -362,180 +392,20 @@ fn parse_num<T: FromStr>(value: &OsStr, label: &str) -> Result<T, String> {
     value.to_str().ok_or_else(|| format!("{label} must be valid UTF-8"))?.parse().map_err(|_| format!("invalid {label}"))
 }
 
-const USAGE: &str = "\
-bof3 emi: list, extract, pack and inspect EMI archives.
-
-Usage: bof3 emi <COMMAND> [OPTIONS]
-       bof3 emi ARCHIVE.EMI [OPTIONS]     extract it
-
-Commands:
-  extract   write every entry of an archive, or one entry, as files
-  pack      build an archive from a folder or from named files
-  list      show the entry table, as text or JSON
-  vram      decode the type-3 VRAM uploads into one page set
-  clut      decode one CLUT palette entry
-  vab       parse one VAB sound bank entry
-  sep       parse one sequence package entry
-  coverage  check which formats rebuild their own bytes
-
-Every command has focused help: bof3 emi <COMMAND> --help.
-Common switches: -i/--input PATH, -o/--output PATH, -q/--quiet.
-
-Examples:
-  bof3 emi list \"BIN/BGM/BGM000.EMI\"
-  bof3 emi extract -i \"BIN/BGM/BGM000.EMI\" -o build/bgm000
-  bof3 emi pack -o build/test.EMI build/src
-";
-
-const EXTRACT_HELP: &str = "\
-bof3 emi extract: write every entry of an archive, or one entry, as files.
-
-Usage: bof3 emi extract [-i ARCHIVE] [-o DIR|FILE] [-n INDEX] [-e] [-J [FILE]] [-d] [-q]
-
-  -i, --input ARCHIVE       archive to read (or pass it as the only positional)
-  -o, --output PATH         DIR for every entry, FILE for one INDEX
-                            (default: the archive name without .EMI)
-  -n, --index INDEX         write only this entry (default: every entry)
-      --extensions, -e      add each entry's format extension (default: off)
-  -J, --manifest-json [FILE]
-                            also write emi.json (default: DIR/emi.json); a bare -J
-                            must be last, because the next argument is its path
-  -d, --dry-run             write nothing (default: off)
-  -q, --quiet               no completion line (default: off)
-
-Examples:
-  bof3 emi extract -i \"BIN/BGM/BGM000.EMI\" -o build/bgm000
-  bof3 emi extract -i \"BIN/BGM/BGM000.EMI\" -n 3 -e -o build/one
-  bof3 emi extract -i \"BIN/BGM/BGM000.EMI\" -o build/bgm000 -J
-";
-
-const PACK_HELP: &str = "\
-bof3 emi pack: build an EMI archive from a folder, or from named files.
-
-Usage: bof3 emi pack -o ARCHIVE.EMI [-i FILE...] | FOLDER [OPTIONS]
-
-  -i, --input FILE...       files to pack, in order (default: use FOLDER)
-  -o, --output ARCHIVE.EMI  archive to write (required)
-  -t, --type TYPE           file type for inputs whose extension names none
-                            (default: 255)
-  -I, --include PATTERN     folder files to include (default: every file)
-  -X, --exclude PATTERN     folder files to exclude (default: emi.json)
-  -J, --manifest-json [FILE]
-                            read emi.json instead of guessing types
-                            (default: FOLDER/emi.json)
-  -k, --keep-original       keep the input files (default)
-  -K, --no-keep             delete the inputs after the archive is written
-  -d, --dry-run             write nothing (default: off)
-  -q, --quiet               no completion line (default: off)
-
-Examples:
-  bof3 emi pack -o build/test.EMI -i header.vh body.vb
-  bof3 emi pack -o build/test.EMI -X '*.md' build/src
-";
-
-const LIST_HELP: &str = "\
-bof3 emi list: show an archive's entry table.
-
-Usage: bof3 emi list [-i ARCHIVE] [--json]
-
-  -i, --input ARCHIVE  archive to read (or pass it as the only positional)
-      --json           print one JSON object per entry, as a JSON array
-                       (default: a text table)
-
-Examples:
-  bof3 emi list \"BIN/BGM/BGM000.EMI\"
-  bof3 emi list -i \"BIN/BGM/BGM000.EMI\" --json
-";
-
-const VRAM_HELP: &str = "\
-bof3 emi vram: decode an archive's type-3 VRAM uploads into one page set.
-
-Usage: bof3 emi vram [-i ARCHIVE] [-o PAGE.png]
-
-  -i, --input ARCHIVE  archive to read (or pass it as the only positional)
-  -o, --output PAGE.png
-                       also write the page set as a PNG (default: print only)
-
-Examples:
-  bof3 emi vram \"BIN/BGM/BGM000.EMI\"
-  bof3 emi vram -i \"BIN/BGM/BGM000.EMI\" -o build/page.png
-";
-
-const CLUT_HELP: &str = "\
-bof3 emi clut: decode one CLUT palette entry.
-
-Usage: bof3 emi clut [-i ARCHIVE] INDEX [-j FILE.json] [-p FILE.png]
-
-  -i, --input ARCHIVE  archive to read (or pass it as the first positional)
-  INDEX                entry index to decode (required)
-  -j, --json FILE      write the palette as JSON (default: print only)
-  -p, --png FILE       write the palette as a swatch strip (default: print only)
-
-Examples:
-  bof3 emi clut \"BIN/BGM/BGM000.EMI\" 3
-  bof3 emi clut -i \"BIN/BGM/BGM000.EMI\" 3 -j build/palette.json -p build/palette.png
-";
-
-const AUDIO_HELP: &str = "\
-bof3 emi {vab|sep}: parse one sound bank or sequence package entry.
-
-Usage: bof3 emi vab [-i ARCHIVE] INDEX [--dump]
-       bof3 emi sep [-i ARCHIVE] INDEX [--dump]
-
-  -i, --input ARCHIVE  archive to read (or pass it as the first positional)
-  INDEX                entry index to parse (required)
-      --dump           print every field of the entry (default: a summary)
-
-Examples:
-  bof3 emi vab \"BIN/BGM/BGM000.EMI\" 1
-  bof3 emi sep -i \"BIN/SEQ/SEQM00.EMI\" 0 --dump
-";
-
-const COVERAGE_HELP: &str = "\
-bof3 emi coverage: check which formats rebuild their own bytes.
-
-Usage: bof3 emi coverage [-i DIR] [-o FILE] [--json]
-
-  -i, --input DIR    folder of .EMI archives to check (default: raw/disc/BIN)
-  -o, --output FILE  write the JSONL table to FILE (default: print only)
-      --json         print the JSONL table instead of the text table
-
-Examples:
-  bof3 emi coverage
-  bof3 emi coverage -i raw/disc/BIN -o build/coverage.jsonl
-  bof3 emi coverage --json
-";
-
-/// The focused help for the command in `args`.
-fn help_for(args: &[String]) -> &'static str {
-    match args.first().map(String::as_str) {
-        Some("extract") => EXTRACT_HELP,
-        Some("pack") => PACK_HELP,
-        Some("list") => LIST_HELP,
-        Some("vram") => VRAM_HELP,
-        Some("clut") => CLUT_HELP,
-        Some("vab" | "sep") => AUDIO_HELP,
-        Some("coverage") => COVERAGE_HELP,
-        _ => USAGE,
-    }
-}
-
-fn print_usage() {
-    print!("{USAGE}");
-}
-
-/// `bof3 emi list`.
+/// Show an archive's entry table.
 #[derive(Parser)]
 struct ListArgs {
+    /// Archive to read (or pass it as the only positional).
     #[arg(short, long)]
     input: Option<PathBuf>,
+    /// Print one JSON object per entry, as a JSON array.
     #[arg(long)]
     json: bool,
+    /// Archive to read.
     archive: Vec<PathBuf>,
 }
 
-fn run_list(args: &[OsString]) -> Result<i32, String> {
-    let ListArgs { input, json, archive } = parse(args)?;
+fn run_list(ListArgs { input, json, archive }: ListArgs) -> Result<i32, String> {
     let source = archive_of("list", input, archive)?;
     let archive = Archive::open(&source).map_err(|error| format!("cannot read {}: {error}; check the path, or run `bof3 emi list --help`", source.display()))?;
     if json {
@@ -564,19 +434,21 @@ fn run_list(args: &[OsString]) -> Result<i32, String> {
     Ok(EXIT_OK)
 }
 
-/// `bof3 emi vram`.
+/// Decode an archive's type-3 VRAM uploads into one page set.
 #[derive(Parser)]
 struct VramArgs {
+    /// Archive to read (or pass it as the only positional).
     #[arg(short, long)]
     input: Option<PathBuf>,
+    /// Also write the page set as a PNG.
     #[arg(short, long)]
     output: Option<PathBuf>,
+    /// Archive to read.
     archive: Vec<PathBuf>,
 }
 
 /// Decodes an archive's type-3 uploads into one page set, optionally as PNG.
-fn run_vram(args: &[OsString]) -> Result<i32, String> {
-    let VramArgs { input, output, archive } = parse(args)?;
+fn run_vram(VramArgs { input, output, archive }: VramArgs) -> Result<i32, String> {
     let source = archive_of("vram", input, archive)?;
     let archive = Archive::open(&source).map_err(|error| format!("cannot read {}: {error}; check the path, or run `bof3 emi list {}`", source.display(), source.display()))?;
     let retail = fs::read(&source).map_err(|error| format!("cannot read {}: {error}; check the path and its permissions", source.display()))?;
@@ -618,20 +490,23 @@ fn print_uploads(archive: &Archive, retail: &[u8], page_set: &mut Plane, source:
     Ok(())
 }
 
-/// `bof3 emi clut`.
+/// Decode one CLUT palette entry.
 #[derive(Parser)]
 struct ClutArgs {
+    /// Archive to read (or pass it as the first positional).
     #[arg(short, long)]
     input: Option<PathBuf>,
+    /// Write the palette as JSON.
     #[arg(short, long)]
     json: Option<PathBuf>,
+    /// Write the palette as a swatch strip PNG.
     #[arg(short, long)]
     png: Option<PathBuf>,
+    /// Archive path and entry index.
     positionals: Vec<OsString>,
 }
 
-fn run_clut(args: &[OsString]) -> Result<i32, String> {
-    let ClutArgs { input, json, png, positionals } = parse(args)?;
+fn run_clut(ClutArgs { input, json, png, positionals }: ClutArgs) -> Result<i32, String> {
     let (source, entry_index) = archive_and_index("clut", input, &positionals)?;
     let palette = rebof3_emi::entry::palette(&source, entry_index)
         .map_err(|error| format!("cannot read {}#{entry_index}: {error}; run `bof3 emi list {}` to see the entry table", source.display(), source.display()))?;
@@ -656,24 +531,26 @@ fn run_clut(args: &[OsString]) -> Result<i32, String> {
     Ok(EXIT_OK)
 }
 
-/// `bof3 emi vab` and `bof3 emi sep`.
+/// Parse one VAB sound bank or SEP sequence package entry.
 #[derive(Parser)]
 struct AudioArgs {
+    /// Archive to read (or pass it as the first positional).
     #[arg(short, long)]
     input: Option<PathBuf>,
+    /// Print every field of the entry.
     #[arg(long)]
     dump: bool,
+    /// Archive path and entry index.
     positionals: Vec<OsString>,
 }
 
 /// The archive, the entry index and `--dump` of an audio verb.
-fn audio_args(args: &[OsString], command: &str) -> Result<(bool, PathBuf, usize), String> {
-    let AudioArgs { input, dump, positionals } = parse(args)?;
+fn audio_args(AudioArgs { input, dump, positionals }: AudioArgs, command: &str) -> Result<(bool, PathBuf, usize), String> {
     let (archive, index) = archive_and_index(command, input, &positionals)?;
     Ok((dump, archive, index))
 }
 
-fn run_vab(args: &[OsString]) -> Result<i32, String> {
+fn run_vab(args: AudioArgs) -> Result<i32, String> {
     let (dump, source, index) = audio_args(args, "vab")?;
     let bank = rebof3_emi::entry::vab(&source, index).map_err(|error| format!("{}: {error}", source.display()))?;
     if dump {
@@ -697,7 +574,7 @@ fn run_vab(args: &[OsString]) -> Result<i32, String> {
     Ok(report_problems(bank.problems().into_iter().map(|problem| problem.to_string())))
 }
 
-fn run_sep(args: &[OsString]) -> Result<i32, String> {
+fn run_sep(args: AudioArgs) -> Result<i32, String> {
     let (dump, source, index) = audio_args(args, "sep")?;
     let package = rebof3_emi::entry::sep(&source, index).map_err(|error| format!("{}: {error}", source.display()))?;
     if dump {
@@ -733,13 +610,16 @@ fn report_problems(problems: impl Iterator<Item = String>) -> i32 {
 /// relative to the working directory.
 const COVERAGE_CORPUS: &str = "raw/disc/BIN";
 
-/// `bof3 emi coverage`.
+/// Check which formats rebuild their own bytes.
 #[derive(Parser)]
 struct CoverageArgs {
+    /// Folder of .EMI archives to check (default: raw/disc/BIN).
     #[arg(short = 'i', long = "input", visible_aliases = ["corpus"], short_alias = 'c')]
     corpus: Option<PathBuf>,
+    /// Write the JSONL table to FILE.
     #[arg(short = 'o', long = "output", visible_aliases = ["jsonl"], short_alias = 'j')]
     jsonl: Option<PathBuf>,
+    /// Print the JSONL table instead of the text table.
     #[arg(long)]
     json: bool,
     positional: Vec<OsString>,
@@ -747,8 +627,7 @@ struct CoverageArgs {
 
 /// Prints the format coverage scoreboard over the retail archives and, with
 /// `--jsonl`, writes it as the coverage table.
-fn run_coverage(args: &[OsString]) -> Result<i32, String> {
-    let CoverageArgs { corpus, jsonl, json, positional } = parse(args)?;
+fn run_coverage(CoverageArgs { corpus, jsonl, json, positional }: CoverageArgs) -> Result<i32, String> {
     if !positional.is_empty() {
         return Err("coverage takes no positional: pass the archive folder with -i DIR; run `bof3 emi coverage --help`.".into());
     }
