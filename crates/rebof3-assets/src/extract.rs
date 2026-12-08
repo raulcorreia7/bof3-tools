@@ -501,16 +501,24 @@ fn write_cdda_tracks(sheet: &cue::Sheet, directory: &Path, audio: AudioFormat, r
     Ok((written, temporary))
 }
 
+/// Parses a WAVE buffer and extracts `(rate, channels, pcm)` with bounds validation.
+fn decode_wav_pcm(wav: &[u8]) -> Result<(u32, u32, Vec<i16>)> {
+    let info = psx_formats::wav::parse(wav)?;
+    let start = info.data_offset as usize;
+    let data_bytes = info.data_bytes as usize;
+    let end = start.checked_add(data_bytes).ok_or_else(|| Error::Job(format!("WAVE data range overflows: offset {start}, length {data_bytes}")))?;
+    let slice = wav.get(start..end).ok_or_else(|| Error::Job(format!("truncated WAVE data: need {start}..{end} in {} bytes", wav.len())))?;
+    let pcm = slice.as_chunks::<2>().0.iter().map(|pair| i16::from_le_bytes(*pair)).collect();
+    Ok((info.rate, info.channels, pcm))
+}
+
 /// Re-encodes one extracted WAVE track into `directory` in the chosen audio format.
 fn convert_wav_track(source: &Path, directory: &Path, number: u8, audio: AudioFormat) -> Result<PathBuf> {
     let wav = fs::read(source.join(format!("track{number:02}.wav")))?;
-    let info = psx_formats::wav::parse(&wav)?;
-    let start = info.data_offset as usize;
-    let end = start + info.data_bytes as usize;
-    let pcm: Vec<i16> = wav[start..end].as_chunks::<2>().0.iter().map(|pair| i16::from_le_bytes(*pair)).collect();
+    let (rate, channels, pcm) = decode_wav_pcm(&wav)?;
     let title = format!("Track {number:02}");
     let tags = bof3player::export::Tags { title: &title, artist: "Breath of Fire III", album: "Breath of Fire III", track: Some(u32::from(number)), loop_start: None, loop_length: None };
-    let bytes = sound::encode(audio, &pcm, info.rate, info.channels, &tags)?;
+    let bytes = sound::encode(audio, &pcm, rate, channels, &tags)?;
     let path = directory.join(format!("track{number:02}.{}", audio.extension()));
     fs::write(&path, bytes)?;
     Ok(path)
@@ -547,4 +555,46 @@ fn cdda_rows(sheet: &cue::Sheet, options: &Options, report: &mut Report) -> Resu
         fs::remove_dir_all(source)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn wav_with_declared_data_bytes(declared: u32, payload: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(b"RIFF");
+        out.extend_from_slice(&(36u32.saturating_add(payload.len() as u32)).to_le_bytes());
+        out.extend_from_slice(b"WAVE");
+        out.extend_from_slice(b"fmt ");
+        out.extend_from_slice(&16u32.to_le_bytes());
+        out.extend_from_slice(&1u16.to_le_bytes()); // PCM
+        out.extend_from_slice(&2u16.to_le_bytes()); // stereo
+        out.extend_from_slice(&44100u32.to_le_bytes());
+        out.extend_from_slice(&(44100u32 * 4).to_le_bytes());
+        out.extend_from_slice(&4u16.to_le_bytes());
+        out.extend_from_slice(&16u16.to_le_bytes());
+        out.extend_from_slice(b"data");
+        out.extend_from_slice(&declared.to_le_bytes());
+        out.extend_from_slice(payload);
+        out
+    }
+
+    #[test]
+    fn decode_wav_pcm_rejects_truncated_data_chunk() {
+        let wav = wav_with_declared_data_bytes(1024, &[0, 1, 2, 3]);
+        let err = decode_wav_pcm(&wav).expect_err("truncated WAVE data must return Err");
+        assert!(err.to_string().contains("truncated WAVE data"), "{err}");
+    }
+
+    #[test]
+    fn decode_wav_pcm_reads_valid_samples() {
+        let samples = [100i16, -200i16];
+        let payload: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
+        let wav = wav_with_declared_data_bytes(payload.len() as u32, &payload);
+        let (rate, channels, pcm) = decode_wav_pcm(&wav).expect("valid WAVE");
+        assert_eq!(rate, 44100);
+        assert_eq!(channels, 2);
+        assert_eq!(pcm, samples);
+    }
 }

@@ -3,6 +3,7 @@
 //! same way.
 
 mod area;
+mod canvas;
 mod cells;
 mod compose;
 mod decoded;
@@ -11,7 +12,6 @@ mod hex;
 mod info;
 mod layout;
 mod map;
-mod message;
 mod palette;
 mod scene;
 mod script;

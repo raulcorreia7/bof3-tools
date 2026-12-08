@@ -189,40 +189,55 @@ impl Gles {
         };
         // SAFETY: the context is current on this thread, and every name resolves through EGL.
         let gl = unsafe { glow::Context::from_loader_function(|name| egl.get_proc_address(name).map_or(std::ptr::null(), |function| function as *const _)) };
+        let gl = Arc::new(gl);
         // SAFETY: the context is current; every object made here belongs to it.
-        unsafe { Self::build(egl, display, context, surface, Arc::new(gl)) }
+        match unsafe { Self::build_objects(&gl) } {
+            Ok((program, vram, buffer, array)) => Ok(Self { egl, display, context, surface, gl, program, vram, uploaded: vec![0; VRAM_WIDTH * VRAM_HEIGHT], target: None, buffer, array }),
+            Err(error) => {
+                let _ = egl.make_current(display, None, None, None);
+                let _ = egl.destroy_context(display, context);
+                if let Some(surface) = surface {
+                    let _ = egl.destroy_surface(display, surface);
+                }
+                Err(error)
+            }
+        }
     }
 
-    /// Compiles the program and makes the VRAM texture and the vertex buffer.
-    unsafe fn build(egl: egl::DynamicInstance<egl::EGL1_5>, display: egl::Display, context: egl::Context, surface: Option<egl::Surface>, gl: Arc<glow::Context>) -> Result<Self, GlesError> {
+    unsafe fn build_objects(gl: &glow::Context) -> Result<(glow::Program, glow::Texture, glow::Buffer, glow::VertexArray), GlesError> {
         // SAFETY: the caller made the context current.
         unsafe {
-            let program = gl.create_program()?;
-            for (shader_type, source) in [(glow::VERTEX_SHADER, VERTEX_SHADER), (glow::FRAGMENT_SHADER, FRAGMENT_SHADER)] {
-                let shader = gl.create_shader(shader_type)?;
-                gl.shader_source(shader, source);
-                gl.compile_shader(shader);
-                if !gl.get_shader_compile_status(shader) {
-                    return Err(GlesError::Shader(gl.get_shader_info_log(shader)));
+            let program = compile_program(gl)?;
+            let vram = match gl.create_texture() {
+                Ok(texture) => texture,
+                Err(reason) => {
+                    gl.delete_program(program);
+                    return Err(GlesError::Object(reason));
                 }
-                gl.attach_shader(program, shader);
-            }
-            for (location, name) in ["a_view", "a_uv", "a_colour", "a_texture", "a_clut"].iter().enumerate() {
-                gl.bind_attrib_location(program, location as u32, name);
-            }
-            gl.link_program(program);
-            if !gl.get_program_link_status(program) {
-                return Err(GlesError::Link(gl.get_program_info_log(program)));
-            }
-            let vram = gl.create_texture()?;
+            };
             gl.bind_texture(glow::TEXTURE_2D, Some(vram));
             for parameter in [glow::TEXTURE_MIN_FILTER, glow::TEXTURE_MAG_FILTER] {
                 gl.tex_parameter_i32(glow::TEXTURE_2D, parameter, glow::NEAREST as i32);
             }
             let zero = vec![0u8; VRAM_WIDTH * VRAM_HEIGHT * 2];
             gl.tex_image_2d(glow::TEXTURE_2D, 0, glow::R16UI as i32, VRAM_WIDTH as i32, VRAM_HEIGHT as i32, 0, glow::RED_INTEGER, glow::UNSIGNED_SHORT, glow::PixelUnpackData::Slice(Some(&zero)));
-            let buffer = gl.create_buffer()?;
-            let array = gl.create_vertex_array()?;
+            let buffer = match gl.create_buffer() {
+                Ok(buffer) => buffer,
+                Err(reason) => {
+                    gl.delete_texture(vram);
+                    gl.delete_program(program);
+                    return Err(GlesError::Object(reason));
+                }
+            };
+            let array = match gl.create_vertex_array() {
+                Ok(array) => array,
+                Err(reason) => {
+                    gl.delete_buffer(buffer);
+                    gl.delete_texture(vram);
+                    gl.delete_program(program);
+                    return Err(GlesError::Object(reason));
+                }
+            };
             gl.bind_vertex_array(Some(array));
             gl.bind_buffer(glow::ARRAY_BUFFER, Some(buffer));
             let stride = (VERTEX_FLOATS * 4) as i32;
@@ -232,7 +247,7 @@ impl Gles {
                 gl.vertex_attrib_pointer_f32(location as u32, size, glow::FLOAT, false, stride, offset);
                 offset += size * 4;
             }
-            Ok(Self { egl, display, context, surface, gl, program, vram, uploaded: vec![0; VRAM_WIDTH * VRAM_HEIGHT], target: None, buffer, array })
+            Ok((program, vram, buffer, array))
         }
     }
 
@@ -359,15 +374,34 @@ impl Gles {
             }
             let framebuffer = gl.create_framebuffer()?;
             gl.bind_framebuffer(glow::FRAMEBUFFER, Some(framebuffer));
-            let colour = gl.create_renderbuffer()?;
+            let colour = match gl.create_renderbuffer() {
+                Ok(buffer) => buffer,
+                Err(reason) => {
+                    gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+                    gl.delete_framebuffer(framebuffer);
+                    return Err(GlesError::Object(reason));
+                }
+            };
             gl.bind_renderbuffer(glow::RENDERBUFFER, Some(colour));
             gl.renderbuffer_storage(glow::RENDERBUFFER, glow::RGBA8, width as i32, height as i32);
             gl.framebuffer_renderbuffer(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::RENDERBUFFER, Some(colour));
-            let depth = gl.create_renderbuffer()?;
+            let depth = match gl.create_renderbuffer() {
+                Ok(buffer) => buffer,
+                Err(reason) => {
+                    gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+                    gl.delete_renderbuffer(colour);
+                    gl.delete_framebuffer(framebuffer);
+                    return Err(GlesError::Object(reason));
+                }
+            };
             gl.bind_renderbuffer(glow::RENDERBUFFER, Some(depth));
             gl.renderbuffer_storage(glow::RENDERBUFFER, glow::DEPTH_COMPONENT24, width as i32, height as i32);
             gl.framebuffer_renderbuffer(glow::FRAMEBUFFER, glow::DEPTH_ATTACHMENT, glow::RENDERBUFFER, Some(depth));
             if gl.check_framebuffer_status(glow::FRAMEBUFFER) != glow::FRAMEBUFFER_COMPLETE {
+                gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+                gl.delete_renderbuffer(depth);
+                gl.delete_renderbuffer(colour);
+                gl.delete_framebuffer(framebuffer);
                 return Err(GlesError::Incomplete);
             }
             self.target = Some((width, height, framebuffer, colour, depth));
@@ -382,7 +416,15 @@ impl Gles {
             let gl = &self.gl;
             let mut textures = Vec::with_capacity(scene.images.len());
             for image in &scene.images {
-                let texture = gl.create_texture()?;
+                let texture = match gl.create_texture() {
+                    Ok(texture) => texture,
+                    Err(reason) => {
+                        for uploaded in textures {
+                            gl.delete_texture(uploaded);
+                        }
+                        return Err(GlesError::Object(reason));
+                    }
+                };
                 gl.bind_texture(glow::TEXTURE_2D, Some(texture));
                 for parameter in [glow::TEXTURE_MIN_FILTER, glow::TEXTURE_MAG_FILTER] {
                     gl.tex_parameter_i32(glow::TEXTURE_2D, parameter, glow::NEAREST as i32);
@@ -430,11 +472,76 @@ impl Gles {
 
 impl Drop for Gles {
     fn drop(&mut self) {
+        if self.egl.make_current(self.display, self.surface, self.surface, Some(self.context)).is_ok() {
+            // SAFETY: the context is current and owns every GL object held by `self`.
+            unsafe {
+                if let Some((_, _, framebuffer, colour, depth)) = self.target.take() {
+                    self.gl.delete_framebuffer(framebuffer);
+                    self.gl.delete_renderbuffer(colour);
+                    self.gl.delete_renderbuffer(depth);
+                }
+                self.gl.delete_vertex_array(self.array);
+                self.gl.delete_buffer(self.buffer);
+                self.gl.delete_texture(self.vram);
+                self.gl.delete_program(self.program);
+            }
+        }
         let _ = self.egl.make_current(self.display, None, None, None);
         let _ = self.egl.destroy_context(self.display, self.context);
         if let Some(surface) = self.surface {
             let _ = self.egl.destroy_surface(self.display, surface);
         }
+    }
+}
+
+/// Compiles and links the shader program, deleting the intermediate shader objects on every path.
+unsafe fn compile_program(gl: &glow::Context) -> Result<glow::Program, GlesError> {
+    // SAFETY: the caller made the context current.
+    unsafe {
+        let program = gl.create_program()?;
+        let mut shaders = Vec::with_capacity(2);
+        for (shader_type, source) in [(glow::VERTEX_SHADER, VERTEX_SHADER), (glow::FRAGMENT_SHADER, FRAGMENT_SHADER)] {
+            let shader = match gl.create_shader(shader_type) {
+                Ok(shader) => shader,
+                Err(reason) => {
+                    for attached in shaders {
+                        gl.detach_shader(program, attached);
+                        gl.delete_shader(attached);
+                    }
+                    gl.delete_program(program);
+                    return Err(GlesError::Object(reason));
+                }
+            };
+            gl.shader_source(shader, source);
+            gl.compile_shader(shader);
+            if !gl.get_shader_compile_status(shader) {
+                let log = gl.get_shader_info_log(shader);
+                gl.delete_shader(shader);
+                for attached in shaders {
+                    gl.detach_shader(program, attached);
+                    gl.delete_shader(attached);
+                }
+                gl.delete_program(program);
+                return Err(GlesError::Shader(log));
+            }
+            gl.attach_shader(program, shader);
+            shaders.push(shader);
+        }
+        for (location, name) in ["a_view", "a_uv", "a_colour", "a_texture", "a_clut"].iter().enumerate() {
+            gl.bind_attrib_location(program, location as u32, name);
+        }
+        gl.link_program(program);
+        let linked = gl.get_program_link_status(program);
+        for shader in shaders {
+            gl.detach_shader(program, shader);
+            gl.delete_shader(shader);
+        }
+        if !linked {
+            let log = gl.get_program_info_log(program);
+            gl.delete_program(program);
+            return Err(GlesError::Link(log));
+        }
+        Ok(program)
     }
 }
 

@@ -22,6 +22,7 @@ use rebof3_emi::texture::{ARENA_BASE, ARENA_BYTES, ARENA_ROW_WORDS, ARENA_VRAM_R
 use rebof3_formats::{Format, classify};
 
 use super::Entry;
+use super::canvas::{View, scroll_surface};
 use super::scene::Replayed;
 use super::vram as frame;
 use crate::app::Editor;
@@ -402,24 +403,15 @@ pub fn show(editor: &Editor, entry: &Entry<'_>, cx: &mut Context<Editor>) -> Any
         );
     }
 
-    let mut column = div()
-        .flex()
-        .flex_col()
-        .flex_1()
-        .min_h_0()
-        .gap(px(GAP))
-        .child(frame::scene_controls(editor, &replayed, cx))
-        .child(legend(placed.len(), found.len()))
-        .child(separator(false))
-        .child(div().id("layout-surface").flex_1().min_h_0().overflow_scroll().child(surface));
+    let mut view = View::new().child(frame::scene_controls(editor, &replayed, cx)).child(legend(placed.len(), found.len())).separator().child(scroll_surface("layout-surface", surface));
     if !replayed.vram.missing().is_empty() {
-        column = column.child(muted(format!("Not on the disc, skipped: {}", replayed.vram.missing().join(", "))));
+        view = view.child(muted(format!("Not on the disc, skipped: {}", replayed.vram.missing().join(", "))));
     }
-    column = column.child(separator(false)).child(list(editor, &placed, &found, cx));
+    view = view.separator().child(list(editor, &placed, &found, cx));
     if let Some(one) = state.selected.as_ref().and_then(|writer| placed.iter().find(|placed| placed.writer == *writer)) {
-        column = column.child(detail(editor, one, &placed, &found, cx));
+        view = view.child(detail(editor, one, &placed, &found, cx));
     }
-    column.into_any_element()
+    view.into_any_element()
 }
 
 fn guide(at: f32, vertical: bool) -> Div {

@@ -18,11 +18,10 @@ use rebof3_emi::replay::scenes;
 use rebof3_formats::map::terrain::{self, mesh_of_bundle};
 use rebof3_formats::map::{CELL_BYTES, MapBundle};
 
-use super::texture::paint_pixels;
+use super::canvas::{PixelCanvas, View, grid_hit, scroll_surface};
 use super::{Entry, Field, input};
 use crate::app::Editor;
-use crate::theme::{BACKGROUND, MUTED, color};
-use crate::widgets::{GAP, GAP_SMALL, button, mono, muted, separator, strong, tab};
+use crate::widgets::{GAP, GAP_SMALL, button, muted, separator, strong, tab};
 
 /// Screen pixels per map cell, drawn flat.
 const CELL_PIXELS: f32 = 10.0;
@@ -156,33 +155,28 @@ pub fn show(editor: &Editor, entry: &Entry<'_>, cx: &mut Context<Editor>) -> Any
     let textured = textured(editor, entry);
     let cell = cell_pixels(editor, entry);
 
-    let measure = Rc::clone(&state.image);
     let image = match textured.clone() {
         // One texel per screen pixel, drawn as one image: a quad per texel would be too many.
         Some(textured) => {
-            div().relative().child(img(Arc::clone(&textured.image)).size_full().object_fit(ObjectFit::Fill)).child(canvas(move |area, _, _| measure.set(area), |_, (), _, _| {}).absolute().size_full())
+            let measure = Rc::clone(&state.image);
+            div()
+                .relative()
+                .w(px(width as f32 * cell))
+                .h(px(height as f32 * cell))
+                .flex_none()
+                .child(img(Arc::clone(&textured.image)).size_full().object_fit(ObjectFit::Fill))
+                .child(canvas(move |area, _, _| measure.set(area), |_, (), _, _| {}).absolute().size_full())
+                .into_any_element()
         }
-        None => {
-            let pixels = cell_colors(&bundle);
-            div().child(canvas(move |area, _, _| measure.set(area), move |area, (), window, _| paint_pixels(window, area, &pixels, width, CELL_PIXELS)).size_full())
-        }
-    }
-    .w(px(width as f32 * cell))
-    .h(px(height as f32 * cell))
-    .flex_none();
+        None => PixelCanvas::new(cell_colors(&bundle), width, height, CELL_PIXELS).measure(&state.image).build().into_any_element(),
+    };
 
     let hover = match state.hover {
         Some(cell) => describe(&bundle, cell),
         None => "Click a cell to edit its corner heights.".into(),
     };
 
-    let map = div()
-        .id("map")
-        .flex_1()
-        .min_h_0()
-        .overflow_scroll()
-        .bg(color(BACKGROUND))
-        .child(image)
+    let map = scroll_surface("map", image)
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(|editor, event: &MouseDownEvent, _, cx| {
@@ -198,18 +192,7 @@ pub fn show(editor: &Editor, entry: &Entry<'_>, cx: &mut Context<Editor>) -> Any
 
     let picked = picked(editor, entry);
     let body = div().flex().flex_1().min_h_0().gap(px(GAP)).child(map).child(panel(editor, &bundle, picked, cx));
-    div()
-        .flex()
-        .flex_col()
-        .flex_1()
-        .min_h_0()
-        .gap(px(GAP))
-        .child(muted(summary(&bundle)))
-        .child(modes(editor, entry, cx))
-        .child(separator(false))
-        .child(mono(hover).text_color(color(MUTED)))
-        .child(body)
-        .into_any_element()
+    View::new().child(muted(summary(&bundle))).child(modes(editor, entry, cx)).separator().status(hover).child(body).into_any_element()
 }
 
 /// The textured view of the shown entry, unless the flat mode is chosen or the view is stale.
@@ -301,15 +284,9 @@ fn picked_at(editor: &Editor, position: Point<Pixels>) -> Option<(String, usize,
 /// The cell under `position`.
 fn cell_at(editor: &Editor, position: Point<Pixels>) -> Option<usize> {
     let entry = editor.current()?;
-    let (width, height) = (entry.payload().first().copied()?, entry.payload().get(1).copied()?);
-    let cell = cell_pixels(editor, &entry);
-    let area = editor.views.map.image.get();
-    let (x, y) = (position.x - area.origin.x, position.y - area.origin.y);
-    if x < Pixels::ZERO || y < Pixels::ZERO {
-        return None;
-    }
-    let (column, row) = ((x / px(cell)) as usize, (y / px(cell)) as usize);
-    (column < usize::from(width) && row < usize::from(height)).then_some(row * usize::from(width) + column)
+    let (width, height) = (usize::from(entry.payload().first().copied()?), usize::from(entry.payload().get(1).copied()?));
+    let (column, row) = grid_hit(editor.views.map.image.get(), position, width, height, cell_pixels(editor, &entry))?;
+    Some(row * width + column)
 }
 
 /// The payload with corner `corner` of `cell` set to `height`.

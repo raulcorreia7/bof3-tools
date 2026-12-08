@@ -1,8 +1,8 @@
 //! Record layouts the editor shows as spreadsheet columns.
 
-use rebof3_formats::Format;
-use rebof3_formats::encounter::{self, ENCOUNTER_BYTES, ENCOUNTER_ENEMIES, ENCOUNTERS, ENEMIES, ENEMY_BASE, ENEMY_BYTES};
-use rebof3_formats::game_tables as tables;
+use crate::Format;
+use crate::encounter::{self, ENCOUNTER_BYTES, ENCOUNTER_ENEMIES, ENCOUNTERS, ENEMIES, ENEMY_BASE, ENEMY_BYTES};
+use crate::game_tables as tables;
 
 /// The archive that holds the fixed game tables in entry 0.
 pub const GAME: &str = "BIN/ETC/GAME.EMI";
@@ -13,7 +13,7 @@ pub const START_PARTY_ENTRY: usize = 8;
 /// The item category that marks an empty slot (`ITEM_CAT_EMPTY`).
 pub const EMPTY_CATEGORY: u8 = 0xFF;
 /// An enemy slot of an encounter that holds no enemy.
-pub const EMPTY_ENEMY: u8 = 0xFF;
+pub const EMPTY_ENEMY: u8 = encounter::EMPTY_SLOT;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Field {
@@ -286,7 +286,7 @@ fn shop_columns() -> Vec<Column> {
 }
 
 /// The payload offset of the first party record in `ETC/START.EMI` entry 8.
-const PARTY_START: usize = rebof3_formats::characters::PAYLOAD_OFFSET;
+const PARTY_START: usize = crate::characters::PAYLOAD_OFFSET;
 /// `Character`: the record offsets of its stat blocks.
 const PARTY_STATS: usize = 0x1c;
 const PARTY_BASE: usize = 0x3c;
@@ -295,7 +295,7 @@ const PARTY_BASE: usize = 0x3c;
 fn party_sheet() -> Table {
     use Field::*;
     let mut columns = vec![
-        col("name", 0x00, Name(rebof3_formats::characters::NAME_BYTES)),
+        col("name", 0x00, Name(crate::characters::NAME_BYTES)),
         col("character id", 0x05, U8),
         col("level", 0x06, U8),
         col("exp", 0x08, U32),
@@ -321,8 +321,8 @@ fn party_sheet() -> Table {
         name: "party",
         place: Place::Entry { archive: START, entry: START_PARTY_ENTRY },
         start: PARTY_START,
-        count: Count::Fixed(rebof3_formats::characters::CHARACTERS),
-        record: rebof3_formats::characters::RECORD_BYTES,
+        count: Count::Fixed(crate::characters::CHARACTERS),
+        record: crate::characters::RECORD_BYTES,
         columns,
     }
 }
@@ -364,7 +364,7 @@ fn enemy_sheet() -> Table {
         col("target preference", 0x0e, U8),
         col("zenny", 0x10, U16),
         col("exp", 0x12, U16),
-        col("level", 0x14, U16),
+        col("level", 0x14, U8),
         col("hp", 0x20, U16),
         col("ap", 0x22, U16),
         col("power", 0x24, U16),
@@ -439,9 +439,9 @@ fn actor_def_sheet() -> Table {
     Table {
         name: "actor definitions",
         place: Place::Format(Format::AreaActorDefsTable),
-        start: rebof3_formats::scene::COUNT_BYTES,
+        start: crate::scene::COUNT_BYTES,
         count: Count::Word(0),
-        record: rebof3_formats::scene::RECORD_BYTES,
+        record: crate::scene::RECORD_BYTES,
         columns: vec![
             col("id", 0, U16),
             col("clut select", 2, U16),
@@ -723,5 +723,45 @@ mod tests {
                 assert_ne!(copy, stored, "{}: {}", sheet.name, column.name);
             }
         }
+    }
+
+    #[test]
+    fn enemy_schema_matches_encounter_parser() {
+        let mut block = vec![0u8; encounter::BLOCK_BYTES];
+        let enemy = &mut block[ENEMY_BASE..ENEMY_BASE + ENEMY_BYTES];
+        let sheet = enemy_sheet();
+        let set = |record: &mut [u8], name: &str, value: u32| {
+            let column = sheet.columns.iter().find(|c| c.name == name).unwrap_or_else(|| panic!("missing column {name}"));
+            write(record, column, value);
+        };
+        set(enemy, "enemy id", 0x12);
+        set(enemy, "family", 0x04);
+        set(enemy, "choice AI", 3);
+        set(enemy, "target preference", 5);
+        set(enemy, "zenny", 250);
+        set(enemy, "exp", 900);
+        set(enemy, "level", 17);
+        set(enemy, "hp", 1200);
+        set(enemy, "ap", 80);
+        set(enemy, "power", 64);
+        set(enemy, "defense", 42);
+        set(enemy, "agility", 30);
+        set(enemy, "intellect", 21);
+        set(enemy, "fire", 4);
+        let parsed = encounter::EncounterBlock::parse(&block).expect("valid block");
+        let e = &parsed.enemies[0];
+        assert_eq!(e.enemy_id, 0x0412);
+        assert_eq!(e.choice_ai, 3);
+        assert_eq!(e.target_preference, 5);
+        assert_eq!(e.zenny, 250);
+        assert_eq!(e.exp, 900);
+        assert_eq!(e.level, 17);
+        assert_eq!(e.hp, 1200);
+        assert_eq!(e.ap, 80);
+        assert_eq!(e.power, 64);
+        assert_eq!(e.defense, 42);
+        assert_eq!(e.agility, 30);
+        assert_eq!(e.intellect, 21);
+        assert_eq!(e.resistances[0], 4);
     }
 }

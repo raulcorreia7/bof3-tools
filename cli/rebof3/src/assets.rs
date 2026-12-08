@@ -2,13 +2,12 @@
 //! `assets`: extract every game asset from the disc, or convert one asset.
 
 use std::env;
-use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use crate::disc::find_disc_image;
-use clap::Parser;
+use clap::{Args, CommandFactory, Parser, Subcommand};
 use rebof3_assets::codec::{self, Direction, Index, Job};
 use rebof3_assets::coverage;
 use rebof3_assets::disc;
@@ -53,748 +52,220 @@ const EXIT_OK: i32 = 0;
 const EXIT_FAILURES: i32 = 1;
 /// Default output directory, relative to the repository root.
 const DEFAULT_OUT: &str = "build/game-assets";
-const USAGE: &str = "\
-bof3 assets: extract the disc's assets, or convert one asset.
 
-Usage: bof3 assets <COMMAND> [OPTIONS]
-       bof3 assets <COMMAND> --help
-
-Commands:
-  extract      write the disc's assets, one file per asset
-  extract-all  every asset of the disc, one folder per step, plus index.json
-  coverage     report which types rebuild their own bytes
-  types        list the asset types and what each writes
-  terrain      write one map bundle's terrain as glTF or OBJ
-  soundfont    write one VAB bank as a SoundFont 2 file
-  tables       write the game tables of ETC/GAME.EMI entry 0 as JSON
-  encounters   write one area's encounter block as JSON
-  export       write one asset's open form from its stored bytes
-  import       read an open form back into its stored bytes
-
-Common switches:
-  -i, --input PATH   disc .cue or image (default: the image in inputs/external, then ./disk)
-  -o, --output PATH  file or folder to write (default: beside the input)
-      --only TYPES    comma-separated types, for example texture,palette
-      --mode MODE     raw, modern or both (default: both)
-      --list          classify only, write nothing
-  -q, --quiet         no summary on stdout
-
-Examples:
-  bof3 assets extract --only texture,palette -o build/art
-  bof3 assets extract-all -i \"Breath of Fire III (USA).cue\" -o build/extract
-  bof3 assets export texture payload.img --load-arg 0x0a081000 -o 7.png
-";
-
-const EXTRACT_HELP: &str = "\
-bof3 assets extract: write the disc's assets, one file per asset.
-
-Usage: bof3 assets extract [-i IMAGE] [-o DIR] [--only TYPES] [--mode MODE]
-                             [--audio-format FMT] [--list] [--jobs N]
-                             [--text-disc DIR] [-q]
-
-  -i, --input IMAGE       CUE sheet or image (default: the one in inputs/external, then ./disk)
-  -o, --output DIR        output folder (default: build/game-assets)
-      --only TYPES        comma-separated types, for example texture,palette
-                          (default: every asset_type)
-      --mode MODE         raw writes the stored bytes, modern the conversion,
-                          both writes each (default: both)
-      --audio-format FMT  wav, flac or ogg (default: wav)
-      --list              classify everything and write nothing (default: off)
-      --jobs N            worker threads (default: every core)
-      --text-disc DIR     extracted disc the text asset_type reads (default: build/disc)
-  -q, --quiet             skip the summary on stdout (default: off)
-
-Examples:
-  bof3 assets extract --only texture,palette -o build/art
-  bof3 assets extract --only audio-sequence --audio-format ogg --mode modern -o build/music
-  bof3 assets extract --list --only texture
-";
-
-const COVERAGE_HELP: &str = "\
-bof3 assets coverage: report which types rebuild their own bytes.
-
-Usage: bof3 assets coverage [-i IMAGE]
-
-  -i, --input IMAGE  CUE sheet or image (default: the one in inputs/external, then ./disk)
-
-Example:
-  bof3 assets coverage -i \"Breath of Fire III (USA).cue\"
-";
-
-const TYPES_HELP: &str = "\
-bof3 assets types: list the asset types and what each writes.
-
-Usage: bof3 assets types
-
-Example:
-  bof3 assets types
-";
-
-const TERRAIN_HELP: &str = "\
-bof3 assets terrain: write one map bundle's terrain.
-
-Usage: bof3 assets terrain BUNDLE [-o OUT]
-
-  BUNDLE      stored map bundle (the area-map payload)
-  -o, --output OUT
-              .glb writes binary glTF; any other path writes an OBJ with its MTL
-              beside it (default: BUNDLE.glb)
-
-Example:
-  bof3 assets terrain map.bin -o map.glb
-";
-
-const SOUNDFONT_HELP: &str = "\
-bof3 assets soundfont: write one VAB bank as a SoundFont 2 file.
-
-Usage: bof3 assets soundfont HEADER BODY [-o OUT]
-
-  HEADER      the bank's .vh bytes
-  BODY        the bank's .vb bytes
-  -o, --output OUT
-              SoundFont to write (default: HEADER.sf2)
-
-Example:
-  bof3 assets soundfont BGM001.vh BGM001.vb -o BGM001.sf2
-";
-
-const TABLES_HELP: &str = "\
-bof3 assets tables: write the game tables of ETC/GAME.EMI entry 0 as JSON.
-
-Usage: bof3 assets tables PAYLOAD [-o DIR]
-
-  PAYLOAD     stored bytes of ETC/GAME.EMI entry 0
-  -o, --output DIR
-              folder for one JSON file per table (default: game-tables)
-
-Example:
-  bof3 assets tables GAME0.bin -o build/tables
-";
-
-const ENCOUNTERS_HELP: &str = "\
-bof3 assets encounters: write one area's encounter block as JSON.
-
-Usage: bof3 assets encounters PAYLOAD [-o OUT]
-
-  PAYLOAD     stored area-encounters payload
-  -o, --output OUT
-              JSON to write (default: PAYLOAD.json)
-
-Example:
-  bof3 assets encounters encounters.bin -o encounters.json
-";
-
-const EXPORT_HELP: &str = "\
-bof3 assets export: write one asset's open form from its stored bytes.
-
-Usage: bof3 assets export <TYPE> ...
-
-Types:
-  texture         PNG view, or an indexed PNG in one palette row
-  tim                a texture as a TIM file, with its CLUT when you give one
-  palette            a CLUT block as JSON
-  terrain            a map bundle as glTF or OBJ
-  vag                one sample of a VAB bank as WAVE
-  vab                a bank's header and body as one VAB file
-  sequence           one sequence of a package as MIDI
-  seq                one sequence of a package as a SEQ file
-  sep                a sequence package as a SEP file
-  message            a message table as JSON
-  message-po         a message table as a PO catalogue for translators
-  script             a script table's animation streams as text, one op per line
-  strings            the strings of another payload as JSON
-  characters         the eight playable characters as JSON
-  character-sprites  the character sprites' palette tables as JSON
-  sprite-sheet       a character sprites section as a PNG sheet and Aseprite JSON
-  font               the game's bitmap fonts as PNG atlas, BMFont, BDF, C header and JSON
-
-Every asset type has focused help: bof3 assets export <TYPE> --help.
-Export switches: -o/--output OUT, --load-arg HEX, --depth 4|8, --palette CLUT_BLOCK,
---palette-offset WORDS, --index N.
-
-Example:
-  bof3 assets export texture payload.img --load-arg 0x0a081000 -o 7.png
-";
-
-const IMPORT_HELP: &str = "\
-bof3 assets import: read one asset's open form back into its stored bytes.
-
-Usage: bof3 assets import <TYPE> ...
-
-Types:
-  texture            a PNG view or indexed PNG back into a payload
-  tim                a TIM file back into a payload and its palette
-  palette            palette JSON back into color words
-  terrain            a glTF or OBJ mesh back into a map bundle
-  vag                a WAVE file back into a sample
-  vab                a VAB file back into its header and body
-  seq                SEQ files back into a sequence package
-  sep                a SEP file back into a sequence package
-  table              one game table back into ETC/GAME.EMI entry 0
-  encounters         encounter JSON back into its block
-  layout             map layout JSON back into a bundle
-  emi                a container with named entries replaced
-  sequence           MIDI files back into a sequence package
-  disc               a patched copy of the whole disc
-  soundfont          a SoundFont 2 file back into a VAB bank
-  message            message JSON back into a message table
-  message-po         a translated PO catalogue back into a message table (needs --payload)
-  script             script text back into its script table
-  strings            strings JSON back into its payload
-  characters         character JSON back into ETC/START.EMI entry 8
-  character-sprites  palette JSON back into character sprites
-  sprite-sheet       a PNG sheet and Aseprite JSON back into character sprites
-
-Every asset type has focused help: bof3 assets import <TYPE> --help.
-Import switches: -o/--output OUT, --payload PATH, --palette OUT, --base BLOCK,
---entry INDEX=FILE, --file PATH=FILE.
-
-Example:
-  bof3 assets import texture 7.png -o payload.img
-";
-
-const EXPORT_TEXTURE_HELP: &str = "\
-bof3 assets export texture: write a texture's stored payload as a PNG.
-
-Usage: bof3 assets export texture PAYLOAD --load-arg HEX [-o OUT]
-       bof3 assets export texture PAYLOAD --load-arg HEX --depth 4|8 --palette CLUT_BLOCK
-                                           [--palette-offset WORDS] [-o OUT]
-
-  PAYLOAD                   stored texture payload
-      --load-arg HEX        the entry's load address (required)
-      --depth 4|8           draw an indexed PNG at this depth (default: off, 16 bpp view)
-      --palette CLUT_BLOCK  color-word file for --depth (required with it)
-      --palette-offset N    first word of the palette row (default: 0)
-  -o, --output OUT          PNG to write (default: PAYLOAD.png)
-
-Examples:
-  bof3 assets export texture payload.img --load-arg 0x0a081000 -o 7.png
-  bof3 assets export texture payload.img --load-arg 0x0a081000 --depth 4 --palette block.clut -o 7.png
-";
-
-const EXPORT_TERRAIN_HELP: &str = "\
-bof3 assets export terrain: write one map bundle's terrain.
-
-Usage: bof3 assets export terrain BUNDLE [-o OUT]
-
-  BUNDLE              stored map bundle (the area-map payload)
-  -o, --output OUT    .glb writes binary glTF; any other path writes an OBJ with
-                      its MTL beside it (default: BUNDLE.glb)
-
-Example:
-  bof3 assets export terrain map.bin -o map.glb
-";
-
-const EXPORT_PALETTE_HELP: &str = "\
-bof3 assets export palette: write a CLUT block as JSON.
-
-Usage: bof3 assets export palette CLUT_BLOCK [-o OUT]
-
-  CLUT_BLOCK          raw color words
-  -o, --output OUT    JSON to write (default: CLUT_BLOCK.json)
-
-Example:
-  bof3 assets export palette palette.clut -o palette.json
-";
-
-const EXPORT_VAG_HELP: &str = "\
-bof3 assets export vag: write one sample of a VAB bank as a WAVE file.
-
-Usage: bof3 assets export vag HEADER BODY --index N [-o OUT]
-
-  HEADER              the bank's .vh bytes
-  BODY                the bank's .vb bytes
-      --index N       sample number, 1-based (required)
-  -o, --output OUT    WAVE to write (default: HEADER-N.wav)
-
-Example:
-  bof3 assets export vag BGM001.vh BGM001.vb --index 1 -o sample.wav
-";
-
-const EXPORT_SEQUENCE_HELP: &str = "\
-bof3 assets export sequence: write one sequence of a package as MIDI.
-
-Usage: bof3 assets export sequence PACKAGE [--index N] [-o OUT]
-
-  PACKAGE             sequence package (.seq payload)
-      --index N       sequence to write (default: 0)
-  -o, --output OUT    MIDI to write (default: PACKAGE.mid)
-
-Example:
-  bof3 assets export sequence package.seq --index 1 -o song.mid
-";
-
-const EXPORT_MESSAGE_HELP: &str = "\
-bof3 assets export message: write a message table as JSON.
-
-Usage: bof3 assets export message PAYLOAD [-o OUT]
-
-  PAYLOAD             message-table payload
-  -o, --output OUT    JSON to write (default: PAYLOAD.json)
-
-Example:
-  bof3 assets export message table.bin -o table.json
-";
-
-const EXPORT_MESSAGE_PO_HELP: &str = "\
-bof3 assets export message-po: write a message table as a PO catalogue.
-
-Usage: bof3 assets export message-po PAYLOAD [-o OUT]
-
-  PAYLOAD             message-table payload
-  -o, --output OUT    PO file to write (default: PAYLOAD.po)
-
-Each message is an entry: msgctxt message[N], msgid the text with its control
-codes as {TAG} markup, an empty msgstr for the translation.
-
-Example:
-  bof3 assets export message-po table.bin -o table.po
-";
-
-const EXPORT_SCRIPT_HELP: &str = "\
-bof3 assets export script: write a script table as text, one op per line.
-
-Usage: bof3 assets export script PAYLOAD [-o OUT]
-
-  PAYLOAD             script table payload (0x800D3800, 0x800F0800 or 0x800C3800)
-  -o, --output OUT    text to write (default: PAYLOAD.txt)
-
-Example:
-  bof3 assets export script AREA001-2.emi0 -o AREA001-2.txt
-";
-
-const EXPORT_STRINGS_HELP: &str = "\
-bof3 assets export strings: write the strings of a payload as JSON.
-
-Usage: bof3 assets export strings PAYLOAD [--load-arg HEX] [-o OUT]
-
-  PAYLOAD             payload that holds strings
-      --load-arg HEX  the entry's load address, for type 0-2 payloads
-                      (default: none, so a pointer table is not recognised)
-  -o, --output OUT    JSON to write (default: PAYLOAD.json)
-
-Example:
-  bof3 assets export strings payload.bin --load-arg 0x80100000 -o strings.json
-";
-
-const EXPORT_CHARACTERS_HELP: &str = "\
-bof3 assets export characters: write the eight playable characters as JSON.
-
-Usage: bof3 assets export characters PAYLOAD [-o OUT]
-
-  PAYLOAD             ETC/START.EMI entry 8
-  -o, --output OUT    JSON to write (default: PAYLOAD.json)
-
-Example:
-  bof3 assets export characters START8.bin -o characters.json
-";
-
-const EXPORT_CHARACTER_SPRITES_HELP: &str = "\
-bof3 assets export character-sprites: write the character sprites' palettes as JSON.
-
-Usage: bof3 assets export character-sprites PAYLOAD [-o OUT]
-
-  PAYLOAD             decoded character sprites, container or one section
-  -o, --output OUT    JSON to write (default: PAYLOAD.json)
-
-Example:
-  bof3 assets export character-sprites sprites.bin -o palettes.json
-";
-
-const IMPORT_TEXTURE_HELP: &str = "\
-bof3 assets import texture: read a texture PNG back into its stored payload.
-
-Usage: bof3 assets import texture PNG [-o OUT] [--palette OUT]
-
-  PNG                 a PNG that export texture wrote
-  -o, --output OUT    payload to write (default: PNG.img)
-      --palette OUT   also write an indexed PNG's color words
-
-Examples:
-  bof3 assets import texture 7.png -o payload.img
-  bof3 assets import texture 7.png --palette block.clut -o payload.img
-";
-
-const IMPORT_PALETTE_HELP: &str = "\
-bof3 assets import palette: read palette JSON back into color words.
-
-Usage: bof3 assets import palette JSON [-o OUT]
-
-  JSON                palette JSON from export palette
-  -o, --output OUT    raw color words to write (default: JSON.bin)
-
-Example:
-  bof3 assets import palette palette.json -o palette.clut
-";
-
-const IMPORT_TERRAIN_HELP: &str = "\
-bof3 assets import terrain: read a mesh back into its map bundle.
-
-Usage: bof3 assets import terrain MESH --payload BUNDLE [-o OUT]
-
-  MESH                .glb or OBJ mesh from export terrain
-      --payload BUNDLE
-                      the stored bundle the mesh came from; supplies every
-                      other section (required)
-  -o, --output OUT    bundle to write (default: MESH.bin)
-
-Example:
-  bof3 assets import terrain map.glb --payload map.bin -o rebuilt.bin
-";
-
-const IMPORT_VAG_HELP: &str = "\
-bof3 assets import vag: read a WAVE file back into a sample.
-
-Usage: bof3 assets import vag WAV [-o OUT]
-
-  WAV                 44.1 kHz mono 16-bit WAVE
-  -o, --output OUT    VAG to write (default: WAV.vag)
-
-Example:
-  bof3 assets import vag sample.wav -o sample.vag
-";
-
-const IMPORT_TABLE_HELP: &str = "\
-bof3 assets import table: read one game table back into GAME.EMI entry 0.
-
-Usage: bof3 assets import table NAME JSON --payload ENTRY [-o OUT]
-
-  NAME                table name, as its JSON file is named
-  JSON                table JSON from `assets tables`
-      --payload ENTRY the stored entry 0 (required); bytes the fields do not
-                      name keep their values from it
-  -o, --output OUT    entry to write (default: JSON.bin)
-
-Example:
-  bof3 assets import table items items.json --payload GAME0.bin -o GAME0.new.bin
-";
-
-const IMPORT_ENCOUNTERS_HELP: &str = "\
-bof3 assets import encounters: read encounter JSON back into its block.
-
-Usage: bof3 assets import encounters JSON --base BLOCK [-o OUT]
-
-  JSON                encounter JSON from `assets encounters`
-      --base BLOCK    the stored block (required); unnamed bytes are kept
-  -o, --output OUT    block to write (default: JSON.bin)
-
-Example:
-  bof3 assets import encounters encounters.json --base encounters.bin -o rebuilt.bin
-";
-
-const IMPORT_LAYOUT_HELP: &str = "\
-bof3 assets import layout: read map layout JSON back into a bundle.
-
-Usage: bof3 assets import layout JSON --payload BUNDLE [-o OUT]
-
-  JSON                layout JSON from `assets extract`
-      --payload BUNDLE
-                      the stored bundle (required); supplies every other section
-  -o, --output OUT    bundle to write (default: JSON.bin)
-
-Example:
-  bof3 assets import layout map.layout.json --payload map.bin -o rebuilt.bin
-";
-
-const IMPORT_EMI_HELP: &str = "\
-bof3 assets import emi: rebuild a container with named entries replaced.
-
-Usage: bof3 assets import emi CONTAINER [--entry INDEX=FILE]... [-o OUT]
-
-  CONTAINER           the original .EMI bytes
-      --entry INDEX=FILE
-                      replace entry INDEX with FILE (repeatable)
-  -o, --output OUT    archive to write (default: CONTAINER.rebuilt.EMI)
-
-Example:
-  bof3 assets import emi BGM000.EMI --entry 2=new.bin -o BGM000.new.EMI
-";
-
-const IMPORT_SEQUENCE_HELP: &str = "\
-bof3 assets import sequence: write a sequence package from MIDI files.
-
-Usage: bof3 assets import sequence FILE.mid:ID... [-o OUT]
-
-  FILE.mid:ID         one file per sequence, in order; ID is its package id
-  -o, --output OUT    package to write (default: first file with .seq)
-
-Example:
-  bof3 assets import sequence song.mid:1 other.mid:2 -o package.seq
-";
-
-const IMPORT_DISC_HELP: &str = "\
-bof3 assets import disc: write a patched copy of the whole disc.
-
-Usage: bof3 assets import disc CUE [--file PATH=FILE]... -o DIR
-
-  CUE                 the disc's cue sheet
-      --file PATH=FILE
-                      replace disc file PATH with FILE (repeatable); a file
-                      cannot grow past its last sector
-  -o, --output DIR    folder for the patched disc (required)
-
-Example:
-  bof3 assets import disc game.cue --file BIN/ETC/GAME.EMI=GAME.EMI -o build/patched
-";
-
-const IMPORT_SOUNDFONT_HELP: &str = "\
-bof3 assets import soundfont: read a SoundFont 2 file back into a VAB bank.
-
-Usage: bof3 assets import soundfont BANK.sf2 [-o PREFIX]
-
-  BANK.sf2            the SoundFont
-  -o, --output PREFIX writes PREFIX.vh and PREFIX.vb (default: BANK)
-
-Example:
-  bof3 assets import soundfont BGM001.sf2 -o BGM001
-";
-
-const IMPORT_MESSAGE_HELP: &str = "\
-bof3 assets import message: read message JSON back into a message table.
-
-Usage: bof3 assets import message JSON [-o OUT]
-
-  JSON                message JSON from export message
-  -o, --output OUT    table to write (default: JSON.bin)
-
-Example:
-  bof3 assets import message table.json -o table.bin
-";
-
-const IMPORT_MESSAGE_PO_HELP: &str = "\
-bof3 assets import message-po: read a translated PO catalogue back into a message table.
-
-Usage: bof3 assets import message-po PO --payload PAYLOAD [-o OUT]
-
-  PO                  PO file from export message-po
-  --payload PAYLOAD   the message table it was exported from
-  -o, --output OUT    table to write (default: PO.bin)
-
-An empty msgstr keeps the original message; the table is refused past its limit.
-
-Example:
-  bof3 assets import message-po table.po --payload table.bin -o table.new
-";
-
-const IMPORT_SCRIPT_HELP: &str = "\
-bof3 assets import script: read script text back into its script table.
-
-Usage: bof3 assets import script TEXT --payload PAYLOAD [-o OUT]
-
-  TEXT                text from export script
-      --payload PATH  the script table the text came from (required); the result may not
-                      be larger than it
-  -o, --output OUT    table to write (default: TEXT.bin)
-
-Example:
-  bof3 assets import script AREA001-2.txt --payload AREA001-2.emi0 -o AREA001-2.new.emi0
-";
-
-const IMPORT_STRINGS_HELP: &str = "\
-bof3 assets import strings: read strings JSON back into its payload.
-
-Usage: bof3 assets import strings JSON --payload PAYLOAD [-o OUT]
-
-  JSON                strings JSON from export strings
-      --payload PATH  the payload the JSON came from (required)
-  -o, --output OUT    payload to write (default: JSON.bin)
-
-Example:
-  bof3 assets import strings strings.json --payload payload.bin -o rebuilt.bin
-";
-
-const IMPORT_CHARACTERS_HELP: &str = "\
-bof3 assets import characters: read character JSON back into START.EMI entry 8.
-
-Usage: bof3 assets import characters JSON --payload PAYLOAD [-o OUT]
-
-  JSON                character JSON from export characters
-      --payload PATH  the stored entry 8 (required)
-  -o, --output OUT    entry to write (default: JSON.bin)
-
-Example:
-  bof3 assets import characters characters.json --payload START8.bin -o START8.new.bin
-";
-
-const IMPORT_CHARACTER_SPRITES_HELP: &str = "\
-bof3 assets import character-sprites: read palette JSON back into character sprites.
-
-Usage: bof3 assets import character-sprites JSON --payload PAYLOAD [-o OUT]
-
-  JSON                palette JSON from export character-sprites
-      --payload PATH  the decoded character sprites (required)
-  -o, --output OUT    payload to write (default: JSON.bin)
-
-Example:
-  bof3 assets import character-sprites palettes.json --payload sprites.bin -o sprites.new.bin
-";
-
-const EXPORT_SPRITE_SHEET_HELP: &str = "\
-bof3 assets export sprite-sheet: write a character sprites section as a PNG sheet and Aseprite JSON.
-
-Usage: bof3 assets export sprite-sheet PAYLOAD --exe SLUS_004.22 [--section N] [--palette N] [-o OUT]
-
-  PAYLOAD             stored character sprites payload, raw or LZ77
-      --exe PATH      the executable, which holds the cell sizes (required)
-      --section N     the container section (default: 0)
-      --palette N     the section palette to draw with (default: 0, the one the field stages)
-  -o, --output OUT    PNG to write; the JSON goes next to it (default: PAYLOAD.png)
-
-Example:
-  bof3 assets export sprite-sheet PL012-3.lz77 --exe SLUS_004.22 --section 1 -o ryu.png
-";
-
-const IMPORT_SPRITE_SHEET_HELP: &str = "\
-bof3 assets import sprite-sheet: read a PNG sheet and Aseprite JSON back into character sprites.
-
-Usage: bof3 assets import sprite-sheet JSON --payload PAYLOAD --exe SLUS_004.22 [-o OUT]
-
-  JSON                Aseprite JSON from export sprite-sheet; the PNG it names sits next to it
-      --payload PATH  the stored payload it was exported from (required)
-      --exe PATH      the executable, which holds the cell sizes (required)
-  -o, --output OUT    payload to write, stored like PAYLOAD (default: JSON.bin)
-
-Example:
-  bof3 assets import sprite-sheet ryu.json --payload PL012-3.lz77 --exe SLUS_004.22 -o PL012-3.new.lz77
-";
-
-fn export_help(asset_type: &str) -> &'static str {
-    match asset_type {
-        "texture" => EXPORT_TEXTURE_HELP,
-        "tim" => psyq::EXPORT_TIM_HELP,
-        "vab" => psyq::EXPORT_VAB_HELP,
-        "seq" => psyq::EXPORT_SEQ_HELP,
-        "sep" => psyq::EXPORT_SEP_HELP,
-        "palette" => EXPORT_PALETTE_HELP,
-        "terrain" => EXPORT_TERRAIN_HELP,
-        "vag" => EXPORT_VAG_HELP,
-        "sequence" => EXPORT_SEQUENCE_HELP,
-        "message" => EXPORT_MESSAGE_HELP,
-        "message-po" => EXPORT_MESSAGE_PO_HELP,
-        "script" => EXPORT_SCRIPT_HELP,
-        "strings" => EXPORT_STRINGS_HELP,
-        "characters" => EXPORT_CHARACTERS_HELP,
-        "character-sprites" => EXPORT_CHARACTER_SPRITES_HELP,
-        "sprite-sheet" => EXPORT_SPRITE_SHEET_HELP,
-        "font" => font::EXPORT_FONT_HELP,
-        _ => EXPORT_HELP,
-    }
+/// Extract the disc's assets, or convert one asset.
+#[derive(Parser)]
+pub(crate) struct AssetsCli {
+    #[command(subcommand)]
+    command: Option<AssetsCommand>,
 }
 
-fn import_help(asset_type: &str) -> &'static str {
-    match asset_type {
-        "texture" => IMPORT_TEXTURE_HELP,
-        "tim" => psyq::IMPORT_TIM_HELP,
-        "vab" => psyq::IMPORT_VAB_HELP,
-        "seq" => psyq::IMPORT_SEQ_HELP,
-        "sep" => psyq::IMPORT_SEP_HELP,
-        "palette" => IMPORT_PALETTE_HELP,
-        "terrain" => IMPORT_TERRAIN_HELP,
-        "vag" => IMPORT_VAG_HELP,
-        "table" => IMPORT_TABLE_HELP,
-        "encounters" => IMPORT_ENCOUNTERS_HELP,
-        "layout" => IMPORT_LAYOUT_HELP,
-        "emi" => IMPORT_EMI_HELP,
-        "sequence" => IMPORT_SEQUENCE_HELP,
-        "disc" => IMPORT_DISC_HELP,
-        "soundfont" => IMPORT_SOUNDFONT_HELP,
-        "message" => IMPORT_MESSAGE_HELP,
-        "message-po" => IMPORT_MESSAGE_PO_HELP,
-        "script" => IMPORT_SCRIPT_HELP,
-        "strings" => IMPORT_STRINGS_HELP,
-        "characters" => IMPORT_CHARACTERS_HELP,
-        "character-sprites" => IMPORT_CHARACTER_SPRITES_HELP,
-        "sprite-sheet" => IMPORT_SPRITE_SHEET_HELP,
-        _ => IMPORT_HELP,
-    }
+#[derive(Subcommand)]
+enum AssetsCommand {
+    /// Write the disc's assets, one file per asset.
+    Extract(ExtractArgs),
+    /// Every asset of the disc, one folder per step, plus index.json.
+    ExtractAll(crate::extract_all::ExtractAllArgs),
+    /// Report which types rebuild their own bytes.
+    Coverage(CoverageArgs),
+    /// List the asset types and what each writes.
+    Types,
+    /// Write one map bundle's terrain as glTF or OBJ.
+    Terrain(OneFile),
+    /// Write one VAB bank as a SoundFont 2 file.
+    Soundfont(OneFile),
+    /// Write the game tables of ETC/GAME.EMI entry 0 as JSON.
+    Tables(OneFile),
+    /// Write one area's encounter block as JSON.
+    Encounters(OneFile),
+    /// Write one asset's open form from its stored bytes.
+    Export(ExportCli),
+    /// Read an open form back into its stored bytes.
+    Import(ImportCli),
 }
 
-pub(crate) fn run(args: Vec<OsString>) -> Result<i32> {
-    let args: Vec<String> = args.into_iter().map(|arg| arg.to_string_lossy().into_owned()).collect();
-    let Some(first) = args.first() else {
-        print!("{USAGE}");
+#[derive(Parser)]
+struct ExportCli {
+    #[command(subcommand)]
+    command: Option<ExportCommand>,
+}
+
+#[derive(Subcommand)]
+enum ExportCommand {
+    /// Write a texture's stored payload as a PNG view or indexed PNG.
+    Texture(ExportTexture),
+    /// Write a texture as a PlayStation TIM file.
+    Tim(psyq::ExportTim),
+    /// Write a CLUT block as JSON.
+    Palette(Convert),
+    /// Write one map bundle's terrain as glTF or OBJ.
+    Terrain(OneFile),
+    /// Write one sample of a VAB bank as a WAVE file.
+    Vag(Convert),
+    /// Join a bank's header and body into one VAB file.
+    Vab(Convert),
+    /// Write one sequence of a package as MIDI.
+    Sequence(Convert),
+    /// Write one sequence of a package as a SEQ file.
+    Seq(Convert),
+    /// Write a sequence package as a SEP file.
+    Sep(Convert),
+    /// Write a message table as JSON.
+    Message(Convert),
+    /// Write a message table as a PO catalogue for translators.
+    MessagePo(Convert),
+    /// Write a script table's animation streams as text, one op per line.
+    Script(Convert),
+    /// Write the strings of a payload as JSON.
+    Strings(Convert),
+    /// Write the eight playable characters as JSON.
+    Characters(Convert),
+    /// Write the character sprites' palette tables as JSON.
+    #[command(alias = "character-bank")]
+    CharacterSprites(Convert),
+    /// Write a character sprites section as a PNG sheet and Aseprite JSON.
+    SpriteSheet(ExportSpriteSheet),
+    /// Write the game's bitmap fonts as atlases, BMFont, BDF, C headers and JSON.
+    Font(font::ExportFont),
+}
+
+#[derive(Parser)]
+struct ImportCli {
+    #[command(subcommand)]
+    command: Option<ImportCommand>,
+}
+
+#[derive(Subcommand)]
+enum ImportCommand {
+    /// Read a texture PNG back into its stored payload.
+    Texture(ImportTexture),
+    /// Read a TIM file back into a texture payload and its palette.
+    Tim(psyq::ImportTim),
+    /// Read palette JSON back into color words.
+    Palette(Convert),
+    /// Read a glTF or OBJ mesh back into its map bundle.
+    Terrain(Convert),
+    /// Read a WAVE file back into a sample.
+    Vag(Convert),
+    /// Split a VAB file into its header (VH) and body (VB).
+    Vab(psyq::ImportVab),
+    /// Write a sequence package from SEQ files.
+    Seq(ImportPackage),
+    /// Read a SEP file back into a sequence package.
+    Sep(Convert),
+    /// Read one game table back into ETC/GAME.EMI entry 0.
+    Table(Convert),
+    /// Read encounter JSON back into its block.
+    Encounters(Convert),
+    /// Read map layout JSON back into a bundle.
+    Layout(Convert),
+    /// Rebuild a container with named entries replaced.
+    Emi(ImportEmi),
+    /// Write a sequence package from MIDI files.
+    Sequence(ImportPackage),
+    /// Write a patched copy of the whole disc.
+    Disc(ImportDisc),
+    /// Read a SoundFont 2 file back into a VAB bank.
+    Soundfont(OneFile),
+    /// Read message JSON back into a message table.
+    Message(Convert),
+    /// Read a translated PO catalogue back into a message table.
+    MessagePo(Convert),
+    /// Read script text back into its script table.
+    Script(Convert),
+    /// Read strings JSON back into its payload.
+    Strings(Convert),
+    /// Read character JSON back into ETC/START.EMI entry 8.
+    Characters(Convert),
+    /// Read palette JSON back into character sprites.
+    #[command(alias = "character-bank")]
+    CharacterSprites(Convert),
+    /// Read a PNG sheet and Aseprite JSON back into character sprites.
+    SpriteSheet(ImportSpriteSheet),
+}
+
+pub(crate) fn run(cli: AssetsCli) -> Result<i32> {
+    let Some(command) = cli.command else {
+        let _ = AssetsCli::command().print_help();
+        println!();
         return Ok(EXIT_OK);
     };
-    if matches!(first.as_str(), "-h" | "--help" | "help") {
-        print!("{USAGE}");
-        return Ok(EXIT_OK);
-    }
-    let rest = &args[1..];
-    if rest.iter().any(|arg| matches!(arg.as_str(), "-h" | "--help" | "help")) {
-        print!("{}", help_for(&args));
-        return Ok(EXIT_OK);
-    }
-    let rest: Vec<String> = rest.to_vec();
-    let help = help_hint(first, &rest);
-    let result = match first.as_str() {
-        "types" => {
+    match command {
+        AssetsCommand::Types => {
             for asset_type in AssetType::ALL {
                 println!("{:<17} {:<9} {}", asset_type.name(), asset_type.handling().label(), asset_type.about());
             }
             Ok(EXIT_OK)
         }
-        "extract" => extract_command(&rest),
-        "extract-all" => crate::extract_all::run(&rest).map_err(Error::Usage),
-        "coverage" => coverage_command(&rest),
-        "terrain" => terrain_command(&rest),
-        "soundfont" => soundfont_command(&rest),
-        "tables" => tables_command(&rest),
-        "encounters" => encounters_command(&rest),
-        "export" => convert_command(Direction::Export, &rest),
-        "import" => convert_command(Direction::Import, &rest),
-        other => Err(Error::Usage(format!("unknown command {other:?}; run `bof3 assets --help` for the commands"))),
-    };
-    result.map_err(|error| {
-        let message = error.to_string();
-        if message.contains("--help") { error } else { Error::Usage(format!("{message}; run `{help} --help`")) }
-    })
-}
-
-/// The focused help command for a verb and its first argument.
-fn help_hint(verb: &str, rest: &[String]) -> String {
-    if matches!(verb, "export" | "import")
-        && let Some(asset_type) = rest.iter().find(|argument| !argument.starts_with('-'))
-    {
-        return format!("bof3 assets {verb} {asset_type}");
-    }
-    format!("bof3 assets {verb}")
-}
-
-/// The focused help for the command in `args`: a verb, or an export/import
-/// sub-verb.
-fn help_for(args: &[String]) -> String {
-    let Some(verb) = args.first() else {
-        return USAGE.to_string();
-    };
-    let sub = args.get(1).map(String::as_str);
-    match (verb.as_str(), sub) {
-        ("extract", _) => EXTRACT_HELP.to_string(),
-        ("extract-all", _) => crate::extract_all::USAGE.to_string(),
-        ("coverage", _) => COVERAGE_HELP.to_string(),
-        ("terrain", _) => TERRAIN_HELP.to_string(),
-        ("soundfont", _) => SOUNDFONT_HELP.to_string(),
-        ("tables", _) => TABLES_HELP.to_string(),
-        ("encounters", _) => ENCOUNTERS_HELP.to_string(),
-        ("types", _) => TYPES_HELP.to_string(),
-        ("export", Some(asset_type)) => export_help(AssetType::canonical(asset_type)).to_string(),
-        ("import", Some(asset_type)) => import_help(AssetType::canonical(asset_type)).to_string(),
-        ("export", None) => EXPORT_HELP.to_string(),
-        ("import", None) => IMPORT_HELP.to_string(),
-        _ => USAGE.to_string(),
+        AssetsCommand::Extract(args) => extract_command(args),
+        AssetsCommand::ExtractAll(args) => crate::extract_all::run(args).map_err(Error::Usage),
+        AssetsCommand::Coverage(args) => coverage_command(args),
+        AssetsCommand::Terrain(args) => terrain_command(args),
+        AssetsCommand::Soundfont(args) => soundfont_command(args),
+        AssetsCommand::Tables(args) => tables_command(args),
+        AssetsCommand::Encounters(args) => encounters_command(args),
+        AssetsCommand::Export(cli) => run_export(cli),
+        AssetsCommand::Import(cli) => run_import(cli),
     }
 }
 
-/// Parses `args` into `T`. The help text is printed by `run`, so clap's own help is off; a parse
-/// error becomes a one-line usage error.
-fn parse<T: Parser>(args: &[String]) -> Result<T> {
-    let command = T::command().no_binary_name(true).disable_help_flag(true).disable_version_flag(true).disable_help_subcommand(true).args_override_self(true);
-    let usage = |error: clap::Error| {
-        let text = error.to_string();
-        let line = text.lines().next().unwrap_or_default();
-        Error::Usage(line.strip_prefix("error: ").unwrap_or(line).to_string())
+fn run_export(cli: ExportCli) -> Result<i32> {
+    let Some(command) = cli.command else {
+        let _ = ExportCli::command().print_help();
+        println!();
+        return Ok(EXIT_OK);
     };
-    let matches = command.try_get_matches_from(args).map_err(usage)?;
-    T::from_arg_matches(&matches).map_err(usage)
+    match command {
+        ExportCommand::Texture(args) => export_texture(args),
+        ExportCommand::Tim(args) => psyq::export_tim(args),
+        ExportCommand::Terrain(args) => terrain_command(args),
+        ExportCommand::SpriteSheet(args) => export_sprite_sheet(args),
+        ExportCommand::Font(args) => font::export_font(args),
+        ExportCommand::Palette(args) => run_codec_op(Direction::Export, "palette", args),
+        ExportCommand::Vag(args) => run_codec_op(Direction::Export, "vag", args),
+        ExportCommand::Vab(args) => run_codec_op(Direction::Export, "vab", args),
+        ExportCommand::Sequence(args) => run_codec_op(Direction::Export, "sequence", args),
+        ExportCommand::Seq(args) => run_codec_op(Direction::Export, "seq", args),
+        ExportCommand::Sep(args) => run_codec_op(Direction::Export, "sep", args),
+        ExportCommand::Message(args) => run_codec_op(Direction::Export, "message", args),
+        ExportCommand::MessagePo(args) => run_codec_op(Direction::Export, "message-po", args),
+        ExportCommand::Script(args) => run_codec_op(Direction::Export, "script", args),
+        ExportCommand::Strings(args) => run_codec_op(Direction::Export, "strings", args),
+        ExportCommand::Characters(args) => run_codec_op(Direction::Export, "characters", args),
+        ExportCommand::CharacterSprites(args) => run_codec_op(Direction::Export, "character-sprites", args),
+    }
+}
+
+fn run_import(cli: ImportCli) -> Result<i32> {
+    let Some(command) = cli.command else {
+        let _ = ImportCli::command().print_help();
+        println!();
+        return Ok(EXIT_OK);
+    };
+    match command {
+        ImportCommand::Texture(args) => import_texture(args),
+        ImportCommand::Tim(args) => psyq::import_tim(args),
+        ImportCommand::Vab(args) => psyq::import_vab(args),
+        ImportCommand::Seq(args) => psyq::import_seq(args),
+        ImportCommand::SpriteSheet(args) => import_sprite_sheet(args),
+        ImportCommand::Emi(args) => import_emi(args),
+        ImportCommand::Sequence(args) => import_sequence(args),
+        ImportCommand::Disc(args) => import_disc(args),
+        ImportCommand::Soundfont(args) => import_soundfont(args),
+        ImportCommand::Palette(args) => run_codec_op(Direction::Import, "palette", args),
+        ImportCommand::Terrain(args) => run_codec_op(Direction::Import, "terrain", args),
+        ImportCommand::Vag(args) => run_codec_op(Direction::Import, "vag", args),
+        ImportCommand::Sep(args) => run_codec_op(Direction::Import, "sep", args),
+        ImportCommand::Table(args) => run_codec_op(Direction::Import, "table", args),
+        ImportCommand::Encounters(args) => run_codec_op(Direction::Import, "encounters", args),
+        ImportCommand::Layout(args) => run_codec_op(Direction::Import, "layout", args),
+        ImportCommand::Message(args) => run_codec_op(Direction::Import, "message", args),
+        ImportCommand::MessagePo(args) => run_codec_op(Direction::Import, "message-po", args),
+        ImportCommand::Script(args) => run_codec_op(Direction::Import, "script", args),
+        ImportCommand::Strings(args) => run_codec_op(Direction::Import, "strings", args),
+        ImportCommand::Characters(args) => run_codec_op(Direction::Import, "characters", args),
+        ImportCommand::CharacterSprites(args) => run_codec_op(Direction::Import, "character-sprites", args),
+    }
 }
 
 /// The one file a command takes, or `missing` if there is none.
@@ -860,68 +331,32 @@ fn pair<'a>(value: &'a str, flag: &str, shape: &str) -> Result<(&'a str, &'a str
 
 /// The arguments of the table-driven conversions (`export` and `import` of a type in
 /// [`codec::CODECS`]): files, `-o`, and the options an op may take.
-#[derive(Parser)]
+#[derive(Args)]
 struct Convert {
+    /// Input files (and table name for `import table`).
     files: Vec<String>,
+    /// Output path.
     #[arg(short = 'o', long = "output", alias = "out")]
     output: Option<PathBuf>,
+    /// Stored payload the open form came from.
     #[arg(long)]
     payload: Option<PathBuf>,
+    /// Stored base block (for `import encounters`).
     #[arg(long)]
     base: Option<PathBuf>,
+    /// Sample or sequence index.
     #[arg(long)]
     index: Option<String>,
+    /// Entry load address in hex or decimal.
     #[arg(long = "load-arg")]
     load_arg: Option<String>,
 }
 
-/// `bof3 assets export|import TYPE ...`: the verbs that convert one asset to or from its open form.
-fn convert_command(direction: Direction, args: &[String]) -> Result<i32> {
-    let verb = if direction == Direction::Export { "export" } else { "import" };
-    let Some((asset_type, rest)) = args.split_first() else {
-        return Err(Error::Usage(format!("{verb} needs a type, for example texture; run `bof3 assets {verb} --help`")));
-    };
-    let asset_type = &AssetType::canonical(asset_type).to_string();
-    if let Some(done) = bespoke_convert(direction, asset_type, rest) {
-        return done;
-    }
-    run_codec_op(direction, asset_type, rest)
-}
-
-/// The types with their own command rather than a codec op; `None` when `asset_type` has none.
-fn bespoke_convert(direction: Direction, asset_type: &str, rest: &[String]) -> Option<Result<i32>> {
-    Some(match (direction, asset_type) {
-        (Direction::Export, "texture") => export_texture(rest),
-        (Direction::Export, "tim") => psyq::export_tim(rest),
-        (Direction::Import, "tim") => psyq::import_tim(rest),
-        (Direction::Import, "vab") => psyq::import_vab(rest),
-        (Direction::Import, "seq") => psyq::import_seq(rest),
-        (Direction::Export, "terrain") => terrain_command(rest),
-        (Direction::Export, "sprite-sheet") => export_sprite_sheet(rest),
-        (Direction::Export, "font") => font::export_font(rest),
-        (Direction::Import, "sprite-sheet") => import_sprite_sheet(rest),
-        (Direction::Import, "texture") => import_texture(rest),
-        (Direction::Import, "emi") => import_emi(rest),
-        (Direction::Import, "sequence") => import_sequence(rest),
-        (Direction::Import, "disc") => import_disc(rest),
-        (Direction::Import, "soundfont") => import_soundfont(rest),
-        _ => return None,
-    })
-}
-
 /// Converts one file through the codec op of `asset_type`.
-fn run_codec_op(direction: Direction, asset_type: &str, rest: &[String]) -> Result<i32> {
+fn run_codec_op(direction: Direction, asset_type: &str, args: Convert) -> Result<i32> {
     let Some(op) = codec::find(asset_type).and_then(|codec| codec.op(direction)) else {
-        return Err(Error::Usage(match direction {
-            Direction::Export => format!(
-                "export has no {asset_type:?} direction; run `bof3 assets export --help` for texture, tim, palette, terrain, vag, vab, sequence, seq, sep, message, message-po, script, strings, characters, character-sprites, sprite-sheet and font"
-            ),
-            Direction::Import => {
-                format!("import has no {asset_type:?} direction; run `bof3 assets import --help` for the supported types")
-            }
-        }));
+        return Err(Error::Usage(format!("{asset_type:?} has no codec op")));
     };
-    let args: Convert = parse(rest)?;
     reject_unused_options(op, &args)?;
     let wanted = op.files + usize::from(op.named);
     if args.files.len() < wanted {
@@ -975,23 +410,28 @@ fn reject_unused_options(op: &codec::Op, args: &Convert) -> Result<()> {
 /// `bof3 assets export texture PAYLOAD --load-arg HEX [--depth 4|8 --palette CLUT_BLOCK [--palette-offset WORDS]] [-o OUT]`:
 /// writes a texture's stored payload as a PNG. Without `--depth` the PNG is the 16 bpp view. With it, the
 /// payload is drawn with the palette row that starts at word WORDS of CLUT_BLOCK, a file of raw color words.
-#[derive(Parser)]
+#[derive(Args)]
 struct ExportTexture {
+    /// Stored texture payload.
     files: Vec<PathBuf>,
+    /// Entry's load address (required).
     #[arg(long = "load-arg")]
     load_arg: Option<String>,
+    /// Draw an indexed PNG at this depth (4 or 8; default: 16 bpp view).
     #[arg(long)]
     depth: Option<String>,
+    /// Color-word CLUT block file for --depth.
     #[arg(long)]
     palette: Option<PathBuf>,
+    /// First word of the palette row (default: 0).
     #[arg(long = "palette-offset")]
     palette_offset: Option<String>,
+    /// PNG to write (default: PAYLOAD.png).
     #[arg(short = 'o', long = "output", alias = "out")]
     output: Option<PathBuf>,
 }
 
-fn export_texture(args: &[String]) -> Result<i32> {
-    let args: ExportTexture = parse(args)?;
+fn export_texture(args: ExportTexture) -> Result<i32> {
     let load_arg = optional_number(args.load_arg.as_deref(), "--load-arg")?;
     let depth = optional_number(args.depth.as_deref(), "--depth")?;
     let offset = optional_number(args.palette_offset.as_deref(), "--palette-offset")?.unwrap_or(0) as usize;
@@ -1024,21 +464,25 @@ fn export_texture(args: &[String]) -> Result<i32> {
 
 /// `bof3 assets export sprite-sheet PAYLOAD --exe EXE [--section N] [--palette N] [-o OUT]`: writes one
 /// section of a stored character sprites as an indexed PNG and, next to it, the Aseprite JSON that names it.
-#[derive(Parser)]
+#[derive(Args)]
 struct ExportSpriteSheet {
+    /// Stored character sprites payload, raw or LZ77.
     files: Vec<PathBuf>,
+    /// Executable SLUS_004.22, which holds the cell sizes (required).
     #[arg(long)]
     exe: Option<PathBuf>,
+    /// Container section (default: 0).
     #[arg(long)]
     section: Option<String>,
+    /// Section palette to draw with (default: 0).
     #[arg(long)]
     palette: Option<String>,
+    /// PNG to write; the JSON goes next to it (default: PAYLOAD.png).
     #[arg(short = 'o', long = "output", alias = "out")]
     output: Option<PathBuf>,
 }
 
-fn export_sprite_sheet(args: &[String]) -> Result<i32> {
-    let args: ExportSpriteSheet = parse(args)?;
+fn export_sprite_sheet(args: ExportSpriteSheet) -> Result<i32> {
     let payload_path = single(args.files, "export sprite-sheet needs a character sprites payload")?;
     let sizes = sprite_sizes(args.exe.as_deref(), "export sprite-sheet")?;
     let section = optional_number(args.section.as_deref(), "--section")?.unwrap_or(0) as usize;
@@ -1054,19 +498,22 @@ fn export_sprite_sheet(args: &[String]) -> Result<i32> {
 
 /// `bof3 assets import sprite-sheet JSON --payload PAYLOAD --exe EXE [-o OUT]`: reads a sheet that
 /// `export sprite-sheet` wrote back into the stored payload, raw or LZ77 as the payload was.
-#[derive(Parser)]
+#[derive(Args)]
 struct ImportSpriteSheet {
+    /// Aseprite JSON from export sprite-sheet.
     files: Vec<PathBuf>,
+    /// Stored payload it was exported from (required).
     #[arg(long)]
     payload: Option<PathBuf>,
+    /// Executable SLUS_004.22, which holds the cell sizes (required).
     #[arg(long)]
     exe: Option<PathBuf>,
+    /// Payload to write (default: JSON.bin).
     #[arg(short = 'o', long = "output", alias = "out")]
     output: Option<PathBuf>,
 }
 
-fn import_sprite_sheet(args: &[String]) -> Result<i32> {
-    let args: ImportSpriteSheet = parse(args)?;
+fn import_sprite_sheet(args: ImportSpriteSheet) -> Result<i32> {
     let json_path = single(args.files, "import sprite-sheet needs the sheet's JSON file")?;
     let payload = args.payload.ok_or_else(|| Error::Usage("import sprite-sheet needs --payload, the payload it was exported from".into()))?;
     let sizes = sprite_sizes(args.exe.as_deref(), "import sprite-sheet")?;
@@ -1088,17 +535,19 @@ fn sprite_sizes(exe: Option<&Path>, verb: &str) -> Result<sprites::SpriteSizes> 
 /// `bof3 assets import texture PNG [-o OUT] [--palette OUT]`: reads a texture PNG that `export` wrote back
 /// into its stored payload (default: the PNG with a `.img` extension). An indexed PNG also has color words,
 /// which `--palette` writes as raw little-endian words.
-#[derive(Parser)]
+#[derive(Args)]
 struct ImportTexture {
+    /// PNG that export texture wrote.
     files: Vec<PathBuf>,
+    /// Payload to write (default: PNG.img).
     #[arg(short = 'o', long = "output", alias = "out")]
     output: Option<PathBuf>,
+    /// Also write an indexed PNG's color words.
     #[arg(long)]
     palette: Option<PathBuf>,
 }
 
-fn import_texture(args: &[String]) -> Result<i32> {
-    let args: ImportTexture = parse(args)?;
+fn import_texture(args: ImportTexture) -> Result<i32> {
     let input = single(args.files, "import texture needs a PNG file")?;
     let out = with_extension_of(args.output, &input, "img");
     create_parent(&out)?;
@@ -1123,15 +572,16 @@ fn import_texture(args: &[String]) -> Result<i32> {
 /// `bof3 assets import sequence FILE.mid:ID... [-o OUT]`: writes a sequence package (`.seq`) from Standard MIDI
 /// Files, one sequence per argument and in order. ID is the sequence's id in the package. The output defaults to
 /// the first file's name with a `.seq` extension.
-#[derive(Parser)]
-struct ImportPackage {
+#[derive(Args)]
+pub(super) struct ImportPackage {
+    /// One FILE:ID per sequence, in order.
     parts: Vec<String>,
+    /// Package to write.
     #[arg(short = 'o', long = "output", alias = "out")]
     output: Option<PathBuf>,
 }
 
-fn import_package(args: &[String], verb: &str, extension: &str, pack: impl FnOnce(&[(&[u8], u16)]) -> Result<Vec<u8>>) -> Result<i32> {
-    let args: ImportPackage = parse(args)?;
+fn import_package(args: ImportPackage, verb: &str, extension: &str, pack: impl FnOnce(&[(&[u8], u16)]) -> Result<Vec<u8>>) -> Result<i32> {
     let parts = args
         .parts
         .iter()
@@ -1151,24 +601,26 @@ fn import_package(args: &[String], verb: &str, extension: &str, pack: impl FnOnc
     Ok(EXIT_OK)
 }
 
-fn import_sequence(args: &[String]) -> Result<i32> {
+fn import_sequence(args: ImportPackage) -> Result<i32> {
     import_package(args, "sequence", "seq", |parts| Ok(rebof3_formats::sep::midi::import(parts)?))
 }
 
 /// `bof3 assets import emi CONTAINER [--entry INDEX=FILE]... [-o OUT]`: rebuilds an EMI container with the entries
 /// named by `--entry` replaced by the files' bytes. Without `--entry` the output is the container as its entries
 /// pack. The output defaults to CONTAINER with a `.rebuilt.EMI` extension.
-#[derive(Parser)]
+#[derive(Args)]
 struct ImportEmi {
+    /// Original .EMI container bytes.
     files: Vec<PathBuf>,
+    /// Replace entry INDEX with FILE (repeatable).
     #[arg(long)]
     entry: Vec<String>,
+    /// Archive to write (default: CONTAINER.rebuilt.EMI).
     #[arg(short = 'o', long = "output", alias = "out")]
     output: Option<PathBuf>,
 }
 
-fn import_emi(args: &[String]) -> Result<i32> {
-    let args: ImportEmi = parse(args)?;
+fn import_emi(args: ImportEmi) -> Result<i32> {
     let replacements = args
         .entry
         .iter()
@@ -1188,17 +640,19 @@ fn import_emi(args: &[String]) -> Result<i32> {
 /// `bof3 assets import disc CUE [--file PATH=FILE]... -o DIR`: writes a patched copy of the disc into the new directory
 /// DIR. Each `--file` replaces the disc file PATH with the bytes of FILE, keeping its sectors. The copy keeps the cue
 /// sheet and every track file under its own name.
-#[derive(Parser)]
+#[derive(Args)]
 struct ImportDisc {
+    /// Disc cue sheet.
     files: Vec<PathBuf>,
+    /// Replace disc file PATH with FILE (repeatable).
     #[arg(long)]
     file: Vec<String>,
+    /// Folder for the patched disc (required).
     #[arg(short = 'o', long = "output", alias = "out")]
     output: Option<PathBuf>,
 }
 
-fn import_disc(args: &[String]) -> Result<i32> {
-    let args: ImportDisc = parse(args)?;
+fn import_disc(args: ImportDisc) -> Result<i32> {
     let replacements = args
         .file
         .iter()
@@ -1217,15 +671,16 @@ fn import_disc(args: &[String]) -> Result<i32> {
 
 /// `bof3 assets import soundfont BANK.sf2 [-o PREFIX]`: writes the VAB bank a SoundFont 2 file describes as
 /// PREFIX.vh and PREFIX.vb. The default prefix is the SoundFont's path without its extension.
-#[derive(Parser)]
+#[derive(Args)]
 struct OneFile {
+    /// Input file(s).
     files: Vec<PathBuf>,
+    /// Output file or folder.
     #[arg(short = 'o', long = "output", alias = "out")]
     output: Option<PathBuf>,
 }
 
-fn import_soundfont(args: &[String]) -> Result<i32> {
-    let args: OneFile = parse(args)?;
+fn import_soundfont(args: OneFile) -> Result<i32> {
     let input = single(args.files, "import soundfont needs a SoundFont 2 file")?;
     let (header, body) = soundfont::import(&read_file(&input)?)?;
     let prefix = args.output.unwrap_or_else(|| input.with_extension(""));
@@ -1236,8 +691,7 @@ fn import_soundfont(args: &[String]) -> Result<i32> {
 
 /// `bof3 assets soundfont HEADER BODY [-o OUT]`: writes one VAB bank as a SoundFont 2 file. HEADER is
 /// the `.vh` and BODY the `.vb`. The output defaults to HEADER with a `.sf2` extension.
-fn soundfont_command(args: &[String]) -> Result<i32> {
-    let args: OneFile = parse(args)?;
+fn soundfont_command(args: OneFile) -> Result<i32> {
     let [header, body] = args.files.as_slice() else {
         return Err(Error::Usage("soundfont needs a header (.vh) and a body (.vb) file".into()));
     };
@@ -1252,8 +706,7 @@ fn soundfont_command(args: &[String]) -> Result<i32> {
 
 /// `bof3 assets terrain BUNDLE [-o OUT]`: writes one map bundle's terrain. A `.glb` output is a
 /// binary glTF. Any other output is an OBJ, and its MTL goes beside it.
-fn terrain_command(args: &[String]) -> Result<i32> {
-    let args: OneFile = parse(args)?;
+fn terrain_command(args: OneFile) -> Result<i32> {
     let bundle = single(args.files, "terrain needs a map bundle file")?;
     let out = with_extension_of(args.output, &bundle, "glb");
     create_parent(&out)?;
@@ -1275,8 +728,7 @@ fn terrain_command(args: &[String]) -> Result<i32> {
 
 /// `bof3 assets encounters PAYLOAD [-o OUT]`: writes one area's encounter block as JSON. PAYLOAD is the
 /// stored bytes of an `area-encounters` entry. The output defaults to PAYLOAD with a `.json` extension.
-fn encounters_command(args: &[String]) -> Result<i32> {
-    let args: OneFile = parse(args)?;
+fn encounters_command(args: OneFile) -> Result<i32> {
     let payload = single(args.files, "encounters needs an area encounter block file")?;
     let out = with_extension_of(args.output, &payload, "json");
     create_parent(&out)?;
@@ -1287,8 +739,7 @@ fn encounters_command(args: &[String]) -> Result<i32> {
 
 /// `bof3 assets tables PAYLOAD [-o DIR]`: writes the fixed game tables of `ETC/GAME.EMI` entry 0 as one
 /// JSON file per table. PAYLOAD is the stored bytes of that entry.
-fn tables_command(args: &[String]) -> Result<i32> {
-    let args: OneFile = parse(args)?;
+fn tables_command(args: OneFile) -> Result<i32> {
     let payload = single(args.files, "tables needs the stored bytes of GAME.EMI entry 0")?;
     let out = args.output.unwrap_or_else(|| PathBuf::from("game-tables"));
     let files = rebof3_formats::game_tables::open::files(&read_file(&payload)?)?;
@@ -1300,16 +751,17 @@ fn tables_command(args: &[String]) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
-#[derive(Parser)]
+#[derive(Args)]
 struct CoverageArgs {
+    /// CUE sheet or image (default: the one in inputs/external, then ./disk).
     #[arg(short = 'i', long = "input", alias = "image")]
     image: Option<PathBuf>,
 }
 
 /// `bof3 assets coverage [-i IMAGE]`: reads every EMI entry of the disc and prints, per type, the entries and bytes that
 /// export and import to their own bytes, against the type's total. Types without a round trip report zero.
-fn coverage_command(args: &[String]) -> Result<i32> {
-    let image = parse::<CoverageArgs>(args)?.image;
+fn coverage_command(args: CoverageArgs) -> Result<i32> {
+    let image = args.image;
     let current = env::current_dir()?;
     let image = match image {
         Some(image) => image,
@@ -1352,30 +804,38 @@ struct Arguments {
 }
 
 /// The switches of `bof3 assets extract`.
-#[derive(Parser)]
-struct ExtractArgs {
+#[derive(Args)]
+pub(crate) struct ExtractArgs {
+    /// CUE sheet or image (default: the one in inputs/external, then ./disk).
     #[arg(short = 'i', long = "input", alias = "image")]
-    image: Option<PathBuf>,
+    pub(crate) image: Option<PathBuf>,
+    /// Output folder (default: build/game-assets).
     #[arg(short = 'o', long = "output", alias = "out")]
-    out: Option<PathBuf>,
+    pub(crate) out: Option<PathBuf>,
+    /// Comma-separated types, for example texture,palette (default: every type).
     #[arg(long)]
-    only: Option<String>,
+    pub(crate) only: Option<String>,
+    /// raw, modern or both (default: both).
     #[arg(long)]
-    mode: Option<String>,
+    pub(crate) mode: Option<String>,
+    /// wav, flac or ogg (default: wav).
     #[arg(long = "audio-format")]
-    audio: Option<String>,
+    pub(crate) audio: Option<String>,
+    /// Classify everything and write nothing.
     #[arg(long)]
-    list: bool,
+    pub(crate) list: bool,
+    /// Worker threads (default: every core).
     #[arg(long)]
-    jobs: Option<String>,
+    pub(crate) jobs: Option<String>,
+    /// Extracted disc the text asset_type reads (default: build/disc).
     #[arg(long = "text-disc")]
-    text_disc: Option<PathBuf>,
+    pub(crate) text_disc: Option<PathBuf>,
+    /// Skip the summary on stdout.
     #[arg(short = 'q', long)]
-    quiet: bool,
+    pub(crate) quiet: bool,
 }
 
-fn extract_arguments(args: &[String]) -> Result<Arguments> {
-    let args: ExtractArgs = parse(args)?;
+fn extract_arguments(args: ExtractArgs) -> Result<Arguments> {
     let mode = args.mode.as_deref().map(Mode::parse).transpose()?.unwrap_or_default();
     let audio = args.audio.as_deref().map(AudioFormat::parse).transpose()?.unwrap_or(AudioFormat::Wav);
     let selection = args.only.as_deref().map(Selection::parse).transpose()?.unwrap_or_else(Selection::all);
@@ -1383,7 +843,7 @@ fn extract_arguments(args: &[String]) -> Result<Arguments> {
     Ok(Arguments { image: args.image, out: args.out, selection: selection.with_mode(mode).with_audio(audio), list: args.list, jobs, text_disc: args.text_disc, quiet: args.quiet })
 }
 
-pub(crate) fn extract_command(args: &[String]) -> Result<i32> {
+pub(crate) fn extract_command(args: ExtractArgs) -> Result<i32> {
     let arguments = extract_arguments(args)?;
     let base = env::current_dir()?;
     let out = arguments.out.clone().unwrap_or_else(|| base.join(DEFAULT_OUT));

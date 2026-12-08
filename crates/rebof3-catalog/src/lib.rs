@@ -6,4 +6,4 @@
 pub mod archive;
 pub mod catalog;
 pub mod edits;
-pub mod schema;
+pub use rebof3_formats::schema;

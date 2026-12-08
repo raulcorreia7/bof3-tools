@@ -9,7 +9,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gpui::{AnyElement, Bounds, Context, Div, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, SharedString, canvas, div, fill, point, prelude::*, px, rgba, size};
+use gpui::{AnyElement, Bounds, Context, Div, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, SharedString, div, prelude::*, px};
 use psx_formats::gfx::png;
 use psx_formats::gfx::texture::Clut;
 use psx_formats::gfx::vram::{VRAM_HEIGHT, VRAM_WIDTH};
@@ -18,18 +18,17 @@ use rebof3_emi::replay::{Rect, Region, Vram, WriteType};
 use rebof3_formats::clut::color_rgba;
 
 use super::Entry;
+use super::canvas::{PixelCanvas, View, grid_hit, paint_outline, scroll_surface};
 use super::scene::{self, Replayed};
-use super::texture::{Bits, paint_pixels};
+use super::texture::Bits;
 use crate::app::Editor;
-use crate::theme::{BACKGROUND, BORDER, MUTED, color};
-use crate::widgets::{GAP, GAP_SMALL, button, mono, muted, separator, slider, strong, tab};
+use crate::theme::{BACKGROUND, BORDER, color};
+use crate::widgets::{GAP_SMALL, button, mono, muted, separator, slider, strong, tab};
 
 const ZOOM_MIN: u32 = 1;
 const ZOOM_MAX: u32 = 4;
 /// Screen pixels per texel of the decoded region.
 const DECODED_ZOOM: f32 = 2.0;
-/// Outline width of a region, in screen pixels.
-const OUTLINE: f32 = 1.0;
 /// Outline colours: an upload, palette words, the picked region.
 const UPLOAD_LINE: u32 = 0x4FC3_F7A0;
 const PALETTE_LINE: u32 = 0xFFB7_4DA0;
@@ -146,19 +145,14 @@ pub fn show(editor: &Editor, _entry: &Entry<'_>, cx: &mut Context<Editor>) -> An
         })
         .chain(state.picked.clone().map(|region| (region, PICKED_LINE)))
         .collect();
-    let measure = Rc::clone(&state.image);
-    let image = canvas(
-        move |area, _, _| measure.set(area),
-        move |area, (), window, _| {
-            paint_pixels(window, area, &words, VRAM_WIDTH, zoom);
+    let image = PixelCanvas::new(words, VRAM_WIDTH, VRAM_HEIGHT, zoom)
+        .measure(&state.image)
+        .overlay(move |window, area| {
             for (region, line) in &outlines {
-                paint_outline(window, area, region, zoom, *line);
+                paint_outline(window, area, [f32::from(region.x), f32::from(region.y), f32::from(region.width), f32::from(region.height)], zoom, *line);
             }
-        },
-    )
-    .w(px(VRAM_WIDTH as f32 * zoom))
-    .h(px(VRAM_HEIGHT as f32 * zoom))
-    .flex_none();
+        })
+        .build();
 
     let hover = match state.hover {
         Some((x, y)) => {
@@ -169,13 +163,7 @@ pub fn show(editor: &Editor, _entry: &Entry<'_>, cx: &mut Context<Editor>) -> An
         None => "Click a region to decode it.".into(),
     };
 
-    let canvas_area = div()
-        .id("vram")
-        .flex_1()
-        .min_h_0()
-        .overflow_scroll()
-        .bg(color(BACKGROUND))
-        .child(image)
+    let canvas_area = scroll_surface("vram", image)
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(|editor, event: &MouseDownEvent, _, cx| {
@@ -188,41 +176,21 @@ pub fn show(editor: &Editor, _entry: &Entry<'_>, cx: &mut Context<Editor>) -> An
             cx.notify();
         }));
 
-    let mut column = div().flex().flex_col().flex_1().min_h_0().gap(px(GAP)).child(scene_controls(editor, &replayed, cx)).child(separator(false));
+    let mut view = View::new().child(scene_controls(editor, &replayed, cx)).separator();
     if !vram.missing().is_empty() {
-        column = column.child(muted(format!("Not on the disc, skipped: {}", vram.missing().join(", "))));
+        view = view.child(muted(format!("Not on the disc, skipped: {}", vram.missing().join(", "))));
     }
-    column = column.child(mono(hover).text_color(color(MUTED))).child(canvas_area);
+    view = view.status(hover).child(canvas_area);
     if let Some(region) = state.picked.clone() {
-        column = column.child(separator(false)).child(decode_panel(editor, vram, &region, cx));
+        view = view.separator().child(decode_panel(editor, vram, &region, cx));
     }
-    column.into_any_element()
-}
-
-/// Draws a one-pixel outline around `region`.
-fn paint_outline(window: &mut gpui::Window, area: Bounds<Pixels>, region: &Region, zoom: f32, line: u32) {
-    let origin = point(area.origin.x + px(f32::from(region.x) * zoom), area.origin.y + px(f32::from(region.y) * zoom));
-    let (width, height) = (px(f32::from(region.width) * zoom), px(f32::from(region.height) * zoom));
-    let thin = px(OUTLINE);
-    let colour = rgba(line);
-    for (at, extent) in
-        [(origin, size(width, thin)), (point(origin.x, origin.y + height - thin), size(width, thin)), (origin, size(thin, height)), (point(origin.x + width - thin, origin.y), size(thin, height))]
-    {
-        window.paint_quad(fill(Bounds::new(at, extent), colour));
-    }
+    view.into_any_element()
 }
 
 /// The VRAM word under `position`.
 fn word_at(editor: &Editor, position: Point<Pixels>) -> Option<(usize, usize)> {
     let state = &editor.views.vram;
-    let area = state.image.get();
-    let zoom = px(state.zoom.max(ZOOM_MIN) as f32);
-    let (x, y) = (position.x - area.origin.x, position.y - area.origin.y);
-    if x < Pixels::ZERO || y < Pixels::ZERO {
-        return None;
-    }
-    let (x, y) = ((x / zoom) as usize, (y / zoom) as usize);
-    (x < VRAM_WIDTH && y < VRAM_HEIGHT).then_some((x, y))
+    grid_hit(state.image.get(), position, VRAM_WIDTH, VRAM_HEIGHT, state.zoom.max(ZOOM_MIN) as f32)
 }
 
 /// Picks the CLUT or the region under `position`.
@@ -325,8 +293,7 @@ fn decode_panel(editor: &Editor, vram: &Vram, region: &Region, cx: &mut Context<
 
     let (pixels, width) = decode(vram, region, bits, state.clut);
     let height = usize::from(region.height);
-    let decoded =
-        canvas(|_, _, _| {}, move |area, (), window, _| paint_pixels(window, area, &pixels, width, DECODED_ZOOM)).w(px(width as f32 * DECODED_ZOOM)).h(px(height as f32 * DECODED_ZOOM)).flex_none();
+    let decoded = PixelCanvas::new(pixels, width, height, DECODED_ZOOM).build();
     div()
         .flex()
         .flex_col()

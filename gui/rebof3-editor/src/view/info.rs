@@ -14,7 +14,7 @@ use rebof3_formats::game_tables::name_text;
 use rebof3_formats::map::MapBundle;
 use rebof3_formats::scene::SceneTable;
 use rebof3_formats::script::ScriptTable;
-use rebof3_formats::sprite_palettes;
+use rebof3_formats::sprite;
 use rebof3_formats::text::discover;
 use rebof3_formats::vram::texture_words;
 
@@ -167,10 +167,10 @@ fn sequences(payload: &[u8]) -> Result<Vec<Row>, String> {
 }
 
 fn character_sprites(payload: &[u8]) -> Result<Vec<Row>, String> {
-    let bank = sprite_palettes::parse(payload).map_err(|error| error.to_string())?;
+    let bank = sprite::decode(payload).map_err(|error| error.to_string())?;
     let mut rows = vec![("Sections", bank.sections.len().to_string())];
-    for section in &bank.sections {
-        rows.push(("Section", format!("at {:#X}, palette table at {:#X}, {}", section.start, section.table, count(section.palettes.len(), "palette"))));
+    for (index, section) in bank.sections.iter().enumerate() {
+        rows.push(("Section", format!("{index}: {}, {}, {}", count(section.images.len(), "sheet"), count(section.palettes.len(), "palette"), count(section.animations.len(), "animation"))));
     }
     Ok(rows)
 }

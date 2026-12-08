@@ -3,49 +3,35 @@
 
 use std::path::PathBuf;
 
-use clap::Parser;
+use clap::Args;
 use rebof3_emi::Archive;
 use rebof3_formats::text::fonts::{PALETTE_CELL, Sheet};
 use rebof3_formats::vram;
 
-use super::{EXIT_OK, Error, Result, color_words, number, parse, read_file, single, write_output};
+use super::{EXIT_OK, Error, Result, color_words, number, read_file, single, write_output};
 
 /// `FIRST.EMI` entries: the font page and the text palette.
 const SHEET: usize = 3;
 const TEXT_PALETTE: usize = 8;
 const FORMATS: [&str; 5] = ["sheet", "bmfont", "bdf", "c", "json"];
 
-pub(super) const EXPORT_FONT_HELP: &str = "\
-bof3 assets export font: write the game's bitmap fonts as atlases, BMFont, BDF, C headers and JSON.
-
-Usage: bof3 assets export font FIRST.EMI [-o DIR] [--palette-cell N] [--format LIST]
-
-  FIRST.EMI           the archive ETC/FIRST.EMI, which holds the font page (entry 3) and the text palette (entry 8)
-  -o, --output DIR    folder to write (default: font next to the archive)
-      --palette-cell N  text palette cell 0 to 15 that colours the atlases (default: 0)
-      --format LIST   comma-separated: sheet, bmfont, bdf, c, json (default: all)
-
-Faces: message (8 by 12), small (8 by 8), ascii (8 by 8) and digits (8 by 8, 0 to 9).
-Per face: FACE.png and FACE.fnt (BMFont text), FACE.bdf, FACE.h and FACE.json.
-sheet.png is the whole page as an indexed PNG; edit it and run `bof3 assets import texture`.
-
-Example:
-  bof3 assets export font BIN/ETC/FIRST.EMI -o build/font
-";
-
-#[derive(Parser)]
-struct ExportFont {
+/// Write the game's bitmap fonts as atlases, BMFont, BDF, C headers and JSON.
+#[derive(Args)]
+pub(super) struct ExportFont {
+    /// Archive ETC/FIRST.EMI holding the font page (entry 3) and text palette (entry 8).
     files: Vec<PathBuf>,
+    /// Folder to write (default: font next to the archive).
     #[arg(short = 'o', long = "output", alias = "out")]
     output: Option<PathBuf>,
+    /// Text palette cell 0 to 15 that colours the atlases (default: 0).
     #[arg(long = "palette-cell")]
     palette_cell: Option<String>,
+    /// Comma-separated: sheet, bmfont, bdf, c, json (default: all).
     #[arg(long)]
     format: Option<String>,
 }
 
-pub(super) fn export_font(args: &[String]) -> Result<i32> {
-    let args: ExportFont = parse(args)?;
+pub(super) fn export_font(args: ExportFont) -> Result<i32> {
     let archive_path = single(args.files, "export font needs ETC/FIRST.EMI")?;
     let cell = args.palette_cell.as_deref().map(|text| number(text, "--palette-cell")).transpose()?.unwrap_or(0) as usize;
     if cell >= 16 {

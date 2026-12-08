@@ -11,7 +11,7 @@
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use gpui::{AnyElement, Context, Div, canvas, div, fill, point, prelude::*, px, rgba, size};
+use gpui::{AnyElement, Context, Div, div, prelude::*, px};
 use rebof3_emi::replay::scenes;
 use rebof3_formats::clut::color_rgba;
 use rebof3_formats::formation::{self, DIRECTIONS, Offsets, Placed};
@@ -21,10 +21,9 @@ use rebof3_formats::sprite::{Animation, Bounds, Playback, Player, SpriteSizes, S
 use rebof3_formats::{Format, classify};
 
 use super::Entry;
-use super::texture::paint_pixels;
+use super::canvas::{PixelCanvas, framed, paint_cross};
 use crate::app::Editor;
 use crate::project::ArchivePath;
-use crate::theme::{BACKGROUND, color};
 use crate::widgets::{GAP, GAP_SMALL, button, checkbox, mono, muted, separator, tab};
 
 /// The archive whose entry 0 holds `s_EncounterEnemyOffsets`, and the executable with `g_SpriteSizes`.
@@ -40,8 +39,6 @@ const ZOOM: f32 = 2.0;
 /// The most ticks one timer wake plays.
 const CATCH_UP_TICKS: u64 = 64;
 const ORIGIN_LINE: u32 = 0xff5050ff;
-const CROSS: f32 = 6.0;
-const LINE: f32 = 1.0;
 
 /// One enemy of the shown formation, ready to draw.
 struct Shown {
@@ -259,25 +256,13 @@ fn formation_view(enemies: &[Shown], sizes: &SpriteSizes, mirror: bool, scene: &
     }
 
     let origin = (-total.left, -total.top);
-    let picture = canvas(
-        |_, _, _| {},
-        move |area, (), window, _| {
-            paint_pixels(window, area, &pixels, width, ZOOM);
-            let centre = point(area.origin.x + px(origin.0 as f32 * ZOOM), area.origin.y + px(origin.1 as f32 * ZOOM));
-            let (arm, thin) = (px(CROSS), px(LINE));
-            window.paint_quad(fill(gpui::Bounds::new(point(centre.x - arm, centre.y), size(arm * 2.0, thin)), rgba(ORIGIN_LINE)));
-            window.paint_quad(fill(gpui::Bounds::new(point(centre.x, centre.y - arm), size(thin, arm * 2.0)), rgba(ORIGIN_LINE)));
-        },
-    )
-    .w(px(width as f32 * ZOOM))
-    .h(px(height as f32 * ZOOM))
-    .flex_none();
+    let picture = PixelCanvas::new(pixels, width, height, ZOOM).overlay(move |window, area| paint_cross(window, area, origin, ZOOM, ORIGIN_LINE)).build();
 
     let mut list = div().flex().flex_col().gap(px(GAP_SMALL)).child(muted(format!("VRAM of scene {scene}.")));
     for line in lines {
         list = list.child(mono(line));
     }
-    div().flex().flex_col().gap(px(GAP)).child(div().flex_none().p(px(GAP_SMALL)).bg(color(BACKGROUND)).child(picture)).child(list)
+    div().flex().flex_col().gap(px(GAP)).child(framed(picture)).child(list)
 }
 
 /// Starts the shared clock: every enemy steps its stream once a tick.

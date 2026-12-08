@@ -1,7 +1,7 @@
 //! Character sprites: their palettes as JSON, and each section as a PNG sprite sheet with Aseprite JSON.
 //!
-//! The format lives in `rebof3_formats::sprite` (frame sheets, animations, records and the draw) and
-//! `rebof3_formats::sprite_palettes` (the palette JSON). This module is what the `bof3` command and the
+//! The format lives in `rebof3_formats::sprite` (frame sheets, palettes, animations, records and the draw).
+//! This module is what the `bof3` command and the
 //! editor share: it takes an entry payload as the disc stores it, raw or LZ77, and gives it back in the
 //! same form, so the two agree on every byte.
 //!
@@ -18,12 +18,11 @@ use rebof3_formats::sprite;
 
 use crate::Result;
 
-pub use rebof3_formats::sprite::{Sheet, SpriteSizes};
-pub use rebof3_formats::sprite_palettes::{CharacterSprites, parse};
+pub use rebof3_formats::sprite::{CharacterSprites, Sheet, SpriteSizes, decode as parse};
 
 /// The JSON of the palettes of one character sprites. `payload` is the decoded sprites: a whole container, or one section.
 pub fn character_sprites(payload: &[u8]) -> Result<Vec<u8>> {
-    Ok(rebof3_formats::sprite_palettes::export(payload)?)
+    Ok(rebof3_formats::sprite::export_palettes(payload)?)
 }
 
 /// How an entry stores its sprites.

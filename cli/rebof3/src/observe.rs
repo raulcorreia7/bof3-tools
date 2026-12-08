@@ -3,11 +3,11 @@
 //! with.
 
 use std::env;
-use std::ffi::OsString;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use clap::{CommandFactory, Parser};
 use rebof3_observe::compare::{self, Comparison, Coverage, Verdict};
 use rebof3_observe::{Observation, ObserveInput, Progress, Route, cache};
 
@@ -16,50 +16,34 @@ use crate::disc::{IMAGE_DIR, find_disc_image};
 /// Frames between progress lines.
 const PROGRESS_FRAMES: u64 = 500;
 
-const USAGE: &str = "\
-bof3 observe: run the disc on a scripted route and record which depth and palette the
-game draws each texture upload with. The result is a cache the editor reads; it is kept
-in ROOT/build/cache/observe/<disc sha>/<route>.json and rebuilt when the route or the
-machine changes.
-
-Usage: bof3 observe --route NAME|FILE.toml [-i IMAGE.cue] [--root DIR] [--force] [-q]
-       bof3 observe --coverage [-i IMAGE.cue] [--root DIR]
-
-Options:
-  -r, --route NAME   a built-in route (new-game, areas, menus, bosses) or a route file
-  -i, --input PATH   disc image or .cue sheet (default: the image in inputs/external)
-      --root DIR     the project folder whose build/cache holds the result
-                     (default: the current folder)
-      --force        run the route even when a fresh cache exists
-      --coverage     after the route, if any, list every type-3 upload of the disc
-                     with the draw or rule that joins it, from every cached route
-  -q, --quiet        print the summary only, no progress
-  -h, --help         print this text
-
-Examples:
-  bof3 observe --route new-game
-  bof3 observe --route new-game -i \"Breath of Fire III (USA).cue\" --root my-mod
-  bof3 observe --coverage --root my-mod
-";
-
-#[derive(Default)]
-struct Options {
+/// Run the disc on a scripted route and record which depth and palette the game draws each texture upload with.
+#[derive(Parser)]
+pub(crate) struct Options {
+    /// A built-in route (new-game, areas, menus, bosses) or a route file.
+    #[arg(short, long)]
     route: Option<String>,
+    /// Disc image or .cue sheet (default: the image in inputs/external).
+    #[arg(short, long)]
     input: Option<PathBuf>,
+    /// Project folder whose build/cache holds the result (default: the current folder).
+    #[arg(long)]
     root: Option<PathBuf>,
+    /// Run the route even when a fresh cache exists.
+    #[arg(long)]
     force: bool,
+    /// Print the summary only, no progress.
+    #[arg(short, long)]
     quiet: bool,
+    /// List every type-3 upload of the disc with the draw or rule that joins it, from every cached route.
+    #[arg(long)]
     coverage: bool,
 }
 
-pub(crate) fn run(args: Vec<OsString>) -> Result<(), String> {
-    if args.is_empty() || args.iter().any(|arg| matches!(arg.to_str(), Some("help" | "-h" | "--help"))) {
-        print!("{USAGE}");
-        return Ok(());
-    }
-    let options = parse(&args)?;
+pub(crate) fn run(options: Options) -> Result<(), String> {
     if options.route.is_none() && !options.coverage {
-        return Err("pass --route NAME or --coverage; run `bof3 observe --help`".into());
+        let _ = Options::command().print_help();
+        println!();
+        return Ok(());
     }
     let current = env::current_dir().map_err(|error| error.to_string())?;
     let image = match options.input.clone() {
@@ -191,29 +175,4 @@ fn rules(comparisons: &[Comparison]) -> String {
         out.push_str(&format!("  {} #{}: rule {}-bit CLUT {},{} ({}); {drawn}\n", comparison.archive, comparison.slot, comparison.depth.bits(), comparison.clut.x, comparison.clut.y, comparison.rule));
     }
     out
-}
-
-fn parse(args: &[OsString]) -> Result<Options, String> {
-    let mut options = Options::default();
-    let mut index = 0;
-    while index < args.len() {
-        let flag = args[index].to_str().ok_or("options must be valid UTF-8")?;
-        match flag {
-            "-q" | "--quiet" => options.quiet = true,
-            "--force" => options.force = true,
-            "--coverage" => options.coverage = true,
-            "-r" | "--route" | "-i" | "--input" | "--root" => {
-                index += 1;
-                let value = args.get(index).and_then(|value| value.to_str()).ok_or_else(|| format!("option {flag} needs a value; run `bof3 observe --help`"))?;
-                match flag {
-                    "-r" | "--route" => options.route = Some(value.to_string()),
-                    "-i" | "--input" => options.input = Some(PathBuf::from(value)),
-                    _ => options.root = Some(PathBuf::from(value)),
-                }
-            }
-            value => return Err(format!("unknown option: {value}; run `bof3 observe --help`")),
-        }
-        index += 1;
-    }
-    Ok(options)
 }
