@@ -14,3 +14,15 @@ pub mod layout;
 pub mod render;
 pub mod source;
 pub mod strings;
+
+/// Serializes an inline fixed-width game name as its decoded text.
+pub(crate) fn serialize_name<const N: usize, S: serde::Serializer>(name: &[u8; N], serializer: S) -> std::result::Result<S::Ok, S::Error> {
+    serializer.serialize_str(&rebof3_emi::text::codec::name_text(name))
+}
+
+/// Deserializes a fixed-width inline game name from its JSON text.
+pub(crate) fn deserialize_name<'de, const N: usize, D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<[u8; N], D::Error> {
+    let text = <String as serde::Deserialize>::deserialize(deserializer)?;
+    let bytes = rebof3_emi::text::codec::name_field(&text, N).map_err(<D::Error as serde::de::Error>::custom)?;
+    Ok(bytes.try_into().expect("a name field has its fixed width"))
+}

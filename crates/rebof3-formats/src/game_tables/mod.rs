@@ -15,6 +15,7 @@ use rebof3_emi::record::bytes;
 pub use rebof3_emi::text::codec::{name_field, name_text};
 
 use crate::error::{Error, Result};
+use crate::text::{deserialize_name, serialize_name};
 
 pub mod open;
 
@@ -64,16 +65,6 @@ impl Table {
         let end = start + self.count * self.record;
         payload.get(start..end).ok_or(Error::GameTableShort { table: self.name, bytes: payload.len(), needed: end })
     }
-}
-
-fn serialize_name<S: serde::Serializer>(name: &[u8; NAME_BYTES], serializer: S) -> std::result::Result<S::Ok, S::Error> {
-    serializer.serialize_str(&name_text(name))
-}
-
-fn deserialize_name<'de, D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<[u8; NAME_BYTES], D::Error> {
-    let text = <String as serde::Deserialize>::deserialize(deserializer)?;
-    let bytes = name_field(&text, NAME_BYTES).map_err(<D::Error as serde::de::Error>::custom)?;
-    Ok(bytes.try_into().expect("a name field is NAME_BYTES long"))
 }
 
 /// One item: a consumable or a vital item of the item table.

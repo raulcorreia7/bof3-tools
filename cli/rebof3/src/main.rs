@@ -69,11 +69,11 @@ fn main() -> ExitCode {
     };
     let rest = args.collect::<Vec<OsString>>();
     match command.to_str() {
-        Some("disc") => disc::main(rest),
-        Some("emi") => emi::main(rest),
-        Some("observe") => observe::main(rest),
+        Some("disc") => exit("disc", disc::run(rest)),
+        Some("emi") => exit("emi", emi::run(rest)),
+        Some("observe") => exit("observe", observe::run(rest).map(|()| 0)),
         #[cfg(feature = "assets")]
-        Some("assets") => assets::main(rest),
+        Some("assets") => exit("assets", assets::run(rest)),
         Some("-h" | "--help" | "help") => {
             print!("{USAGE}");
             ExitCode::SUCCESS
@@ -87,6 +87,17 @@ fn main() -> ExitCode {
                 "bof3: unknown command {command:?}; run `bof3 --help` for the commands, or \
                  `bof3 <COMMAND> --help` for one command\n\n{USAGE}"
             );
+            ExitCode::from(2)
+        }
+    }
+}
+
+/// Turns a subcommand's result into an exit code, printing errors under its command name.
+fn exit<E: std::fmt::Display>(command: &str, result: Result<i32, E>) -> ExitCode {
+    match result {
+        Ok(code) => ExitCode::from(code as u8),
+        Err(error) => {
+            eprintln!("bof3 {command}: {error}");
             ExitCode::from(2)
         }
     }

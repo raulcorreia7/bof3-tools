@@ -227,23 +227,9 @@ fn disc_step(context: &Context) -> Outcome {
     outcome
 }
 
-/// Every `.EMI` file below `folder`, sorted.
-fn archives_in(folder: &Path, found: &mut Vec<PathBuf>) {
-    let Ok(entries) = fs::read_dir(folder) else { return };
-    for path in entries.filter_map(Result::ok).map(|entry| entry.path()) {
-        if path.is_dir() {
-            archives_in(&path, found);
-        } else if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("emi")) {
-            found.push(path);
-        }
-    }
-    found.sort();
-}
-
 fn emi_step(context: &Context) -> Outcome {
     let source = context.folder("disc");
-    let mut archives = Vec::new();
-    archives_in(&source, &mut archives);
+    let archives = rebof3_emi::archives_under(&source);
     if archives.is_empty() {
         return Outcome { skipped: true, note: format!("needs {}: run the disc step first", source.display()), ..Outcome::default() };
     }
@@ -445,23 +431,10 @@ fn asset_type_of(step: &str, relative: &Path) -> String {
     relative.extension().map_or_else(|| "no extension".into(), |ext| ext.to_string_lossy().to_lowercase())
 }
 
-fn files_under(folder: &Path, found: &mut Vec<PathBuf>) {
-    let Ok(entries) = fs::read_dir(folder) else { return };
-    for path in entries.filter_map(Result::ok).map(|entry| entry.path()) {
-        if path.is_dir() {
-            files_under(&path, found);
-        } else {
-            found.push(path);
-        }
-    }
-}
-
 /// Every file under `DIR/STEP` with its type, size and sha256, sorted by path.
 fn scan(context: &Context, step: &str) -> Vec<FileRecord> {
     let root = context.folder(step);
-    let mut paths = Vec::new();
-    files_under(&root, &mut paths);
-    paths.sort();
+    let paths = rebof3_emi::files_under(&root);
     let digests = parallel(&paths, context.jobs, |path| sha256(path));
     paths
         .iter()

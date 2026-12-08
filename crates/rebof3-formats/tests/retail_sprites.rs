@@ -8,7 +8,7 @@
 mod support;
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use rebof3_emi::replay::Vram;
 use rebof3_emi::{Archive, lz77};
@@ -18,23 +18,9 @@ use rebof3_formats::{Format, classify};
 /// The executable that holds `g_SpriteSizes`.
 const EXECUTABLE: &str = "SLUS_004.22";
 
-fn archives(folder: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = fs::read_dir(folder) else { return };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            archives(&path, out);
-        } else if path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("emi")) {
-            out.push(path);
-        }
-    }
-}
-
 /// Every character-sprites entry the classifier names, decoded: where it is and its container bytes.
 fn containers(root: &Path) -> Vec<(String, Vec<u8>)> {
-    let mut paths = Vec::new();
-    archives(&root.join("BIN"), &mut paths);
-    paths.sort();
+    let paths = rebof3_emi::archives_under(&root.join("BIN"));
     let mut found = Vec::new();
     for path in paths {
         let Ok(bytes) = fs::read(&path) else { continue };

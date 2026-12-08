@@ -5,7 +5,6 @@ use psx_cd::{Entry, checksum, metadata};
 use std::env;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
 
 pub(crate) use rebof3_emi::disc::{IMAGE_DIR, find_image as find_disc_image};
 
@@ -28,7 +27,6 @@ struct Options {
 /// Exit codes: 0 success, 1 a measured negative (a verify mismatch), 2 an error.
 const EXIT_OK: i32 = 0;
 const EXIT_DIFFERS: i32 = 1;
-const EXIT_ERROR: i32 = 2;
 /// Primary volume descriptor text of every synthetic bof3 disc.
 const SYSTEM_IDENTIFIER: &str = "BOF3-DISK";
 const VOLUME_IDENTIFIER: &str = "BOF3 SYNTHETIC";
@@ -36,17 +34,7 @@ const VOLUME_IDENTIFIER: &str = "BOF3 SYNTHETIC";
 const ARCHIVE_EXTENSION: &str = "EMI";
 const MANIFEST_NAME: &str = "emi.json";
 
-pub fn main(args: Vec<OsString>) -> ExitCode {
-    match run(args) {
-        Ok(code) => ExitCode::from(code as u8),
-        Err(message) => {
-            eprintln!("bof3 disc: {message}");
-            ExitCode::from(EXIT_ERROR as u8)
-        }
-    }
-}
-
-fn run(args: Vec<OsString>) -> Result<i32, String> {
+pub(crate) fn run(args: Vec<OsString>) -> Result<i32, String> {
     if args.is_empty() {
         print_usage();
         return Ok(EXIT_OK);

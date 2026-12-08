@@ -9,7 +9,7 @@ mod support;
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use psx_formats::gfx::texture::{Clut, Depth};
 use rebof3_emi::Archive;
@@ -28,10 +28,7 @@ impl Disc {
     }
 
     fn paths(&self) -> Vec<String> {
-        let mut paths = Vec::new();
-        collect(&self.root, &self.root.join("BIN"), &mut paths);
-        paths.sort();
-        paths
+        rebof3_emi::archives_under(&self.root.join("BIN")).into_iter().filter_map(|path| path.strip_prefix(&self.root).ok().map(|relative| relative.to_string_lossy().replace('\\', "/"))).collect()
     }
 
     fn read(&mut self, path: &str) -> bool {
@@ -53,20 +50,6 @@ impl Disc {
             let payloads = (0..archive.entries().len()).map(|slot| archive.payload(bytes, slot).unwrap_or(&[])).collect();
             Some(replay::Archive { entries: archive.entries(), payloads })
         })
-    }
-}
-
-fn collect(root: &Path, folder: &Path, out: &mut Vec<String>) {
-    let Ok(entries) = fs::read_dir(folder) else { return };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            collect(root, &path, out);
-        } else if path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("emi"))
-            && let Ok(relative) = path.strip_prefix(root)
-        {
-            out.push(relative.to_string_lossy().replace('\\', "/"));
-        }
     }
 }
 

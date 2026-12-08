@@ -6,12 +6,11 @@
 //! and `wiki: formats/area#0x800e4000-encounters-and-enemy-records`; the picker is
 //! `emi/etc/game/00@0x801C6A7C`.
 
-use psx_formats::bytes::u16_le;
-use rebof3_emi::record::bytes;
-use rebof3_emi::text::codec::{name_field, name_text};
-
 use crate::error::{Error, Result};
 use crate::registry::{Description, EMI_EXTENSION, Extra, Extras, Format, RoundTrip, Selector, Site, State};
+use crate::text::{deserialize_name, serialize_name};
+use psx_formats::bytes::u16_le;
+use rebof3_emi::record::bytes;
 
 pub mod open;
 
@@ -123,10 +122,6 @@ pub struct EncounterBlock {
     pub enemies: Vec<Enemy>,
 }
 
-fn serialize_name<S: serde::Serializer>(name: &[u8; NAME_BYTES], serializer: S) -> std::result::Result<S::Ok, S::Error> {
-    serializer.serialize_str(&name_text(name))
-}
-
 impl EncounterBlock {
     /// Reads an encounter block from an area's encounter payload.
     pub fn parse(payload: &[u8]) -> Result<Self> {
@@ -176,13 +171,6 @@ fn enemy(record: &[u8]) -> Enemy {
         action_blocks: [0x34, 0x44, 0x54, 0x64].map(|at| action_block(record, at)),
         resistances: bytes(record, 0x78),
     }
-}
-
-/// Reads an enemy's name from its JSON text, which must fit in [`NAME_BYTES`] bytes.
-fn deserialize_name<'de, D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<[u8; NAME_BYTES], D::Error> {
-    let text = <String as serde::Deserialize>::deserialize(deserializer)?;
-    let bytes = name_field(&text, NAME_BYTES).map_err(<D::Error as serde::de::Error>::custom)?;
-    Ok(bytes.try_into().expect("an enemy name is NAME_BYTES long"))
 }
 
 /// Writes a name into an enemy record: its stored bytes, color codes included.

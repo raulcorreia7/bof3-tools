@@ -374,6 +374,22 @@ pub fn key(editor: &mut Editor, keystroke: &Keystroke) -> bool {
     }
 }
 
+/// A number typed as decimal or as `0x` hex.
+pub(super) fn parse_number(text: &str) -> Option<u64> {
+    let text = text.trim();
+    match text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")) {
+        Some(hex) => u64::from_str_radix(hex, 16).ok(),
+        None => text.parse().ok(),
+    }
+}
+
+/// The default file name for exporting `entry`, built from its archive stem, entry index, and `suffix`.
+pub(super) fn export_name(entry: &Entry<'_>, suffix: &str) -> String {
+    let (_, file) = entry.archive.path.split();
+    let stem = file.split_once('.').map_or(file, |(stem, _)| stem);
+    format!("{stem}-{}{suffix}", entry.index)
+}
+
 #[cfg(test)]
 mod tests {
     use gpui::TestAppContext;

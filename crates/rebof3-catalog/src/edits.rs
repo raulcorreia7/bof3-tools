@@ -172,18 +172,23 @@ impl Edits {
     }
 
     pub fn undo(&mut self) {
-        self.end_step();
-        if let Some(step) = self.undo.pop() {
-            let back = self.apply(step);
-            self.redo.push(back);
-        }
+        self.step(false);
     }
 
     pub fn redo(&mut self) {
+        self.step(true);
+    }
+
+    fn step(&mut self, forward: bool) {
         self.end_step();
-        if let Some(step) = self.redo.pop() {
+        let next = if forward { self.redo.pop() } else { self.undo.pop() };
+        if let Some(step) = next {
             let back = self.apply(step);
-            self.undo.push(back);
+            if forward {
+                self.undo.push(back);
+            } else {
+                self.redo.push(back);
+            }
         }
     }
 
@@ -206,19 +211,11 @@ impl Edits {
     }
 
     fn replace(&mut self, key: &Key, next: Option<Vec<u8>>) -> Option<Vec<u8>> {
-        self.revision += 1;
-        match next {
-            Some(bytes) => self.edits.insert(key.clone(), bytes),
-            None => self.edits.remove(key),
-        }
+        replace_entry(&mut self.edits, &mut self.revision, key, next)
     }
 
     fn replace_load(&mut self, key: &Key, next: Option<u32>) -> Option<u32> {
-        self.revision += 1;
-        match next {
-            Some(load_arg) => self.loads.insert(key.clone(), load_arg),
-            None => self.loads.remove(key),
-        }
+        replace_entry(&mut self.loads, &mut self.revision, key, next)
     }
 
     /// The bytes of an archive as the project has it now: the disc's archive rebuilt with the archive's
@@ -277,6 +274,14 @@ impl Edits {
     pub fn mark_saved(&mut self) {
         self.saved = self.edits.clone();
         self.saved_loads = self.loads.clone();
+    }
+}
+
+fn replace_entry<T>(map: &mut BTreeMap<Key, T>, revision: &mut u64, key: &Key, next: Option<T>) -> Option<T> {
+    *revision += 1;
+    match next {
+        Some(value) => map.insert(key.clone(), value),
+        None => map.remove(key),
     }
 }
 

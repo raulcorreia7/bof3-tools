@@ -16,18 +16,6 @@ use rebof3_formats::map::MapBundle;
 use rebof3_formats::map::terrain::top_down;
 use rebof3_formats::{Format, classify};
 
-fn collect(root: &Path, folder: &Path, out: &mut Vec<String>) {
-    let Ok(entries) = fs::read_dir(folder) else { return };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            collect(root, &path, out);
-        } else if let Ok(relative) = path.strip_prefix(root) {
-            out.push(relative.to_string_lossy().replace('\\', "/"));
-        }
-    }
-}
-
 fn read(root: &Path, path: &str) -> Option<(Vec<u8>, Archive)> {
     let bytes = fs::read(root.join(path)).ok()?;
     let archive = Archive::parse(&bytes).ok()?;
@@ -39,9 +27,8 @@ fn retail_area_maps_draw_from_their_replayed_vram() {
     let Some(root) = support::retail_disc() else {
         return;
     };
-    let mut paths = Vec::new();
-    collect(&root, &root.join("BIN"), &mut paths);
-    paths.sort();
+    let paths: Vec<String> =
+        rebof3_emi::files_under(&root.join("BIN")).into_iter().filter_map(|path| path.strip_prefix(&root).ok().map(|relative| relative.to_string_lossy().replace('\\', "/"))).collect();
 
     let mut archives: BTreeMap<String, (Vec<u8>, Archive)> = BTreeMap::new();
     let (mut bundles, mut textured, mut unwritten, mut pixels, mut clear) = (0, 0, 0, 0usize, 0usize);

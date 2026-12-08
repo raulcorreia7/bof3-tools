@@ -5,7 +5,6 @@ use std::env;
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
 use std::time::Instant;
 
 use crate::disc::find_disc_image;
@@ -52,7 +51,6 @@ mod psyq;
 /// Exit codes: 0 success, 1 some payloads failed to write, 2 an error.
 const EXIT_OK: i32 = 0;
 const EXIT_FAILURES: i32 = 1;
-const EXIT_ERROR: i32 = 2;
 /// Default output directory, relative to the repository root.
 const DEFAULT_OUT: &str = "build/game-assets";
 const USAGE: &str = "\
@@ -711,17 +709,7 @@ fn import_help(asset_type: &str) -> &'static str {
     }
 }
 
-pub fn main(args: Vec<OsString>) -> ExitCode {
-    match run(args) {
-        Ok(code) => ExitCode::from(code as u8),
-        Err(error) => {
-            eprintln!("bof3 assets: {error}");
-            ExitCode::from(EXIT_ERROR as u8)
-        }
-    }
-}
-
-fn run(args: Vec<OsString>) -> Result<i32> {
+pub(crate) fn run(args: Vec<OsString>) -> Result<i32> {
     let args: Vec<String> = args.into_iter().map(|arg| arg.to_string_lossy().into_owned()).collect();
     let Some(first) = args.first() else {
         print!("{USAGE}");
@@ -1136,14 +1124,14 @@ fn import_texture(args: &[String]) -> Result<i32> {
 /// Files, one sequence per argument and in order. ID is the sequence's id in the package. The output defaults to
 /// the first file's name with a `.seq` extension.
 #[derive(Parser)]
-struct ImportSequence {
+struct ImportPackage {
     parts: Vec<String>,
     #[arg(short = 'o', long = "output", alias = "out")]
     output: Option<PathBuf>,
 }
 
-fn import_sequence(args: &[String]) -> Result<i32> {
-    let args: ImportSequence = parse(args)?;
+fn import_package(args: &[String], verb: &str, extension: &str, pack: impl FnOnce(&[(&[u8], u16)]) -> Result<Vec<u8>>) -> Result<i32> {
+    let args: ImportPackage = parse(args)?;
     let parts = args
         .parts
         .iter()
@@ -1154,13 +1142,17 @@ fn import_sequence(args: &[String]) -> Result<i32> {
         })
         .collect::<Result<Vec<_>>>()?;
     let Some((first, _)) = parts.first() else {
-        return Err(Error::Usage("import sequence needs at least one FILE:ID".into()));
+        return Err(Error::Usage(format!("import {verb} needs at least one FILE:ID")));
     };
-    let default = first.with_extension("seq");
+    let default = first.with_extension(extension);
     let files = parts.iter().map(|(path, id)| -> Result<(Vec<u8>, u16)> { Ok((read_file(path)?, *id)) }).collect::<Result<Vec<_>>>()?;
     let borrowed: Vec<(&[u8], u16)> = files.iter().map(|(bytes, id)| (bytes.as_slice(), *id)).collect();
-    write_output(&args.output.unwrap_or(default), &rebof3_formats::sep::midi::import(&borrowed)?)?;
+    write_output(&args.output.unwrap_or(default), &pack(&borrowed)?)?;
     Ok(EXIT_OK)
+}
+
+fn import_sequence(args: &[String]) -> Result<i32> {
+    import_package(args, "sequence", "seq", |parts| Ok(rebof3_formats::sep::midi::import(parts)?))
 }
 
 /// `bof3 assets import emi CONTAINER [--entry INDEX=FILE]... [-o OUT]`: rebuilds an EMI container with the entries

@@ -20,9 +20,7 @@ fn disc() -> Option<PathBuf> {
 }
 
 fn scratch(name: &str) -> PathBuf {
-    let folder = std::env::temp_dir().join(format!("bof3-edit-test-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    folder
+    support::scratch("test", name)
 }
 
 #[test]

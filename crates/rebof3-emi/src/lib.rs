@@ -54,7 +54,7 @@ pub mod verify;
 
 pub use crate::emi::{Archive, Entry, TYPE_CUE, TYPE_LZ77, TYPE_SEP, TYPE_VAB_BODY, TYPE_VAB_HEADER, TYPE_VRAM};
 #[cfg(feature = "std")]
-pub use crate::emi::{archives_under, ensure_parent, entry_name, read_entry, type_extension, upload};
+pub use crate::emi::{archives_under, ensure_parent, entry_name, files_under, read_entry, type_extension, upload};
 pub use ::emi::Error as ContainerError;
 pub use error::{Error, Result};
 #[cfg(feature = "std")]

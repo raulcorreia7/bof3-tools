@@ -444,15 +444,8 @@ fn missing(what: &str, index: usize) -> Error {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sprite::{SHAPES, tests::section_bytes};
-
-    fn sizes() -> SpriteSizes {
-        let mut rows = [[0; 2]; SHAPES];
-        for (shape, row) in rows.iter_mut().enumerate() {
-            *row = [8 * (shape as u8 % 4 + 1), 8 * (shape as u8 / 4 + 1)];
-        }
-        SpriteSizes::from_rows(rows)
-    }
+    use crate::sprite::draw::tests::sizes;
+    use crate::sprite::tests::section_bytes;
 
     fn section() -> Section {
         Section::decode(&section_bytes(1, 0x400)).expect("decodes")

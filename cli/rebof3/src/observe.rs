@@ -6,7 +6,6 @@ use std::env;
 use std::ffi::OsString;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
 use std::time::Instant;
 
 use rebof3_observe::compare::{self, Comparison, Coverage, Verdict};
@@ -14,8 +13,6 @@ use rebof3_observe::{Observation, ObserveInput, Progress, Route, cache};
 
 use crate::disc::{IMAGE_DIR, find_disc_image};
 
-/// Exit codes: 0 success, 2 an error.
-const EXIT_ERROR: u8 = 2;
 /// Frames between progress lines.
 const PROGRESS_FRAMES: u64 = 500;
 
@@ -55,17 +52,7 @@ struct Options {
     coverage: bool,
 }
 
-pub fn main(args: Vec<OsString>) -> ExitCode {
-    match run(args) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(message) => {
-            eprintln!("bof3 observe: {message}");
-            ExitCode::from(EXIT_ERROR)
-        }
-    }
-}
-
-fn run(args: Vec<OsString>) -> Result<(), String> {
+pub(crate) fn run(args: Vec<OsString>) -> Result<(), String> {
     if args.is_empty() || args.iter().any(|arg| matches!(arg.to_str(), Some("help" | "-h" | "--help"))) {
         print!("{USAGE}");
         return Ok(());

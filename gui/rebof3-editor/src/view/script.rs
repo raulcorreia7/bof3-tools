@@ -326,16 +326,9 @@ pub fn cell_changed(editor: &mut Editor, at: CellAt, part: CellPart, text: &str)
     apply(editor, |program| program.set_cell(at, changed))
 }
 
-/// The file name an export of the shown entry starts from.
-fn text_name(entry: &Entry<'_>) -> String {
-    let (_, file) = entry.archive.path.split();
-    let stem = file.split_once('.').map_or(file, |(stem, _)| stem);
-    format!("{stem}-{}.txt", entry.index)
-}
-
 fn export(editor: &mut Editor, cx: &mut Context<Editor>) {
     let Some(entry) = editor.current() else { return };
-    let (name, bytes) = (text_name(&entry), text::export(entry.payload()).map_err(|error| error.to_string()));
+    let (name, bytes) = (super::export_name(&entry, ".txt"), text::export(entry.payload()).map_err(|error| error.to_string()));
     editor.save_file(name, bytes, cx);
 }
 
