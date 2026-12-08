@@ -39,13 +39,7 @@ pub fn collect_archives(root: &Path, found: &mut Vec<PathBuf>) {
 
 /// First offset where two byte runs differ, or `None` when they are equal.
 pub fn first_mismatch(left: &[u8], right: &[u8]) -> Option<usize> {
-    let common = left.len().min(right.len());
-    for index in 0..common {
-        if left[index] != right[index] {
-            return Some(index);
-        }
-    }
-    (left.len() != right.len()).then_some(common)
+    rebof3_emi::verify::first_difference(left, right)
 }
 
 /// One retail payload: archive path, entry index, payload bytes.

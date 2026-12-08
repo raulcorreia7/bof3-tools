@@ -757,13 +757,6 @@ pub fn with_colour(payload: &[u8], section: usize, palette: usize, colour: usize
     sprites::pack(payload, &encoded).map_err(|error| error.to_string())
 }
 
-/// The file name an export of the shown section starts from.
-fn sheet_name(entry: &Entry<'_>, section: usize) -> String {
-    let (_, file) = entry.archive.path.split();
-    let stem = file.split_once('.').map_or(file, |(stem, _)| stem);
-    format!("{stem}-{}-section{section}.json", entry.index)
-}
-
 /// Asks where to write the shown section's sprite sheet, then writes the JSON there and the PNG beside it.
 fn export_sheet(editor: &mut Editor, cx: &mut Context<Editor>) {
     let state = &editor.views.sprite;
@@ -771,7 +764,7 @@ fn export_sheet(editor: &mut Editor, cx: &mut Context<Editor>) {
     let section = state.section;
     let Some(entry) = editor.current() else { return };
     let payload = entry.payload().to_vec();
-    let name = sheet_name(&entry, section);
+    let name = super::export_name(&entry, &format!("-section{section}.json"));
     let folder = editor.project.as_ref().map_or_else(|| PathBuf::from("."), |project| project.folder.clone());
     let picked = cx.prompt_for_new_path(&folder, Some(&name));
     cx.spawn(async move |this, cx| {
@@ -840,41 +833,14 @@ fn import_into(editor: &mut Editor, json: &[u8], png: &[u8], sizes: &SpriteSizes
 mod tests {
     use gpui::TestAppContext;
     use rebof3_emi::lz77;
-    use rebof3_formats::sprite::{Cell, Encoding, Step};
 
     use super::*;
     use crate::project::ArchivePath;
     use crate::view::Tab;
 
-    /// A bare section: one sheet, one palette, one animation of two frames, one record, and padding.
-    fn section() -> Vec<u8> {
-        let texels: Vec<u8> = (0..16 * 8).map(|index| (index % 31 + 1) as u8).collect();
-        let sheet = Image::new(8, 8, Encoding::Raw, texels).expect("a sheet").encode();
-        let cell = Cell { size: 1, x: -8, y: -4, u: 0, v: 0 };
-        let animation =
-            Animation { steps: vec![Step { delay: 3, frame: 0 }, Step { delay: 2, frame: 1 }], frames: vec![Frame { cells: vec![cell] }, Frame { cells: vec![Cell { u: 8, ..cell }] }] }.encode();
-        let mut out = vec![0u8; 16];
-        let images = out.len();
-        out.extend(4u32.to_le_bytes());
-        out.extend(&sheet);
-        let palettes = out.len();
-        out.extend(4u32.to_le_bytes());
-        out.extend((0..32u16).flat_map(|colour| (colour * 0x0421).to_le_bytes()));
-        let animations = out.len();
-        out.extend(2u16.to_le_bytes());
-        out.extend(&animation);
-        let records = out.len();
-        out.extend([0, 0, 0, 0xFF]);
-        out.resize(out.len() + 0x200, 0);
-        for (index, at) in [images, palettes, animations, records].into_iter().enumerate() {
-            out[4 * index..4 * index + 4].copy_from_slice(&(at as u32).to_le_bytes());
-        }
-        out
-    }
-
     #[test]
     fn a_colour_edit_survives_the_lz77_round_trip() {
-        let sprites = section();
+        let sprites = sprites::minimal_section();
         let raw = with_colour(&sprites, 0, 0, 3, &|_| 0x7FFF).expect("edits");
         assert_eq!(format::decode(&raw).expect("decodes").sections[0].palettes[0][3], 0x7FFF);
         assert_eq!(raw.len(), sprites.len());

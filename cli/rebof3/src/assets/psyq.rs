@@ -261,30 +261,6 @@ pub(super) fn import_vab(args: &[String]) -> Result<i32> {
 }
 
 /// `bof3 assets import seq FILE.seq:ID... [-o OUT]`.
-#[derive(Parser)]
-struct ImportSeq {
-    parts: Vec<String>,
-    #[arg(short = 'o', long = "output", alias = "out")]
-    output: Option<PathBuf>,
-}
-
 pub(super) fn import_seq(args: &[String]) -> Result<i32> {
-    let args: ImportSeq = parse(args)?;
-    let parts = args
-        .parts
-        .iter()
-        .map(|part| {
-            let (path, id) = part.rsplit_once(':').ok_or_else(|| Error::Usage(format!("{part:?} needs FILE:ID")))?;
-            let id: u16 = id.parse().map_err(|_| Error::Usage(format!("{part:?} needs a numeric ID")))?;
-            Ok((PathBuf::from(path), id))
-        })
-        .collect::<Result<Vec<_>>>()?;
-    let Some((first, _)) = parts.first() else {
-        return Err(Error::Usage("import seq needs at least one FILE:ID".into()));
-    };
-    let default = first.with_extension("bin");
-    let files = parts.iter().map(|(path, id)| -> Result<(Vec<u8>, u16)> { Ok((read_file(path)?, *id)) }).collect::<Result<Vec<_>>>()?;
-    let borrowed: Vec<(&[u8], u16)> = files.iter().map(|(bytes, id)| (bytes.as_slice(), *id)).collect();
-    write_output(&args.output.unwrap_or(default), &psx_formats::sep::seq::package(&borrowed)?.encode())?;
-    Ok(EXIT_OK)
+    super::import_package(args, "seq", "bin", |parts| Ok(psx_formats::sep::seq::package(parts)?.encode()))
 }

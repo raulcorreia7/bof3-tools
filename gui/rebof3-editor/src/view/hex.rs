@@ -178,11 +178,7 @@ pub fn go_to(editor: &mut Editor, text: &str) -> Option<String> {
 }
 
 fn parse_offset(text: &str) -> Option<usize> {
-    let text = text.trim();
-    match text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")) {
-        Some(hex) => usize::from_str_radix(hex, 16).ok(),
-        None => text.parse().ok(),
-    }
+    super::parse_number(text).and_then(|value| usize::try_from(value).ok())
 }
 
 /// Arrows move the cursor; hex digits overwrite the byte at the cursor, high digit first.

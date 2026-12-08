@@ -68,34 +68,15 @@ impl Drop for Finished {
     }
 }
 
-/// Every file under `directory`, as paths.
-fn files_under(directory: &Path) -> Vec<PathBuf> {
-    let mut found = Vec::new();
-    let Ok(entries) = fs::read_dir(directory) else {
-        return found;
-    };
-    for entry in entries.filter_map(std::result::Result::ok) {
-        let path = entry.path();
-        if path.is_dir() {
-            found.extend(files_under(&path));
-        } else {
-            found.push(path);
-        }
-    }
-    found
-}
-
 /// The files under `root` whose path ends with `suffix`, in path order.
 fn with_suffix(root: &Path, suffix: &str) -> Vec<PathBuf> {
-    let mut found: Vec<PathBuf> = files_under(root).into_iter().filter(|path| path.to_string_lossy().ends_with(suffix)).collect();
-    found.sort();
-    found
+    rebof3_emi::files_under(root).into_iter().filter(|path| path.to_string_lossy().ends_with(suffix)).collect()
 }
 
 /// The file beside `path` with exactly this file name.
 fn beside(path: &Path, name: &str) -> Option<PathBuf> {
     let directory = path.parent()?;
-    files_under(directory).into_iter().find(|other| other.file_name().is_some_and(|file| file.to_string_lossy() == name))
+    rebof3_emi::files_under(directory).into_iter().find(|other| other.file_name().is_some_and(|file| file.to_string_lossy() == name))
 }
 
 #[test]

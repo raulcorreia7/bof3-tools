@@ -9,25 +9,13 @@ use rebof3_formats::coverage;
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
 use std::str::FromStr;
 
 /// Exit codes: 0 success, 1 a measured negative (a reported problem), 2 an error.
 const EXIT_OK: i32 = 0;
 const EXIT_DIFFERS: i32 = 1;
-const EXIT_ERROR: i32 = 2;
 
-pub fn main(args: Vec<OsString>) -> ExitCode {
-    match run(args) {
-        Ok(code) => ExitCode::from(code as u8),
-        Err(message) => {
-            eprintln!("bof3 emi: {message}");
-            ExitCode::from(EXIT_ERROR as u8)
-        }
-    }
-}
-
-fn run(args: Vec<OsString>) -> Result<i32, String> {
+pub(crate) fn run(args: Vec<OsString>) -> Result<i32, String> {
     let args: Vec<String> = args.into_iter().map(|arg| arg.to_string_lossy().into_owned()).collect();
     let Some(first) = args.first() else {
         print_usage();

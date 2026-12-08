@@ -920,11 +920,7 @@ fn zone_list(area: &Area) -> Div {
 
 /// A number typed as decimal or as `0x` hex.
 fn number(text: &str) -> Option<u32> {
-    let text = text.trim();
-    match text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")) {
-        Some(hex) => u32::from_str_radix(hex, 16).ok(),
-        None => text.parse().ok(),
-    }
+    super::parse_number(text).and_then(|value| u32::try_from(value).ok())
 }
 
 /// Writes a value the user typed. Returns a status message when it cannot be written.

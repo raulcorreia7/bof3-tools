@@ -6,7 +6,6 @@
 mod support;
 
 use std::fs;
-use std::path::{Path, PathBuf};
 
 use rebof3_assets::extract::{self, Options};
 use rebof3_assets::import;
@@ -14,21 +13,6 @@ use rebof3_assets::report::Row;
 use rebof3_assets::types::{AssetType, Selection};
 use rebof3_formats::game_tables::{PAYLOAD_START, TABLES};
 use rebof3_formats::vram::TextureImport;
-
-/// Every file under `directory`, empty when the directory is missing.
-fn files_under(directory: &Path, found: &mut Vec<PathBuf>) {
-    let Ok(entries) = fs::read_dir(directory) else {
-        return;
-    };
-    for entry in entries {
-        let path = entry.unwrap().path();
-        if path.is_dir() {
-            files_under(&path, found);
-        } else {
-            found.push(path);
-        }
-    }
-}
 
 /// Whether `needle` appears in `bytes` as a run of little-endian words.
 fn holds_run(bytes: &[u8], needle: &[u16]) -> bool {
@@ -48,12 +32,10 @@ fn retail_textures_round_trip_byte_exactly() {
 
     let texture_root = dir.join("texture");
     let palette_root = dir.join("palette");
-    let mut files = Vec::new();
-    files_under(&texture_root, &mut files);
+    let files = rebof3_emi::files_under(&texture_root);
     let stored_count = files.iter().filter(|path| path.extension().is_some_and(|ext| ext == "img")).count();
 
-    let mut palette_files = Vec::new();
-    files_under(&palette_root, &mut palette_files);
+    let palette_files = rebof3_emi::files_under(&palette_root);
     let banks: Vec<Vec<u8>> = palette_files.iter().filter(|path| path.extension().is_some_and(|ext| ext == "clut")).map(|path| fs::read(path).unwrap()).collect();
     let (mut views, mut indexed, mut failures) = (0, 0, Vec::new());
     for path in &files {
@@ -119,8 +101,7 @@ fn retail_terrains_round_trip_byte_exactly() {
     assert!(report.failures.is_empty(), "{:?}", report.failures);
 
     let root = dir.join("area-map");
-    let mut files = Vec::new();
-    files_under(&root, &mut files);
+    let files = rebof3_emi::files_under(&root);
     let (mut terrains, mut failures) = (0, Vec::new());
     for glb in files.iter().filter(|path| path.extension().is_some_and(|ext| ext == "glb")) {
         terrains += 1;

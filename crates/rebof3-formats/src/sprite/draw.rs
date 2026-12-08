@@ -442,7 +442,7 @@ pub fn compose(stage: &Stage, frame: &Frame, sizes: &SpriteSizes, mirror: bool, 
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::sprite::{COLOURS, Encoding};
 

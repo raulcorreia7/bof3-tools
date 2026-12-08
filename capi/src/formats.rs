@@ -158,18 +158,34 @@ pub unsafe extern "C" fn rebof3_format_describe(format: rebof3_format, out_info:
     })
 }
 
+/// Runs a single-buffer export and stores its output in `out_bytes`.
+unsafe fn export_bytes(bytes: *const u8, bytes_len: usize, name: &'static str, out_bytes: *mut psx_buffer, export: impl FnOnce(&[u8]) -> Result<Vec<u8>, Failure>) -> psx_status {
+    guarded(|| {
+        let bytes = unsafe { input(bytes, bytes_len, name)? };
+        let out_bytes = unsafe { out_ref(out_bytes, "out_bytes")? };
+        *out_bytes = owned_buffer(export(bytes)?);
+        Ok(())
+    })
+}
+
+/// Runs a VAB header+body export and stores its output in `out_bytes`.
+unsafe fn export_vab(header: *const u8, header_len: usize, body: *const u8, body_len: usize, out_bytes: *mut psx_buffer, export: impl FnOnce(&[u8], &[u8]) -> Result<Vec<u8>, Failure>) -> psx_status {
+    guarded(|| {
+        let header = unsafe { input(header, header_len, "header")? };
+        let body = unsafe { input(body, body_len, "body")? };
+        let out_bytes = unsafe { out_ref(out_bytes, "out_bytes")? };
+        *out_bytes = owned_buffer(export(header, body)?);
+        Ok(())
+    })
+}
+
 /// Writes the 16 bpp PNG view of a type-3 VRAM upload.
 ///
 /// # Safety
 /// `payload` must point to `payload_len` readable bytes and `out_bytes` must be writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rebof3_texture_export_png(load_arg: u32, payload: *const u8, payload_len: usize, out_bytes: *mut psx_buffer) -> psx_status {
-    guarded(|| {
-        let payload = unsafe { input(payload, payload_len, "payload")? };
-        let out_bytes = unsafe { out_ref(out_bytes, "out_bytes")? };
-        *out_bytes = owned_buffer(rebof3_formats::vram::texture_view_png(load_arg, payload)?);
-        Ok(())
-    })
+    unsafe { export_bytes(payload, payload_len, "payload", out_bytes, |payload| Ok(rebof3_formats::vram::texture_view_png(load_arg, payload)?)) }
 }
 
 /// Writes the 15 bpp TIM file of a type-3 VRAM upload.
@@ -178,12 +194,7 @@ pub unsafe extern "C" fn rebof3_texture_export_png(load_arg: u32, payload: *cons
 /// `payload` must point to `payload_len` readable bytes and `out_bytes` must be writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rebof3_texture_export_tim(load_arg: u32, payload: *const u8, payload_len: usize, out_bytes: *mut psx_buffer) -> psx_status {
-    guarded(|| {
-        let payload = unsafe { input(payload, payload_len, "payload")? };
-        let out_bytes = unsafe { out_ref(out_bytes, "out_bytes")? };
-        *out_bytes = owned_buffer(rebof3_formats::vram::texture_tim_direct(load_arg, payload)?);
-        Ok(())
-    })
+    unsafe { export_bytes(payload, payload_len, "payload", out_bytes, |payload| Ok(rebof3_formats::vram::texture_tim_direct(load_arg, payload)?)) }
 }
 
 /// Writes the indexed PNG of a texture read in one palette row.
@@ -201,13 +212,12 @@ pub unsafe extern "C" fn rebof3_texture_export_row_png(
     palette_len: usize,
     out_bytes: *mut psx_buffer,
 ) -> psx_status {
-    guarded(|| {
-        let payload = unsafe { input(payload, payload_len, "payload")? };
-        let palette = unsafe { array(palette, palette_len, "palette")? };
-        let out_bytes = unsafe { out_ref(out_bytes, "out_bytes")? };
-        *out_bytes = owned_buffer(rebof3_formats::vram::texture_row_png(load_arg, payload, bits, palette)?);
-        Ok(())
-    })
+    unsafe {
+        export_bytes(payload, payload_len, "payload", out_bytes, |payload| {
+            let palette = array(palette, palette_len, "palette")?;
+            Ok(rebof3_formats::vram::texture_row_png(load_arg, payload, bits, palette)?)
+        })
+    }
 }
 
 /// Writes the JSON of a CLUT block.
@@ -216,12 +226,7 @@ pub unsafe extern "C" fn rebof3_texture_export_row_png(
 /// `payload` must point to `payload_len` readable bytes and `out_bytes` must be writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rebof3_palette_export_json(payload: *const u8, payload_len: usize, out_bytes: *mut psx_buffer) -> psx_status {
-    guarded(|| {
-        let payload = unsafe { input(payload, payload_len, "payload")? };
-        let out_bytes = unsafe { out_ref(out_bytes, "out_bytes")? };
-        *out_bytes = owned_buffer(rebof3_formats::clut::export(payload)?);
-        Ok(())
-    })
+    unsafe { export_bytes(payload, payload_len, "payload", out_bytes, |payload| Ok(rebof3_formats::clut::export(payload)?)) }
 }
 
 /// Writes the swatch-strip PNG of a CLUT block.
@@ -230,14 +235,13 @@ pub unsafe extern "C" fn rebof3_palette_export_json(payload: *const u8, payload_
 /// `payload` must point to `payload_len` readable bytes and `out_bytes` must be writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rebof3_palette_export_swatch(payload: *const u8, payload_len: usize, out_bytes: *mut psx_buffer) -> psx_status {
-    guarded(|| {
-        let payload = unsafe { input(payload, payload_len, "payload")? };
-        let out_bytes = unsafe { out_ref(out_bytes, "out_bytes")? };
-        let derive = Format::ClutBlock.describe().derive.ok_or_else(|| unsupported("the CLUT block format has no derived files"))?;
-        let png = derive(0, payload)?.into_iter().find(|file| file.role == "png").ok_or_else(|| unsupported("the CLUT block format has no PNG"))?;
-        *out_bytes = owned_buffer(png.data);
-        Ok(())
-    })
+    unsafe {
+        export_bytes(payload, payload_len, "payload", out_bytes, |payload| {
+            let derive = Format::ClutBlock.describe().derive.ok_or_else(|| unsupported("the CLUT block format has no derived files"))?;
+            let png = derive(0, payload)?.into_iter().find(|file| file.role == "png").ok_or_else(|| unsupported("the CLUT block format has no PNG"))?;
+            Ok(png.data)
+        })
+    }
 }
 
 /// Writes one VAG stream as a 44.1 kHz mono 16-bit WAVE file.
@@ -246,12 +250,7 @@ pub unsafe extern "C" fn rebof3_palette_export_swatch(payload: *const u8, payloa
 /// `vag` must point to `vag_len` readable bytes and `out_bytes` must be writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rebof3_vag_export_wav(vag: *const u8, vag_len: usize, out_bytes: *mut psx_buffer) -> psx_status {
-    guarded(|| {
-        let vag = unsafe { input(vag, vag_len, "vag")? };
-        let out_bytes = unsafe { out_ref(out_bytes, "out_bytes")? };
-        *out_bytes = owned_buffer(rebof3_formats::vab::vag::vag_wav(vag)?);
-        Ok(())
-    })
+    unsafe { export_bytes(vag, vag_len, "vag", out_bytes, |vag| Ok(rebof3_formats::vab::vag::vag_wav(vag)?)) }
 }
 
 /// Writes one sample of a VAB bank as a 44.1 kHz mono 16-bit WAVE file.
@@ -260,13 +259,7 @@ pub unsafe extern "C" fn rebof3_vag_export_wav(vag: *const u8, vag_len: usize, o
 /// `header` and `body` must point to their readable lengths and `out_bytes` must be writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rebof3_vab_export_wav(header: *const u8, header_len: usize, body: *const u8, body_len: usize, index: u32, out_bytes: *mut psx_buffer) -> psx_status {
-    guarded(|| {
-        let header = unsafe { input(header, header_len, "header")? };
-        let body = unsafe { input(body, body_len, "body")? };
-        let out_bytes = unsafe { out_ref(out_bytes, "out_bytes")? };
-        *out_bytes = owned_buffer(rebof3_formats::vab::vag::vab_vag_wav(header, body, index)?);
-        Ok(())
-    })
+    unsafe { export_vab(header, header_len, body, body_len, out_bytes, |header, body| Ok(rebof3_formats::vab::vag::vab_vag_wav(header, body, index)?)) }
 }
 
 /// Writes a VAB bank as a SoundFont 2 file.
@@ -284,14 +277,12 @@ pub unsafe extern "C" fn rebof3_vab_export_soundfont(
     title_len: usize,
     out_bytes: *mut psx_buffer,
 ) -> psx_status {
-    guarded(|| {
-        let header = unsafe { input(header, header_len, "header")? };
-        let body = unsafe { input(body, body_len, "body")? };
-        let title = unsafe { utf8(title, title_len, "title")? };
-        let out_bytes = unsafe { out_ref(out_bytes, "out_bytes")? };
-        *out_bytes = owned_buffer(rebof3_formats::vab::soundfont::export(header, body, title)?);
-        Ok(())
-    })
+    unsafe {
+        export_vab(header, header_len, body, body_len, out_bytes, |header, body| {
+            let title = utf8(title, title_len, "title")?;
+            Ok(rebof3_formats::vab::soundfont::export(header, body, title)?)
+        })
+    }
 }
 
 /// Writes the PNG and JSON of one character sprite section.

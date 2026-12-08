@@ -33,9 +33,7 @@ struct Coverage {
 }
 
 fn scratch(name: &str) -> std::path::PathBuf {
-    let folder = std::env::temp_dir().join(format!("bof3-edit-area-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    folder
+    crate::retail_support::scratch("area", name)
 }
 
 /// The first map bundle of an archive.
