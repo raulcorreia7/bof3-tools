@@ -43,7 +43,7 @@ jobs:
             if printf '%s\n' "$files" | grep -qvE '^(.*\.md|docs/.*|LICENSE[^/]*|NOTICE|\.github/ISSUE_TEMPLATE/.*)$'; then code=true; fi
             if printf '%s\n' "$files" | grep -qE '^\.github/workflows/'; then code=true; fi
             lock=false
-            if printf '%s\n' "$files" | grep -qE '(^|/)Cargo\.(lock|toml)$'; then lock=true; fi
+            if [ "$files" = unknown ] || printf '%s\n' "$files" | grep -qE '(^|/)Cargo\.(lock|toml)$'; then lock=true; fi
           fi
           { echo "code=$code"; echo "lock=$lock"; } >> "$GITHUB_OUTPUT"
 
