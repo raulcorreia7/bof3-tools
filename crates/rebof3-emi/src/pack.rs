@@ -118,19 +118,40 @@ pub fn pack(output: impl AsRef<Path>, inputs: &[PackEntry], archive_version: u32
 
 /// Rebuilds an EMI container from its own entries, with the entries named in `replace` swapped for new payloads.
 /// Every entry keeps its type and load address, and the container keeps its version. With no replacement the
-/// result is the container as its entries pack.
+/// result is the original container bytes.
 pub fn rebuild(container: &[u8], replace: &[(usize, &[u8])]) -> Result<Vec<u8>> {
     rebuild_placed(container, replace, &[])
 }
 
 /// [`rebuild`] with a new load address for each entry named in `placed`: the one field of the table a
-/// texture or palette move changes. An entry not named keeps its load address.
+/// texture or palette move changes. Same-sized replacements preserve untouched bytes and padding; changed sizes repack.
 pub fn rebuild_placed(container: &[u8], replace: &[(usize, &[u8])], placed: &[(usize, u32)]) -> Result<Vec<u8>> {
+    if !container.len().is_multiple_of(SECTOR_SIZE as usize) {
+        return Err(Error::InvalidArchive("container size is not sector aligned"));
+    }
     let archive = Archive::parse(container)?;
     let count = archive.entries().len();
     let named = replace.iter().map(|(index, _)| *index).chain(placed.iter().map(|(index, _)| *index));
     if let Some(index) = named.into_iter().find(|index| *index >= count) {
         return Err(Error::EntryOutOfRange { index, count });
+    }
+    table_end(count)?;
+    if replace.iter().all(|(index, bytes)| bytes.len() == archive.entries()[*index].size as usize) {
+        let mut out = container.to_vec();
+        for (index, entry) in archive.entries().iter().enumerate() {
+            if let Some((_, bytes)) = replace.iter().find(|(at, _)| *at == index) {
+                let start = usize::try_from(entry.offset).map_err(|_| Error::InvalidArchive("entry offset exceeds address space"))?;
+                let end = start + bytes.len();
+                out[start..end].copy_from_slice(bytes);
+                let at = (HEADER_SIZE + index as u64 * TOC_ENTRY_SIZE + 8) as usize;
+                out[at..at + 4].copy_from_slice(&first_word(bytes).to_le_bytes());
+            }
+            if let Some((_, ram_ptr)) = placed.iter().find(|(at, _)| *at == index) {
+                let at = (HEADER_SIZE + index as u64 * TOC_ENTRY_SIZE + 4) as usize;
+                out[at..at + 4].copy_from_slice(&ram_ptr.to_le_bytes());
+            }
+        }
+        return Ok(out);
     }
     let mut payloads = Vec::with_capacity(count);
     for (index, entry) in archive.entries().iter().enumerate() {
