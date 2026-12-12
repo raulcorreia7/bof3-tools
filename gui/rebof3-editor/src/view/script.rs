@@ -412,7 +412,7 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&folder);
         eprintln!("script tables: {} of {tables} fail", failures.len());
-        assert_eq!(tables, 279, "area, battle and magic-effect script tables");
+        assert_eq!(tables, 282, "area, battle and magic-effect script tables");
         assert!(failures.is_empty(), "{:?}", failures.iter().take(8).collect::<Vec<_>>());
     }
 

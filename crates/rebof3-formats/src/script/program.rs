@@ -296,7 +296,7 @@ pub struct Program {
 }
 
 impl Program {
-    /// Reads a `0x800D3800`, `0x800F0800` or `0x800C3800` payload.
+    /// Reads an area, battle or magic-effect script table.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         Ok(Self::from_table(&ScriptTable::decode(bytes)?))
     }

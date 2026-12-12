@@ -229,7 +229,7 @@ The other types round trip through their own commands. Results over the retail d
 | sound bank with `--mode raw` | 1,020 of 1,020 banks | lossless |
 | VAG sample through WAVE | no sample comes back byte for byte | lossy |
 | character sprites section through a sprite sheet | 273 of 273 sections | lossless |
-| script table through its text | 279 of 279 tables | lossless |
+| script table through its text | 282 of 282 tables | lossless |
 
 `assets import vag` drops the end-marker block and the loop flags. The retail cases need the disc and
 skip without it.

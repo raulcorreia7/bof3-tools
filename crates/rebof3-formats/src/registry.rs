@@ -5,8 +5,8 @@
 //! table and answers the lookups the extractor, the coverage table and the editor need, so none of
 //! those holds a `match` over formats.
 //!
-//! Selection reads the entry header (file type plus load address) and one payload property, an
-//! all-zero body, which is the reserved-slot shape the asset census counts on its own. Names and
+//! The entry header selects most formats. The payload identifies reserved slots and distinguishes
+//! animation scripts from character sprites at their shared load address. Names and
 //! addresses come from `wiki: formats/area`, `wiki: formats/audio`, `wiki: formats/graphics` and
 //! `wiki: data/text`.
 
@@ -304,16 +304,21 @@ pub fn extension(format: Format) -> &'static str {
     format.describe().extension
 }
 
-/// The format one entry belongs to: its file type and load address, with an all-zero payload
-/// counted as a reservation wherever it sits. A block at the character-sprites address counts as
-/// character sprites only when it holds the palette tables; the three `BMAGIC/KAIZAR_*` blocks there
-/// open with `u32 4` and a cell stream instead, and stay unclassified.
+/// Identify an entry by its header and, for shared addresses, the payload layout.
 pub fn classify(entry: &Entry, payload: &[u8]) -> Format {
     if entry.file_type == TYPE_DATA && payload.iter().all(|byte| *byte == 0) {
         return Format::Reserve;
     }
-    let selected = |description: &&&Description| description.selector.matches(entry) && (description.format != Format::CharacterSprites || sprite::decode(payload).is_ok());
-    REGISTRY.iter().find(selected).map_or(Format::Unclassified, |description| description.format)
+    let Some(row) = REGISTRY.iter().find(|row| row.selector.matches(entry)) else {
+        return Format::Unclassified;
+    };
+    if row.format != Format::CharacterSprites || sprite::decode(payload).is_ok() {
+        return row.format;
+    }
+    if entry.ram_ptr == character_sprites::BASE && script::is_dragon_effect(payload) {
+        return Format::MagicScriptTable;
+    }
+    Format::Unclassified
 }
 
 /// The `emi.json` text of a container: each table row with its format and asset type from the registry.
