@@ -1,5 +1,5 @@
 //! Script table codec: the area (`0x800D3800`), battle (`0x800F0800`) and magic-effect
-//! (`0x800C3800`) tables.
+//! (`0x800C3800` or `0x8003B800`) tables.
 //!
 //! One archive's script table: a self-sizing directory, then its sections, each a `u16`
 //! record-offset table and the record bytes. The reader is `Actor_BeginScript`
@@ -15,8 +15,9 @@
 //! base, and words 1..L-1 are strictly increasing section bases. `g_ScriptBank` points at
 //! `0x800D3800`, the battle handlers swap in `0x800F0800` (`func_801E6C84`,
 //! `emi/battle/battle/03@0x801E6C84`), and the magic-effect overlays swap in `0x800C3800`
-//! (`BMagic_Effect.c` in `decomp/src/overlays/bmagic/`), all the same format. The 37 magic-effect
-//! tables hold one section, so their directory is the single word `4`.
+//! (`BMagic_Effect.c` in `decomp/src/overlays/bmagic/`). For the three `KAIZAR_*` archives,
+//! `BMagic_KaiserBreathUpdateDragon` sets `g_Scripts` to the sprite base at `0x8003B800`.
+//! All 40 magic-effect tables have one section, so their directory is the single word `4`.
 //!
 //! Each section's first word is `2*M`, the size of its M offset words, and it doubles as the first
 //! offset word. No record size is stored, so the table offsets are the only record boundaries. In
@@ -91,7 +92,7 @@ pub static BATTLE: Description = Description {
 /// The magic-effect script table as a format-registry row.
 pub static MAGIC: Description = Description {
     format: Format::MagicScriptTable,
-    name: "magic-effect script table (0x800C3800)",
+    name: "magic-effect script table (0x800C3800 or 0x8003B800)",
     state: State::Codec,
     spec_state: "documented",
     codec_state: "decode+encode; ops and text",
@@ -103,6 +104,13 @@ pub static MAGIC: Description = Description {
     open: None,
     asset_type: "bmagic-script",
 };
+
+/// At the sprite base only the single bank of three dragon animation streams is a known script.
+pub(crate) fn is_dragon_effect(payload: &[u8]) -> bool {
+    let Ok(table) = program::Program::decode(payload) else { return false };
+    let [section] = table.sections.as_slice() else { return false };
+    section.slots.len() == 3 && section.records.len() == 3 && section.records.iter().all(|record| record.stream().is_some())
+}
 
 /// Decodes the table to its ops and encodes it again; `Err` names the first difference.
 fn round_trip(_entry: &Entry, payload: &[u8]) -> Result<(), String> {
@@ -146,7 +154,7 @@ pub struct ScriptTable {
 }
 
 impl ScriptTable {
-    /// Reads a `0x800D3800`, `0x800F0800` or `0x800C3800` payload.
+    /// Reads an area, battle or magic-effect script table.
     pub fn decode(bytes: &[u8]) -> Result<Self, Error> {
         let len = bytes.len();
         if len < SMALLEST_TABLE {

@@ -101,8 +101,6 @@ fn details(entry: &Entry<'_>) -> Vec<Row> {
         }),
         Format::CharacterSprites => character_sprites(payload),
         Format::AreaMessageTable => Ok(messages(payload, entry.load_arg())),
-        // The battle table at `0x800F0800` and the magic-effect table at `0x800C3800` have the area script table's
-        // format (`wiki: formats/area`).
         Format::AreaScriptTable | Format::BattleScriptTable | Format::MagicScriptTable => script_table(payload),
         Format::AreaActorDefsTable => actor_defs(payload),
         Format::AreaEncounterTable => encounters(payload),

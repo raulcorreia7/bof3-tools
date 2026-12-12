@@ -6,9 +6,12 @@ use rebof3_emi::{TYPE_LZ77, lz77};
 use crate::error::Result;
 use crate::registry::{Derived, Description, EMI_EXTENSION, Format, RoundTrip, Selector, State};
 
+/// Sprite container base, also used by the dragon effect scripts.
+pub(crate) const BASE: u32 = 0x8003_b800;
+
 /// Load arguments of the raw sprites: the whole container and the five section positions
 /// (`wiki: formats/character#load-arguments`).
-const RAW_ADDRESSES: [u32; 6] = [0x8003_b800, 0x8003_b80c, 0x8005_680c, 0x8005_f80c, 0x8007_180c, 0x8007_a80c];
+const RAW_ADDRESSES: [u32; 6] = [BASE, 0x8003_b80c, 0x8005_680c, 0x8005_f80c, 0x8007_180c, 0x8007_a80c];
 
 /// The LZ77-packed sprites as a format-registry row.
 pub static LZ77: Description = Description {
