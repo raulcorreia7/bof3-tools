@@ -9,6 +9,7 @@ mod support;
 
 use std::fs;
 
+use rebof3_emi::pack::rebuild_placed;
 use rebof3_emi::{Archive, archives_under, manifest, pack_manifest, verify};
 
 #[test]
@@ -22,13 +23,18 @@ fn retail_repack_is_byte_identical() {
     let work = support::out_dir("retail_repack-retail_repack_is_byte_identical");
     let mut failures = Vec::new();
     for path in &archives {
+        let original = fs::read(path).unwrap();
+        let rebuilt = rebuild_placed(&original, &[], &[]).unwrap();
+        if original != rebuilt {
+            failures.push(format!("{} (entry rebuild)", path.display()));
+        }
         let archive = Archive::open(path).unwrap();
         let entries = work.join("entries");
         archive.extract_all(&entries, true).unwrap();
         fs::write(entries.join("emi.json"), manifest::to_json(archive.version(), archive.entries(), true, &[])).unwrap();
         let repacked = work.join("repacked.EMI");
         pack_manifest(&repacked, entries.join("emi.json")).unwrap();
-        if fs::read(path).unwrap() != fs::read(&repacked).unwrap() {
+        if original != fs::read(&repacked).unwrap() {
             failures.push(path.display().to_string());
         }
         fs::remove_dir_all(&entries).unwrap();
