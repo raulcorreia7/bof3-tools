@@ -1,0 +1,50 @@
+# Changelog
+
+## Unreleased
+
+## 1.1.0
+
+### Highlights
+
+- `bof3-edit`, a desktop asset editor, ships beside `bof3`. Edits go to a project folder; your dump
+  stays untouched.
+- `bof3 save` lists, shows and changes character levels on a 128 KiB memory card image.
+- `bof3 assets export` and `import` convert single assets, including textures, palettes, TIM, sound
+  banks, sequences, message text and character sprites.
+- `bof3 observe` runs the disc on a route and records how the game draws each texture.
+- `bof3 text inventory` lists the text tables of an extracted disc.
+
+### Changed
+
+- Audio exports use catalog IDs. The tools no longer embed the player’s names file.
+- Converting a changed file back can lose data. A SoundFont or WAV round trip does not return the
+  original sound bank or sample, and `emi pack` without `-J` drops entry types and load addresses.
+  See the round trip table in `docs/assets.md`.
+
+### Before you use it
+
+- Use your own dump of the US disc (`SLUS-00422`): a Redump-verified CUE sheet and its two BIN
+  tracks.
+- Lowering a level with `save set-level` rebuilds the stats, so bonuses from earlier masters and
+  stat items are lost. It writes only with `--lossy`.
+- `save set-level` copies the card to a `.bak` beside it before editing in place. Keep your own
+  backup too.
+
+## 1.0.0
+
+One `bof3` binary with `disc`, `emi` and `assets` subcommands. The audio player is `bof3player`.
+
+### Assets
+
+- `assets extract --audio-format wav|flac|ogg` (default `wav`) renders every playable music,
+  sample, XA and CD-DA item in that container; `assets.jsonl` names the chosen extension. Music is
+  rendered as audio, with its `.mid` beside it; its `.seq` stays among the stored bytes.
+
+### Migration
+
+| Removed | Replacement |
+| --- | --- |
+| `rebof3 player ...` | `bof3player ...` |
+| `disc ...` (binary) | `bof3 disc ...` |
+| `emi ...` (binary) | `bof3 emi ...` |
+| `assets ...` (binary) | `bof3 assets ...` |
