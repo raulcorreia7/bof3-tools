@@ -1,0 +1,12 @@
+/target/
+/build/
+/bin/
+
+# Local work
+*.bin
+*.cue
+*.iso
+*.img
+*.wav
+*.flac
+*.ogg

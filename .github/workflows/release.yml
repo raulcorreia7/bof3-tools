@@ -1,0 +1,88 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    # Manual only while the repository is private; automatic once public.
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.repository.visibility == 'public' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: linux-x86_64
+          - os: ubuntu-24.04-arm
+            platform: linux-aarch64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Linux dependencies
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libfontconfig1-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libvulkan-dev
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Build
+        run: cargo build --release --locked -p bof3 -p bof3-editor
+      - name: Package
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          name="bof3-${PLATFORM}"
+          mkdir -p "$name" dist
+          cp target/release/bof3 target/release/bof3-edit "$name/"
+          cp README.md LICENSE NOTICE "$name/"
+          tar -czf "dist/${name}.tar.gz" "$name"
+          cd dist
+          sha256sum "${name}.tar.gz" > "${name}.tar.gz.sha256"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.platform }}
+          path: dist/*
+          if-no-files-found: error
+
+  ci:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.repository.visibility == 'public' }}
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    if: ${{ startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'workflow_dispatch' || github.event.repository.visibility == 'public') }}
+    needs: [ci, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Release notes
+        run: |
+          awk -v heading="## ${GITHUB_REF_NAME#v}" \
+            '$0 == heading { found = 1; next } /^## / { found = 0 } found' cli/bof3/CHANGELOG.md > notes.md
+          grep -q '^[^#[:space:]]' notes.md
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        with:
+          files: dist/*
+          fail_on_unmatched_files: true
+          body_path: notes.md
