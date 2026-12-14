@@ -1,0 +1,75 @@
+# Every area in turn. The new-game opening reaches the field (WORLD00/AREA024) near frame 2300;
+# from frame 2400 each area id is requested as field code requests one (Game_RequestAreaChange's
+# fields g_GameEntryAreaId, g_GameEntryPosX/Y and g_GameEntryFacing, then g_GameStateIndex =
+# GAME_REQUEST_AREA_CHANGE), until g_GameAreaId holds it. The pad walks a square and presses Cross so
+# the camera passes the area's actors. An area that never loads, or stops the game, is played again
+# from a new boot, then skipped.
+name = "areas"
+frames = 98400
+
+[[press]]
+buttons = ["start"]
+from = 900
+until = 2300
+every = 90
+hold = 4
+
+[[press]]
+buttons = ["cross"]
+from = 2400
+every = 60
+hold = 4
+
+[[press]]
+buttons = ["right"]
+from = 2460
+every = 480
+hold = 100
+
+[[press]]
+buttons = ["down"]
+from = 2580
+every = 480
+hold = 100
+
+[[press]]
+buttons = ["left"]
+from = 2700
+every = 480
+hold = 100
+
+[[press]]
+buttons = ["up"]
+from = 2820
+every = 480
+hold = 100
+
+[[sweep]]
+at = 2400
+every = 480
+range = [0, 200]
+until = { address = 0x80143F00, width = 2 }
+
+[[sweep.write]]
+address = 0x80143F10
+width = 2
+
+[[sweep.write]]
+address = 0x80143F14
+width = 4
+value = 0x00100000
+
+[[sweep.write]]
+address = 0x80143F18
+width = 4
+value = 0x00100000
+
+[[sweep.write]]
+address = 0x80143F1C
+width = 1
+value = 0
+
+[[sweep.write]]
+address = 0x80143BB0
+width = 1
+value = 5

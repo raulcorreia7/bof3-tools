@@ -1,0 +1,59 @@
+# Each menu the field can request, from the new-game opening's first field (frame 2400): the camp
+# menu, a shop, the ability menu and the master's menu (GAME_REQUEST_MENU, _SHOP, _ABILITY_MENU and
+# _SHISU written to g_GameStateIndex), each until g_GameEntryState shows the game mode it starts.
+# Cross pages through each menu. A menu the game never opens is played again from a new boot.
+name = "menus"
+frames = 8400
+
+[[press]]
+buttons = ["start"]
+from = 900
+until = 2300
+every = 90
+hold = 4
+
+[[press]]
+buttons = ["cross"]
+from = 2400
+every = 60
+hold = 4
+
+[[sweep]]
+at = 2400
+every = 1500
+values = [1]
+until = { address = 0x80143B90, width = 2, value = 3 }
+
+[[sweep.write]]
+address = 0x80143BB0
+width = 1
+
+[[sweep]]
+at = 3900
+every = 1500
+values = [6]
+until = { address = 0x80143B90, width = 2, value = 7 }
+
+[[sweep.write]]
+address = 0x80143BB0
+width = 1
+
+[[sweep]]
+at = 5400
+every = 1500
+values = [7]
+until = { address = 0x80143B90, width = 2, value = 9 }
+
+[[sweep.write]]
+address = 0x80143BB0
+width = 1
+
+[[sweep]]
+at = 6900
+every = 1500
+values = [8]
+until = { address = 0x80143B90, width = 2, value = 10 }
+
+[[sweep.write]]
+address = 0x80143BB0
+width = 1

@@ -1,0 +1,36 @@
+# One scripted battle for each boss archive, from a new boot each: the new-game route to the field
+# after the first battle (frame 8400), then g_Battle.encounter as Game_BattleStartScripted sets it
+# and g_GameStateIndex = GAME_REQUEST_BATTLE, until g_GameEntryState is GAME_MODE_BATTLE. The
+# encounters are the first of s_BattleModeRecords to name each g_BossArchiveSlots row. Cross picks
+# the battle commands.
+name = "bosses"
+frames = 68400
+
+[[press]]
+buttons = ["start"]
+from = 900
+until = 2300
+every = 90
+hold = 4
+
+[[press]]
+buttons = ["cross"]
+from = 2400
+every = 60
+hold = 4
+
+[[sweep]]
+at = 8400
+every = 1500
+values = [1, 2, 4, 7, 8, 12, 13, 14, 15, 17, 18, 19, 20, 21, 22, 23, 24, 25, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 40, 42, 45, 46, 47, 50, 51, 52, 54, 55]
+until = { address = 0x80143B90, width = 2, value = 5 }
+fresh = true
+
+[[sweep.write]]
+address = 0x801462EA
+width = 1
+
+[[sweep.write]]
+address = 0x80143BB0
+width = 1
+value = 3
