@@ -78,7 +78,8 @@ packages per distribution; `make doctor` shows what is missing.
 Related projects: [bof3-player](https://github.com/raulcorreia7/bof3-player) plays the game's
 audio, [bof3-wiki](https://raulcorreia7.github.io/bof3-wiki/) documents the file formats,
 [bof3-decomp](https://github.com/raulcorreia7/bof3-decomp) uses `bof3` to rebuild a matching disc,
-and the [bof3 workspace](https://github.com/raulcorreia7/bof3) ties them together.
+[bof3-classic](https://github.com/raulcorreia7/bof3-classic) is the classic PC port, and
+[bof3-enhanced](https://github.com/raulcorreia7/bof3-enhanced) is the enhanced PC port.
 
 ## License
 

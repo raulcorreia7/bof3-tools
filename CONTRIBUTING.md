@@ -47,8 +47,7 @@ Do not commit game data, disc images, extracted assets, game text or build outpu
    `fix(emi): reject a short header` or `docs(cli): add a pack example`.
 3. Run `make check`, then push and open a pull request that describes the behavior and the checks.
 
-Docs, comments and commit messages follow the workspace
-[writing standard](https://github.com/raulcorreia7/bof3/blob/main/docs/standard.md#writing).
+Keep docs, comments and commit messages direct, in present tense, explaining what and why.
 
 ## License
 

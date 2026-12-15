@@ -26,5 +26,5 @@ nothing about retail data. Run `make check-retail` with both set: any skip fails
 
 ## Writing
 
-Docs, comments, commit messages and pull requests follow the [project standard](https://github.com/raulcorreia7/bof3/blob/main/docs/standard.md#writing): present tense, what and why instead of how, in the game developer's own terms, and Orwell's six rules.
-Comments say what, never how: one line, only where a name cannot say it ([standard](https://github.com/raulcorreia7/bof3/blob/main/docs/standard.md#comments)).
+Docs, comments, commit messages and pull requests use present tense, describe what and why instead of how, use the game developer's own terms, and keep prose direct.
+Comments say what, never how: one line, only where a name cannot say it.
