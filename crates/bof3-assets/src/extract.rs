@@ -432,7 +432,11 @@ fn plan_output<'a>(base: &Row, output: Output<'a>, options: &Options) -> Option<
 fn commit<'a>(planned: impl IntoIterator<Item = Planned<'a>>, options: &Options, report: &mut Report) -> Result<()> {
     for Planned { row, output } in planned {
         if options.write {
-            let path = options.out.join(&output.path);
+            let rel = Path::new(&output.path);
+            if output.path.contains('\\') || rel.is_absolute() || !rel.components().all(|c| matches!(c, std::path::Component::Normal(_))) {
+                return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, format!("unsafe extract output path: {}", output.path)).into());
+            }
+            let path = options.out.join(rel);
             if let Some(parent) = path.parent() {
                 fs::create_dir_all(parent)?;
             }
