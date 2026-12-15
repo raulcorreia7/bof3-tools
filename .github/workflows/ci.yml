@@ -25,7 +25,15 @@ jobs:
   # Reads the whole pull request's file list; a per-job `git diff HEAD^1` sees only its last commit.
   changes:
     if: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci') || contains(github.event.pull_request.labels.*.name, 'full-ci') }}
-    runs-on: ubuntu-latest
+    runs-on: >-
+      ${{
+        (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        && github.event_name != 'pull_request_target'
+        && github.actor == github.repository_owner
+        && vars.SELF_HOSTED_LINUX_RUNNER != ''
+        && vars.SELF_HOSTED_LINUX_RUNNER
+        || 'ubuntu-24.04'
+      }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -56,7 +64,15 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: >-
+      ${{
+        (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        && github.event_name != 'pull_request_target'
+        && github.actor == github.repository_owner
+        && vars.SELF_HOSTED_LINUX_RUNNER != ''
+        && vars.SELF_HOSTED_LINUX_RUNNER
+        || matrix.os
+      }}
     # gpui, the editor's toolkit, makes a cold build long; the player's CI allows the same.
     timeout-minutes: 60
     steps:
@@ -65,7 +81,7 @@ jobs:
           persist-credentials: false
       # Docs-only pull requests skip the build steps.
       - name: Install Linux dependencies
-        if: needs.changes.outputs.code == 'true'
+        if: needs.changes.outputs.code == 'true' && runner.environment != 'self-hosted'
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libfontconfig1-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libvulkan-dev
       - if: needs.changes.outputs.code == 'true'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -81,7 +97,15 @@ jobs:
 
   msrv:
     needs: changes
-    runs-on: ubuntu-latest
+    runs-on: >-
+      ${{
+        (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        && github.event_name != 'pull_request_target'
+        && github.actor == github.repository_owner
+        && vars.SELF_HOSTED_LINUX_RUNNER != ''
+        && vars.SELF_HOSTED_LINUX_RUNNER
+        || 'ubuntu-24.04'
+      }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -89,7 +113,7 @@ jobs:
           persist-credentials: false
       # Docs-only pull requests skip the build steps.
       - name: Install Linux dependencies
-        if: needs.changes.outputs.code == 'true'
+        if: needs.changes.outputs.code == 'true' && runner.environment != 'self-hosted'
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libfontconfig1-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libvulkan-dev
       - name: Install the minimum supported Rust version
         if: needs.changes.outputs.code == 'true'
@@ -104,7 +128,15 @@ jobs:
 
   dependencies:
     needs: changes
-    runs-on: ubuntu-latest
+    runs-on: >-
+      ${{
+        (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        && github.event_name != 'pull_request_target'
+        && github.actor == github.repository_owner
+        && vars.SELF_HOSTED_LINUX_RUNNER != ''
+        && vars.SELF_HOSTED_LINUX_RUNNER
+        || 'ubuntu-24.04'
+      }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -116,7 +148,15 @@ jobs:
 
   build-cli:
     needs: changes
-    runs-on: ubuntu-latest
+    runs-on: >-
+      ${{
+        (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        && github.event_name != 'pull_request_target'
+        && github.actor == github.repository_owner
+        && vars.SELF_HOSTED_LINUX_RUNNER != ''
+        && vars.SELF_HOSTED_LINUX_RUNNER
+        || 'ubuntu-24.04'
+      }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
