@@ -4,8 +4,9 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 Disc and asset tools for the US PlayStation release of *Breath of Fire III* (`SLUS-00422`): a
-command-line tool (`bof3`) and a desktop asset editor (`bof3-edit`). Use them to pull the game's
-art, music, maps and text out into open formats, edit them, and pack them back.
+command-line tool (`bof3`), a desktop asset editor (`bof3-edit`), and a C11 ABI library
+(`bof3-ffi`). Use them to pull the game's art, music, maps and text out into open formats, edit
+them, pack them back, or link the decoders into C/C++ and scripting consumers.
 
 **No game data is included.** Dump your own US disc (a Redump-verified CUE sheet and its two BIN
 tracks). This is a fan project, not affiliated with or endorsed by Capcom. *Breath of Fire* is
@@ -53,8 +54,10 @@ make check   # format, Clippy, cargo deny, layer check, tests
 ```
 
 Tests need no disc; retail cases skip without one (retail tests and `make check-retail` are in
-[CONTRIBUTING.md § Test data](CONTRIBUTING.md#test-data)). Next: [build and test](docs/build.md),
-[crates](docs/crates.md), [CONTRIBUTING.md](CONTRIBUTING.md).
+[CONTRIBUTING.md § Test data](CONTRIBUTING.md#test-data)). C and C++ consumers can link `bof3-ffi`
+(`cdylib`/`staticlib`) against [`crates/bof3-ffi/include/bof3_tools.h`](crates/bof3-ffi/include/bof3_tools.h)
+(64 `BOF3_API` symbols). Next: [build and test](docs/build.md), [crates](docs/crates.md),
+[CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Requirements
 
@@ -69,7 +72,9 @@ packages per distribution; `make doctor` shows what is missing.
 - [Asset editor](docs/editor.md): what `bof3-edit` can view, edit and save for each format.
 - [Cooked assets](docs/cook.md): the offline cookers that turn decoded sources into editor files.
 - [Build and test](docs/build.md): requirements, build options, checks and retail tests.
-- [Crates](docs/crates.md): the workspace libraries and what each owns.
+- [Crates](docs/crates.md): the workspace libraries and what each owns, including the 64-symbol
+  [C11 ABI (`bof3-ffi`)](docs/crates.md#bof3-ffi) and
+  [`include/bof3_tools.h`](crates/bof3-ffi/include/bof3_tools.h).
 - [Design decisions](docs/adr/): why one workspace with gpui, self-contained formats, and area 3D
   rendering.
 - [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md): how to send a change and report a

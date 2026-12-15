@@ -1,7 +1,8 @@
 # Build and test
 
-How to build `bof3` and `bof3-edit` from source and run the checks. For a ready-made binary, use a
-[release archive](https://github.com/raulcorreia7/bof3-tools/releases) instead.
+How to build `bof3`, `bof3-edit` and the `bof3-ffi` C11 library from source and run the checks. For
+a ready-made binary, use a [release archive](https://github.com/raulcorreia7/bof3-tools/releases)
+instead.
 
 ## Requirements
 
@@ -36,11 +37,17 @@ make build
 ```
 
 `make build` compiles the release workspace and links `bof3` and `bof3-edit` into `bin/`. To build
-only the command-line tool:
+only the command-line tool or the C11 FFI library:
 
 ```sh
 cargo build --release --locked -p bof3
+cargo build --release --locked -p bof3-ffi
 ```
+
+Building `bof3-ffi` produces the shared and static libraries (`libbof3_ffi.so` and `libbof3_ffi.a`
+on Linux, `.dylib`/`.a` on macOS, `.dll`/`.lib` on Windows) in `target/release/`, paired with the
+C11/C++ header [`crates/bof3-ffi/include/bof3_tools.h`](../crates/bof3-ffi/include/bof3_tools.h).
+See [Crates § bof3-ffi](crates.md#bof3-ffi) for the 64-symbol ABI surface and ownership rules.
 
 ## Test and check
 
@@ -49,8 +56,10 @@ make check
 ```
 
 `make check` runs `cargo fmt --all --check`, `cargo clippy` with warnings denied, `cargo deny check`,
-`python3 tools/check-layers.py`, and the workspace test suite. Retail tests skip automatically when
-no disc is configured. Retail tests and `make check-retail` are in
+`python3 tools/check-layers.py`, and the workspace test suite (including `cargo test --locked -p
+bof3-ffi`, which compiles and runs the strict C11 smoke test, checks C++11 header compatibility, and
+exercises the shared library via Python `ctypes`). Retail tests skip automatically when no disc is
+configured. Retail tests and `make check-retail` are in
 [CONTRIBUTING.md § Test data](../CONTRIBUTING.md#test-data).
 
 Run `make help` to list all Makefile targets.

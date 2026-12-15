@@ -1,8 +1,9 @@
 # Agent guide
 
 bof3-tools extracts and rebuilds *Breath of Fire III* (PlayStation) disc images and EMI archives.
-It is a Cargo workspace with one CLI, `bof3`, and one editor, `bof3-edit`. Read [README.md](README.md) first, then
-[CONTRIBUTING.md](CONTRIBUTING.md).
+It is a Cargo workspace with one CLI (`bof3`), one editor (`bof3-edit`), and seven library crates
+including `bof3-ffi` (the 64-symbol C11 ABI in `crates/bof3-ffi/include/bof3_tools.h`). Read
+[README.md](README.md) first, then [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Build and check
 
@@ -21,6 +22,9 @@ nothing about retail data. Run `make check-retail` with both set: any skip fails
 
 - Commit no game data, disc images, extracted assets or game text. Tests use synthetic fixtures;
   a test that needs the retail disc skips without it.
+- Keep `crates/bof3-ffi/include/bof3_tools.h` and [docs/crates.md](docs/crates.md#bof3-ffi) in sync
+  with every exported `BOF3_API` symbol; preserve `catch_unwind` panic guards and opaque handle
+  ownership across every FFI boundary.
 - Change only what the task names; report anything else it needs.
 - Never amend, force-push or rewrite history. CI rejects a pull request title or body that breaks the [template](.github/PULL_REQUEST_TEMPLATE.md) or names a tool.
 

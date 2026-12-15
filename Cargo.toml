@@ -13,6 +13,7 @@ members = [
     "crates/bof3-formats",
     "crates/bof3-assets",
     "crates/bof3-observe",
+    "crates/bof3-ffi",
     "crates/psx-render",
     "cli/bof3",
     "gui/bof3-editor",

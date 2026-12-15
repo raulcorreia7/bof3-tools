@@ -819,6 +819,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "bof3-ffi"
+version = "0.1.0"
+dependencies = [
+ "bof3-assets",
+ "bof3-catalog",
+ "bof3-emi",
+ "bof3-formats",
+ "psx-cd",
+ "psx-formats",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "bof3-formats"
 version = "0.2.0"
 dependencies = [
