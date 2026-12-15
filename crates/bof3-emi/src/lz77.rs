@@ -50,8 +50,9 @@ pub fn decode(payload: &[u8]) -> Result<Vec<u8>> {
         return Err(Error::Lz77BadMarker(marker));
     }
 
+    const MAX_PREALLOC: usize = 0x20_0000;
     let stream = &payload[HEADER..];
-    let mut out = Vec::with_capacity(declared);
+    let mut out = Vec::with_capacity(declared.min(MAX_PREALLOC));
     let mut pos = 0;
     while let Some(&ctrl) = stream.get(pos) {
         pos += 1;

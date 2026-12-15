@@ -847,7 +847,7 @@ dependencies = [
 [[package]]
 name = "bof3player"
 version = "0.1.3"
-source = "git+https://github.com/raulcorreia7/bof3-player.git?rev=1f5ea0813551d552b3aca89a2b1f64bcb5099b3b#1f5ea0813551d552b3aca89a2b1f64bcb5099b3b"
+source = "git+https://github.com/raulcorreia7/bof3-player.git?rev=03138d8a8d8c6aaf4b983031905cd08a41e3fbab#03138d8a8d8c6aaf4b983031905cd08a41e3fbab"
 dependencies = [
  "emi",
  "psx-audio",
@@ -1776,7 +1776,7 @@ dependencies = [
 [[package]]
 name = "emi"
 version = "0.1.3"
-source = "git+https://github.com/raulcorreia7/bof3-player.git?rev=1f5ea0813551d552b3aca89a2b1f64bcb5099b3b#1f5ea0813551d552b3aca89a2b1f64bcb5099b3b"
+source = "git+https://github.com/raulcorreia7/bof3-player.git?rev=03138d8a8d8c6aaf4b983031905cd08a41e3fbab#03138d8a8d8c6aaf4b983031905cd08a41e3fbab"
 dependencies = [
  "psx-formats",
  "serde",
@@ -4579,7 +4579,7 @@ dependencies = [
 [[package]]
 name = "psx-audio"
 version = "0.1.3"
-source = "git+https://github.com/raulcorreia7/bof3-player.git?rev=1f5ea0813551d552b3aca89a2b1f64bcb5099b3b#1f5ea0813551d552b3aca89a2b1f64bcb5099b3b"
+source = "git+https://github.com/raulcorreia7/bof3-player.git?rev=03138d8a8d8c6aaf4b983031905cd08a41e3fbab#03138d8a8d8c6aaf4b983031905cd08a41e3fbab"
 dependencies = [
  "flacenc",
  "psx-cd",
@@ -4590,7 +4590,7 @@ dependencies = [
 [[package]]
 name = "psx-cd"
 version = "0.1.3"
-source = "git+https://github.com/raulcorreia7/bof3-player.git?rev=1f5ea0813551d552b3aca89a2b1f64bcb5099b3b#1f5ea0813551d552b3aca89a2b1f64bcb5099b3b"
+source = "git+https://github.com/raulcorreia7/bof3-player.git?rev=03138d8a8d8c6aaf4b983031905cd08a41e3fbab#03138d8a8d8c6aaf4b983031905cd08a41e3fbab"
 dependencies = [
  "md-5 0.11.0",
  "psx-formats",
@@ -4603,7 +4603,7 @@ dependencies = [
 [[package]]
 name = "psx-formats"
 version = "0.1.3"
-source = "git+https://github.com/raulcorreia7/bof3-player.git?rev=1f5ea0813551d552b3aca89a2b1f64bcb5099b3b#1f5ea0813551d552b3aca89a2b1f64bcb5099b3b"
+source = "git+https://github.com/raulcorreia7/bof3-player.git?rev=03138d8a8d8c6aaf4b983031905cd08a41e3fbab#03138d8a8d8c6aaf4b983031905cd08a41e3fbab"
 dependencies = [
  "png 0.18.1",
  "serde",
@@ -4613,7 +4613,7 @@ dependencies = [
 [[package]]
 name = "psx-machine"
 version = "0.1.3"
-source = "git+https://github.com/raulcorreia7/bof3-player.git?rev=1f5ea0813551d552b3aca89a2b1f64bcb5099b3b#1f5ea0813551d552b3aca89a2b1f64bcb5099b3b"
+source = "git+https://github.com/raulcorreia7/bof3-player.git?rev=03138d8a8d8c6aaf4b983031905cd08a41e3fbab#03138d8a8d8c6aaf4b983031905cd08a41e3fbab"
 dependencies = [
  "psx-audio",
  "psx-cd",
@@ -5742,7 +5742,7 @@ dependencies = [
 [[package]]
 name = "stacksafe-macro"
 version = "0.1.4"
-source = "git+https://github.com/raulcorreia7/bof3-player.git?rev=1f5ea0813551d552b3aca89a2b1f64bcb5099b3b#1f5ea0813551d552b3aca89a2b1f64bcb5099b3b"
+source = "git+https://github.com/raulcorreia7/bof3-player.git?rev=03138d8a8d8c6aaf4b983031905cd08a41e3fbab#03138d8a8d8c6aaf4b983031905cd08a41e3fbab"
 dependencies = [
  "proc-macro-error3",
  "quote",
@@ -6025,7 +6025,7 @@ dependencies = [
 [[package]]
 name = "taffy"
 version = "0.9.0"
-source = "git+https://github.com/raulcorreia7/bof3-player.git?rev=1f5ea0813551d552b3aca89a2b1f64bcb5099b3b#1f5ea0813551d552b3aca89a2b1f64bcb5099b3b"
+source = "git+https://github.com/raulcorreia7/bof3-player.git?rev=03138d8a8d8c6aaf4b983031905cd08a41e3fbab#03138d8a8d8c6aaf4b983031905cd08a41e3fbab"
 dependencies = [
  "arrayvec",
  "grid",
