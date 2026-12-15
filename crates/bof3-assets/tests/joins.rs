@@ -1,4 +1,4 @@
-//! The palette joins over the retail archives: 239 textures and 970 rows.
+//! The palette joins over the retail archives: 240 textures and 972 rows.
 //!
 //! The test skips when no retail archive directory is present. Set `BOF3_DISC_DIR` to an
 //! extracted disc. The counts
@@ -16,9 +16,9 @@ use bof3_emi::Archive;
 use bof3_formats::joins::joined_rows;
 use bof3_formats::vram::{indexed_rows, texture_view_png};
 
-/// The proven palette joins: 239 textures and 970 rows.
-const TEXTURES: usize = 239;
-const ROWS: usize = 970;
+/// The proven palette joins: 240 textures and 972 rows.
+const TEXTURES: usize = 240;
+const ROWS: usize = 972;
 
 /// The archive's payloads, or the slots that failed to read.
 fn payloads(archive: &Archive, bytes: &[u8]) -> Vec<Vec<u8>> {

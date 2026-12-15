@@ -304,9 +304,21 @@ pub const SITES: &[Site] = &[
     literal("SCENARIO/SCENA00.EMI", 0, 0x801F_7134, "src/overlays/scenario/scena00/00/1C0.c:157-175", 0x00DD, 0x7A80),
     // The shop's icon cells.
     literal("ETC/SHOP.EMI", 0, 0x801D_A00C, "src/overlays/menu/shop/00/Menu_DrawIcon.c", 0x002F, 0x7800),
-    // The menu portraits, one atlas per overlay.
+    // The menu portraits, one atlas per overlay. `Fairy_LoadCommu02` loads `COMMU02B.EMI`
+    // (portrait sheet at slot 0, identical overlay at slot 7, 9-record atlas) when `selection == 3`,
+    // and `COMMU02.EMI` (Fairy Casino cards at slot 0, overlay at slot 8) otherwise.
     portrait("ETC/BATE.EMI", 0, 0x801D_3518, 0x801D_8B54),
-    portrait("ETC/COMMU02.EMI", 8, 0x801D_8F8C, 0x801D_AEDC),
+    Site {
+        archive: "ETC/COMMU02B.EMI",
+        overlay: 7,
+        function: 0x801D_8F8C,
+        source: "src/shared/Menu_DrawPortrait.h",
+        tpage: 0x001E,
+        clut: SiteClut::Atlas { address: 0x801D_AEDC, records: 9 },
+        page_writer: None,
+    },
+    literal("ETC/COMMU02.EMI", 8, 0x801D_2CF8, "src/overlays/commu/commu02/08/fairy_casino.c:618-637", 0x001E, 0x7BC8),
+    literal("ETC/COMMU02.EMI", 8, 0x801D_2CF8, "src/overlays/commu/commu02/08/fairy_casino.c:618-637", 0x001E, 0x7BC9),
     portrait("ETC/SHISU.EMI", 0, 0x801D_44C0, 0x801D_9B78),
     portrait("ETC/SHOP.EMI", 0, 0x801D_8FC0, 0x801E_5850),
     portrait("ETC/SISYOU.EMI", 0, 0x801D_23A0, 0x801D_4058),
