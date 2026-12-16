@@ -3,6 +3,8 @@ name: Release
 on:
   push:
     tags: ['v*']
+  schedule:
+    - cron: '15 4 * * *'
   workflow_dispatch:
 
 permissions:
@@ -16,7 +18,31 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  nightly-check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != "schedule" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          cur="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/nightly" --jq '.object.sha' 2>/dev/null || true)"
+          if [ "$cur" = "$GITHUB_SHA" ]; then
+            echo "nightly already matches $GITHUB_SHA; skipping."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
+    needs: nightly-check
+    if: needs.nightly-check.outputs.run == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -56,14 +82,16 @@ jobs:
           if-no-files-found: error
 
   ci:
+    needs: nightly-check
+    if: needs.nightly-check.outputs.run == 'true'
     permissions:
       contents: read
       pull-requests: read
     uses: ./.github/workflows/ci.yml
 
   release:
-    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
-    needs: [ci, build]
+    if: ${{ startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'schedule' && needs.nightly-check.outputs.run == 'true') }}
+    needs: [nightly-check, ci, build]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -73,6 +101,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Release notes
+        if: startsWith(github.ref, 'refs/tags/v')
         run: |
           tag="${GITHUB_REF_NAME}"
           if [[ "$tag" == *-* ]]; then
@@ -97,13 +126,25 @@ jobs:
       - name: Create Draft GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event_name == 'schedule' && 'nightly' || github.ref_name }}
         run: |
-          flags=(--draft --verify-tag --title "$TAG")
-          case "$TAG" in *-*) flags+=(--prerelease) ;; esac
-          if [ -s notes.md ]; then
-            flags+=(--notes-file notes.md)
+          if [ "$TAG" = "nightly" ]; then
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/nightly" -f sha="$GITHUB_SHA" -F force=true >/dev/null 2>&1 || \
+              gh api -X POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/nightly" -f sha="$GITHUB_SHA" >/dev/null
+            if gh release view nightly >/dev/null 2>&1; then
+              gh release upload nightly --clobber dist/*
+              gh release edit nightly --target "$GITHUB_SHA" --title "bof3-tools nightly" --prerelease
+            else
+              gh release create nightly --draft --prerelease --verify-tag --title "bof3-tools nightly" --generate-notes dist/*
+            fi
           else
-            flags+=(--generate-notes)
+            flags=(--draft --verify-tag --title "$TAG")
+            case "$TAG" in *-*) flags+=(--prerelease) ;; esac
+            if [ -s notes.md ]; then
+              flags+=(--notes-file notes.md)
+            else
+              flags+=(--generate-notes)
+            fi
+            gh release create "$TAG" "${flags[@]}" dist/*
           fi
-          gh release create "$TAG" "${flags[@]}" dist/*
