@@ -17,17 +17,18 @@ Capcom's trademark.
 1. Download the Linux archive (x86-64 or AArch64) from
    [Releases](https://github.com/raulcorreia7/bof3-tools/releases) and check it with
    `sha256sum -c`, or [build from source](docs/build.md).
-2. Extract your disc and export every asset:
+2. Extract your disc and export every asset (use `bin/bof3` and `bin/bof3-edit` when building from
+   source with `make build`):
 
    ```sh
-   bin/bof3 disc extract -i "Breath of Fire III (USA).cue" -o build/disc
-   bin/bof3 assets extract-all -i "Breath of Fire III (USA).cue" -o build/extract
+   ./bof3 disc extract -i "Breath of Fire III (USA).cue" -o build/disc
+   ./bof3 assets extract-all -i "Breath of Fire III (USA).cue" -o build/extract
    ```
 3. Open the extracted disc in the editor. Edits go to the `my-mod` project folder; your dump stays
    untouched:
 
    ```sh
-   bin/bof3-edit build/disc my-mod
+   ./bof3-edit build/disc my-mod
    ```
 
 What you get out:
@@ -41,7 +42,7 @@ What you get out:
 | Area maps | OBJ, glTF |
 | Text, game tables, encounters | JSON and plain text |
 
-Run `bin/bof3 assets types` for every asset type, and `bin/bof3 --help` for every command. Next:
+Run `./bof3 assets types` for every asset type, and `./bof3 --help` for every command. Next:
 [command line](docs/cli.md), [asset output](docs/assets.md), [editor](docs/editor.md).
 
 ## Developers
@@ -67,7 +68,7 @@ packages per distribution; `make doctor` shows what is missing.
 
 ## Docs
 
-- [Command line](docs/cli.md): every `bof3 disc`, `emi`, `assets` and `observe` command, with examples.
+- [Command line](docs/cli.md): `bof3 disc`, `emi`, `observe`, `assets`, `text` and `save` commands, with examples.
 - [Asset output](docs/assets.md): the extracted asset tree and what round-trips byte for byte.
 - [Asset editor](docs/editor.md): what `bof3-edit` can view, edit and save for each format.
 - [Cooked assets](docs/cook.md): the offline cookers that turn decoded sources into editor files.

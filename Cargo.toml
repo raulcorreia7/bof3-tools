@@ -93,18 +93,6 @@ opt-level = 2
 [profile.dev.package.psx-render]
 opt-level = 2
 
-[profile.dev.package.bof3player]
-opt-level = 2
-
-[profile.dev.package.psx-audio]
-opt-level = 2
-
-[profile.dev.package.psx-cd]
-opt-level = 2
-
-[profile.dev.package.psx-formats]
-opt-level = 2
-
 # The machine interprets millions of instructions per frame; a route is too slow below full optimization.
 [profile.dev.package.psx-machine]
 opt-level = 3

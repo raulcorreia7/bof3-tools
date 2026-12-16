@@ -26,7 +26,7 @@ nothing about retail data. Run `make check-retail` with both set: any skip fails
   with every exported `BOF3_API` symbol; preserve `catch_unwind` panic guards and opaque handle
   ownership across every FFI boundary.
 - Change only what the task names; report anything else it needs.
-- Never amend, force-push or rewrite history. CI rejects a pull request title or body that breaks the [template](.github/PULL_REQUEST_TEMPLATE.md) or names a tool.
+- Never amend, force-push or rewrite history.
 
 ## Writing
 
