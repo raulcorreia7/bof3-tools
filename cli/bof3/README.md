@@ -1,7 +1,7 @@
 # bof3 command line
 
-The *Breath of Fire III* toolchain command line: one binary with `disc`, `emi` and
-`assets`. The subcommands parse arguments and print; the libraries hold the logic.
+The *Breath of Fire III* toolchain command line: one binary with `disc`, `emi`, `observe`,
+`assets`, `text` and `save`. The subcommands parse arguments and print; the libraries hold the logic.
 
 ```sh
 cargo build --release -p bof3   # the Cargo package; the binary is `bof3`

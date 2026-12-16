@@ -1,6 +1,6 @@
 # bof3-tools
 
-[![CI](https://github.com/raulcorreia7/bof3-tools/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/raulcorreia7/bof3-tools/actions/workflows/ci.yml)
+[![Release](https://github.com/raulcorreia7/bof3-tools/actions/workflows/release.yml/badge.svg)](https://github.com/raulcorreia7/bof3-tools/actions/workflows/release.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 Disc and asset tools for the US PlayStation release of *Breath of Fire III* (`SLUS-00422`): a
