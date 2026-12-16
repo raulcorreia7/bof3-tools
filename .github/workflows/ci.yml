@@ -25,15 +25,7 @@ jobs:
   # Reads the whole pull request's file list; a per-job `git diff HEAD^1` sees only its last commit.
   changes:
     if: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci') || contains(github.event.pull_request.labels.*.name, 'full-ci') }}
-    runs-on: >-
-      ${{
-        (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-        && github.event_name != 'pull_request_target'
-        && github.actor == github.repository_owner
-        && vars.SELF_HOSTED_LINUX_RUNNER != ''
-        && vars.SELF_HOSTED_LINUX_RUNNER
-        || 'ubuntu-24.04'
-      }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -64,15 +56,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest]
-    runs-on: >-
-      ${{
-        (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-        && github.event_name != 'pull_request_target'
-        && github.actor == github.repository_owner
-        && vars.SELF_HOSTED_LINUX_RUNNER != ''
-        && vars.SELF_HOSTED_LINUX_RUNNER
-        || matrix.os
-      }}
+    runs-on: ${{ matrix.os }}
     # gpui, the editor's toolkit, makes a cold build long; the player's CI allows the same.
     timeout-minutes: 60
     steps:
@@ -97,15 +81,7 @@ jobs:
 
   msrv:
     needs: changes
-    runs-on: >-
-      ${{
-        (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-        && github.event_name != 'pull_request_target'
-        && github.actor == github.repository_owner
-        && vars.SELF_HOSTED_LINUX_RUNNER != ''
-        && vars.SELF_HOSTED_LINUX_RUNNER
-        || 'ubuntu-24.04'
-      }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -148,15 +124,7 @@ jobs:
 
   build-cli:
     needs: changes
-    runs-on: >-
-      ${{
-        (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-        && github.event_name != 'pull_request_target'
-        && github.actor == github.repository_owner
-        && vars.SELF_HOSTED_LINUX_RUNNER != ''
-        && vars.SELF_HOSTED_LINUX_RUNNER
-        || 'ubuntu-24.04'
-      }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
