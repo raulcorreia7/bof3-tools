@@ -748,7 +748,7 @@ dependencies = [
 
 [[package]]
 name = "bof3"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "bof3-assets",
  "bof3-emi",

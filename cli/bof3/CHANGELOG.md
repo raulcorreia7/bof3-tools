@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 1.2.0
+
+### Highlights
+
+- A new MIT-licensed `bof3-ffi` crate ships a 64-symbol C11 ABI (`include/bof3_tools.h`) over the
+  disc, EMI, format, catalog and asset decoders: opaque handles, thread-local errors,
+  caller-freed bytes and C11/C++11/ctypes smoke tests.
+- Texture joins pair the Fairy Village portraits with `COMMU02B.EMI` and the Fairy Casino cards
+  with `COMMU02.EMI`, matching the game's own texture sites (240 joined textures, 972 rows).
+
 ## 1.1.0
 
 ### Highlights
