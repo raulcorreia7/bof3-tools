@@ -73,6 +73,7 @@ packages per distribution; `make doctor` shows what is missing.
 - [Asset editor](docs/editor.md): what `bof3-edit` can view, edit and save for each format.
 - [Cooked assets](docs/cook.md): the offline cookers that turn decoded sources into editor files.
 - [Build and test](docs/build.md): requirements, build options, checks and retail tests.
+- [CI runners](docs/ci.md): self-hosted runners, fork fallback and release targets.
 - [Crates](docs/crates.md): the workspace libraries and what each owns, including the 64-symbol
   [C11 ABI (`bof3-ffi`)](docs/crates.md#bof3-ffi) and
   [`include/bof3_tools.h`](crates/bof3-ffi/include/bof3_tools.h).

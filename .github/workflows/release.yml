@@ -19,7 +19,8 @@ env:
 
 jobs:
   nightly-check:
-    runs-on: ubuntu-24.04
+    if: vars.SELF_HOSTED_LINUX_RUNNER != ''
+    runs-on: ${{ vars.SELF_HOSTED_LINUX_RUNNER }}
     timeout-minutes: 5
     outputs:
       run: ${{ steps.check.outputs.run }}
@@ -42,30 +43,24 @@ jobs:
 
   build:
     needs: nightly-check
-    if: needs.nightly-check.outputs.run == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            platform: linux-x86_64
-          - os: ubuntu-24.04-arm
-            platform: linux-aarch64
-    runs-on: ${{ matrix.os }}
+    if: needs.nightly-check.outputs.run == 'true' && vars.SELF_HOSTED_LINUX_RUNNER != ''
+    runs-on: ${{ vars.SELF_HOSTED_LINUX_RUNNER }}
     timeout-minutes: 45
+    env:
+      PLATFORM: linux-x86_64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install Linux dependencies
+        if: runner.environment != 'self-hosted'
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libfontconfig1-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libvulkan-dev
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - if: runner.environment != 'self-hosted'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Build
         run: cargo build --release --locked -p bof3 -p bof3-editor
       - name: Package
         shell: bash
-        env:
-          PLATFORM: ${{ matrix.platform }}
         run: |
           set -euo pipefail
           name="bof3-${PLATFORM}"
@@ -77,7 +72,42 @@ jobs:
           sha256sum "${name}.tar.gz" > "${name}.tar.gz.sha256"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ matrix.platform }}
+          name: linux-x86_64
+          path: dist/*
+          if-no-files-found: error
+
+  build-linux-arm64:
+    needs: nightly-check
+    if: needs.nightly-check.outputs.run == 'true' && vars.SELF_HOSTED_LINUX_ARM64_RUNNER != ''
+    runs-on: ${{ vars.SELF_HOSTED_LINUX_ARM64_RUNNER }}
+    timeout-minutes: 45
+    env:
+      PLATFORM: linux-aarch64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Linux dependencies
+        if: runner.environment != 'self-hosted'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libfontconfig1-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libvulkan-dev
+      - if: runner.environment != 'self-hosted'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Build
+        run: cargo build --release --locked -p bof3 -p bof3-editor
+      - name: Package
+        shell: bash
+        run: |
+          set -euo pipefail
+          name="bof3-${PLATFORM}"
+          mkdir -p "$name" dist
+          cp target/release/bof3 target/release/bof3-edit "$name/"
+          cp README.md LICENSE NOTICE "$name/"
+          tar -czf "dist/${name}.tar.gz" "$name"
+          cd dist
+          sha256sum "${name}.tar.gz" > "${name}.tar.gz.sha256"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-aarch64
           path: dist/*
           if-no-files-found: error
 
@@ -90,9 +120,14 @@ jobs:
     uses: ./.github/workflows/ci.yml
 
   release:
-    if: ${{ startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'schedule' && needs.nightly-check.outputs.run == 'true') }}
-    needs: [nightly-check, ci, build]
-    runs-on: ubuntu-latest
+    if: >-
+      ${{
+        vars.SELF_HOSTED_LINUX_RUNNER != ''
+        && (startsWith(github.ref, 'refs/tags/v')
+          || (github.event_name == 'schedule' && needs.nightly-check.outputs.run == 'true'))
+      }}
+    needs: [nightly-check, ci, build, build-linux-arm64]
+    runs-on: ${{ vars.SELF_HOSTED_LINUX_RUNNER }}
     timeout-minutes: 10
     permissions:
       contents: write
