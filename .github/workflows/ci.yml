@@ -33,8 +33,7 @@ jobs:
           (github.event_name == 'pull_request'
             && github.event.pull_request.head.repo.full_name != github.repository)
           || (github.event_name != 'pull_request_target'
-            && github.actor == github.repository_owner
-            && vars.SELF_HOSTED_LINUX_RUNNER != '')
+            && github.actor == github.repository_owner)
         )
       }}
     runs-on: >-
@@ -42,7 +41,8 @@ jobs:
         (github.event_name == 'pull_request'
           && github.event.pull_request.head.repo.full_name != github.repository)
         && 'ubuntu-24.04'
-        || vars.SELF_HOSTED_LINUX_RUNNER
+        || (github.actor == github.repository_owner && vars.SELF_HOSTED_LINUX_RUNNER)
+        || 'ubuntu-24.04'
       }}
     timeout-minutes: 5
     permissions:
@@ -77,8 +77,7 @@ jobs:
           (github.event_name == 'pull_request'
             && github.event.pull_request.head.repo.full_name != github.repository)
           || (github.event_name != 'pull_request_target'
-            && github.actor == github.repository_owner
-            && vars.SELF_HOSTED_LINUX_RUNNER != '')
+            && github.actor == github.repository_owner)
         )
       }}
     strategy:
@@ -90,7 +89,8 @@ jobs:
         (github.event_name == 'pull_request'
           && github.event.pull_request.head.repo.full_name != github.repository)
         && matrix.os
-        || vars.SELF_HOSTED_LINUX_RUNNER
+        || (github.actor == github.repository_owner && vars.SELF_HOSTED_LINUX_RUNNER)
+        || 'ubuntu-24.04'
       }}
     # gpui, the editor's toolkit, makes a cold build long; the player's CI allows the same.
     timeout-minutes: 60
@@ -124,8 +124,7 @@ jobs:
           (github.event_name == 'pull_request'
             && github.event.pull_request.head.repo.full_name != github.repository)
           || (github.event_name != 'pull_request_target'
-            && github.actor == github.repository_owner
-            && vars.SELF_HOSTED_LINUX_RUNNER != '')
+            && github.actor == github.repository_owner)
         )
       }}
     runs-on: >-
@@ -133,7 +132,8 @@ jobs:
         (github.event_name == 'pull_request'
           && github.event.pull_request.head.repo.full_name != github.repository)
         && 'ubuntu-24.04'
-        || vars.SELF_HOSTED_LINUX_RUNNER
+        || (github.actor == github.repository_owner && vars.SELF_HOSTED_LINUX_RUNNER)
+        || 'ubuntu-24.04'
       }}
     timeout-minutes: 40
     steps:
@@ -164,8 +164,7 @@ jobs:
           (github.event_name == 'pull_request'
             && github.event.pull_request.head.repo.full_name != github.repository)
           || (github.event_name != 'pull_request_target'
-            && github.actor == github.repository_owner
-            && vars.SELF_HOSTED_LINUX_RUNNER != '')
+            && github.actor == github.repository_owner)
         )
       }}
     runs-on: >-
@@ -173,7 +172,8 @@ jobs:
         (github.event_name == 'pull_request'
           && github.event.pull_request.head.repo.full_name != github.repository)
         && 'ubuntu-24.04'
-        || vars.SELF_HOSTED_LINUX_RUNNER
+        || (github.actor == github.repository_owner && vars.SELF_HOSTED_LINUX_RUNNER)
+        || 'ubuntu-24.04'
       }}
     timeout-minutes: 10
     steps:
@@ -204,8 +204,7 @@ jobs:
           (github.event_name == 'pull_request'
             && github.event.pull_request.head.repo.full_name != github.repository)
           || (github.event_name != 'pull_request_target'
-            && github.actor == github.repository_owner
-            && vars.SELF_HOSTED_LINUX_RUNNER != '')
+            && github.actor == github.repository_owner)
         )
       }}
     runs-on: >-
@@ -213,7 +212,8 @@ jobs:
         (github.event_name == 'pull_request'
           && github.event.pull_request.head.repo.full_name != github.repository)
         && 'ubuntu-24.04'
-        || vars.SELF_HOSTED_LINUX_RUNNER
+        || (github.actor == github.repository_owner && vars.SELF_HOSTED_LINUX_RUNNER)
+        || 'ubuntu-24.04'
       }}
     timeout-minutes: 30
     steps:

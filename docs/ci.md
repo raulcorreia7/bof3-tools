@@ -1,13 +1,13 @@
 # CI runners
 
-CI runs on self-hosted Linux x64 runners selected through repository variables. GitHub-hosted
-runners are only a fallback for untrusted fork pull requests.
+CI prefers self-hosted Linux x64 runners selected through repository variables. GitHub-hosted
+runners cover fork pull requests and owner runs when no self-hosted runner variable is set.
 
 ## Runner policy
 
-- Trusted runs (`push`, `workflow_dispatch`, reusable `workflow_call`) use
-  `vars.SELF_HOSTED_LINUX_RUNNER`; an unset variable skips the job instead of falling back silently
-  to GitHub-hosted.
+- Repository-owner runs use `vars.SELF_HOSTED_LINUX_RUNNER` when set and otherwise fall back to
+  `ubuntu-24.04`; arm64 release builds use `vars.SELF_HOSTED_LINUX_ARM64_RUNNER` or
+  `ubuntu-24.04-arm`.
 - Pull requests from forks run on `ubuntu-24.04` and never reach a self-hosted runner.
 - Third-party actions stay pinned to a full commit SHA.
 

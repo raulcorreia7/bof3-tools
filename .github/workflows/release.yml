@@ -19,8 +19,7 @@ env:
 
 jobs:
   nightly-check:
-    if: vars.SELF_HOSTED_LINUX_RUNNER != ''
-    runs-on: ${{ vars.SELF_HOSTED_LINUX_RUNNER }}
+    runs-on: ${{ (github.actor == github.repository_owner && vars.SELF_HOSTED_LINUX_RUNNER) || 'ubuntu-24.04' }}
     timeout-minutes: 5
     outputs:
       run: ${{ steps.check.outputs.run }}
@@ -43,8 +42,8 @@ jobs:
 
   build:
     needs: nightly-check
-    if: needs.nightly-check.outputs.run == 'true' && vars.SELF_HOSTED_LINUX_RUNNER != ''
-    runs-on: ${{ vars.SELF_HOSTED_LINUX_RUNNER }}
+    if: needs.nightly-check.outputs.run == 'true'
+    runs-on: ${{ (github.actor == github.repository_owner && vars.SELF_HOSTED_LINUX_RUNNER) || 'ubuntu-24.04' }}
     timeout-minutes: 45
     env:
       PLATFORM: linux-x86_64
@@ -78,8 +77,8 @@ jobs:
 
   build-linux-arm64:
     needs: nightly-check
-    if: needs.nightly-check.outputs.run == 'true' && vars.SELF_HOSTED_LINUX_ARM64_RUNNER != ''
-    runs-on: ${{ vars.SELF_HOSTED_LINUX_ARM64_RUNNER }}
+    if: needs.nightly-check.outputs.run == 'true'
+    runs-on: ${{ (github.actor == github.repository_owner && vars.SELF_HOSTED_LINUX_ARM64_RUNNER) || 'ubuntu-24.04-arm' }}
     timeout-minutes: 45
     env:
       PLATFORM: linux-aarch64
@@ -122,12 +121,11 @@ jobs:
   release:
     if: >-
       ${{
-        vars.SELF_HOSTED_LINUX_RUNNER != ''
-        && (startsWith(github.ref, 'refs/tags/v')
-          || (github.event_name == 'schedule' && needs.nightly-check.outputs.run == 'true'))
+        startsWith(github.ref, 'refs/tags/v')
+        || (github.event_name == 'schedule' && needs.nightly-check.outputs.run == 'true')
       }}
     needs: [nightly-check, ci, build, build-linux-arm64]
-    runs-on: ${{ vars.SELF_HOSTED_LINUX_RUNNER }}
+    runs-on: ${{ (github.actor == github.repository_owner && vars.SELF_HOSTED_LINUX_RUNNER) || 'ubuntu-24.04' }}
     timeout-minutes: 10
     permissions:
       contents: write
