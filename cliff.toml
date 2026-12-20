@@ -1,5 +1,5 @@
-# git-cliff: drafts CHANGELOG bullets from conventional commits (`make changelog`) and suggests the
-# next version (`git cliff --bumped-version`). Curate the draft into CHANGELOG.md in player's words.
+# git-cliff: drafts CHANGELOG bullets from conventional commits (`git cliff --unreleased`) and
+# suggests the next version (`git cliff --bumped-version`). Curate the draft into CHANGELOG.md.
 [changelog]
 header = ""
 body = """

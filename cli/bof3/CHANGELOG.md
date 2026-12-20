@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 1.3.0
+
+### Highlights
+
+- Updated the shared player dependencies to `bof3-player` 0.1.6.
+- Release builds fall back to GitHub-hosted Linux x86_64 and arm64 runners when self-hosted
+  runner variables are unset.
+
 ## 1.2.0
 
 ### Highlights
