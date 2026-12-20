@@ -7,9 +7,9 @@
 
 ## Context
 
-- `bof3-tools` depends on `bof3-player` by git tag. The pin is `v0.1.3`. Every player change
-  needs a tag, then a bump in `Cargo.toml` and `deny.toml` of `bof3-tools`, then a submodule pin
-  in `decomp`.
+- `bof3-tools` depends on `bof3-player` crates pinned by git revision. The pin is revision
+  `b3ede14` (version 0.1.6) in `Cargo.toml`. Every player change needs a new revision, then a bump
+  in `Cargo.toml` and `deny.toml` of `bof3-tools`, then a submodule pin in `decomp`.
 - The two repositories have two lockfiles, two MSRVs (1.99 in `bof3-tools`, 1.88 in
   `bof3-player`), two `[workspace.lints]` tables and two `deny.toml` files.
 - `emi` (player, the container table and cue records) is wrapped by `bof3-emi` (tools) with a
@@ -47,9 +47,9 @@ uses and keeps two lockfiles. C (a bot that bumps the tag) keeps the split.
 - The player keeps gpui and its vendored patches, with the exact pin `gpui = "=0.2.2"`. The exact
   pin stays because gpui 0.x changes its API between releases and both patches below target the
   versions that 0.2.2 resolves.
-- Until the repository merge, `bof3-tools` gets the same patches from the `bof3-player` git tag
-  (`[patch.crates-io]` entries pointing at the tagged repository), so the vendored sources are not
-  copied twice. After the merge, `vendor/` lives once at the root of `bof3-rs`.
+- Until the repository merge, `bof3-tools` gets the same patches from the pinned `bof3-player`
+  revision (`[patch.crates-io]` entries pointing at the repository revision), so the vendored
+  sources are not copied twice. After the merge, `vendor/` lives once at the root of `bof3-rs`.
 
 Rejected: A (egui for both) would remove the vendored crates and most advisory ignores, and was
 the draft's recommendation; the owner chose gpui. C (keep both) keeps two GUI trees.
@@ -83,7 +83,7 @@ gpui upgrade re-checks the whole list.
   format tags and the window icon.
 - `bof3-tools` CI needs the gpui system libraries on Linux, as the player CI does, and the eframe
   advisory ignores (AccessKit's zbus crates) become the gpui ones listed above.
-- Releases move from `v0.1.x` tags on `bof3-player` and `bof3-tools` to one tag on `bof3-rs`.
+- Releases move from separate `bof3-player` and `bof3-tools` tags to one tag on `bof3-rs`.
   `bof3-player` and `bof3-tools` are archived after `bof3-rs` is live and `decomp` pins it.
 - Creating `bof3-rs` and archiving the old repositories need a separate owner go-ahead.
 - Risk: asset bytes are covered by the `bof3-assets` tests; the GUIs and the player render path

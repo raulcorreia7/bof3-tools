@@ -24,6 +24,7 @@ version is exercised as before.
 
 ## Release targets
 
-`release.yml` builds `linux-x86_64` on `SELF_HOSTED_LINUX_RUNNER` and `linux-aarch64` on
-`SELF_HOSTED_LINUX_ARM64_RUNNER`. The draft release job runs only when both variables are configured
-and both builds succeed.
+`release.yml` builds `linux-x86_64` on `SELF_HOSTED_LINUX_RUNNER` or `ubuntu-24.04` and
+`linux-aarch64` on `SELF_HOSTED_LINUX_ARM64_RUNNER` or `ubuntu-24.04-arm`. The draft release job
+runs on `v*` tags or the nightly schedule after CI and both builds succeed; it is not gated on the
+runner variables because each build falls back to GitHub-hosted when its variable is empty.
