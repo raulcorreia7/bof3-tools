@@ -16,7 +16,7 @@ repository, which supplies the audio, disc and bundled-names libraries.
 | `bof3` | The `bof3` command line; argument parsing and printing only. |
 | `bof3-editor` | The `bof3-edit` desktop asset editor ([editor](editor.md)). |
 
-Every first-party crate is MIT; `cargo deny check` keeps dependencies permissive. The container
+Every first-party crate is MITNC-1.0; `cargo deny check` keeps dependencies permissive. The container
 layout is in the [EMI format](https://raulcorreia7.github.io/bof3-wiki/formats/emi/). The
 PlayStation formats inside the entries (VAB, SEP, VRAM, CLUT) are in
 [psx-formats](https://github.com/raulcorreia7/bof3-player/blob/main/docs/crates.md#psx-formats).

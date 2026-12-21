@@ -51,8 +51,8 @@ Keep docs, comments and commit messages direct, in present tense, explaining wha
 
 ## License
 
-Contributions are under the repository's [MIT license](LICENSE). Do not submit code you did not
-write or cannot license.
+Contributions are under the repository's [MITNC-1.0 license](LICENSE). Do not submit code you
+did not write or cannot license.
 
 ## Worktrees, branches, and engineering rules
 

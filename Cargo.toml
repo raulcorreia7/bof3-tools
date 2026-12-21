@@ -4,7 +4,7 @@
 #   cli/     command lines: argument parsing and printing only
 #   gui/     the asset editor
 #
-# Every first-party crate is MIT (LICENSE). `cargo deny check` keeps dependencies permissive.
+# Every first-party crate is MITNC-1.0 (LICENSE). `cargo deny check` keeps dependencies permissive.
 [workspace]
 resolver = "3"
 members = [
@@ -28,7 +28,7 @@ taffy = { git = "https://github.com/raulcorreia7/bof3-player.git", rev = "b3ede1
 [workspace.package]
 edition = "2024"
 rust-version = "1.100"
-license = "MIT"
+license = "LicenseRef-MITNC-1.0"
 repository = "https://github.com/raulcorreia7/bof3-tools"
 keywords = ["breath-of-fire", "playstation", "psx", "disc", "modding"]
 categories = ["command-line-utilities", "game-development", "parser-implementations"]
