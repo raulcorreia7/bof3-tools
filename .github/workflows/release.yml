@@ -49,39 +49,6 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
-  build-linux-arm64:
-    runs-on: ${{ (github.actor == github.repository_owner && vars.SELF_HOSTED_LINUX_ARM64_RUNNER) || 'ubuntu-24.04-arm' }}
-    timeout-minutes: 45
-    env:
-      PLATFORM: linux-aarch64
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install Linux dependencies
-        if: runner.environment != 'self-hosted'
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libfontconfig1-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libvulkan-dev
-      - if: runner.environment != 'self-hosted'
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - name: Build
-        run: cargo build --release --locked -p bof3 -p bof3-editor
-      - name: Package
-        shell: bash
-        run: |
-          set -euo pipefail
-          name="bof3-${PLATFORM}"
-          mkdir -p "$name" dist
-          cp target/release/bof3 target/release/bof3-edit "$name/"
-          cp README.md LICENSE NOTICE "$name/"
-          tar -czf "dist/${name}.tar.gz" "$name"
-          cd dist
-          sha256sum "${name}.tar.gz" > "${name}.tar.gz.sha256"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: linux-aarch64
-          path: dist/*
-          if-no-files-found: error
-
   ci:
     permissions:
       contents: read
@@ -90,7 +57,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [ci, build, build-linux-arm64]
+    needs: [ci, build]
     runs-on: ${{ (github.actor == github.repository_owner && vars.SELF_HOSTED_LINUX_RUNNER) || 'ubuntu-24.04' }}
     timeout-minutes: 10
     permissions:
