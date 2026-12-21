@@ -53,3 +53,15 @@ Keep docs, comments and commit messages direct, in present tense, explaining wha
 
 Contributions are under the repository's [MIT license](LICENSE). Do not submit code you did not
 write or cannot license.
+
+## Worktrees, branches, and engineering rules
+
+- Work in your own topic branch and Git worktree (`git worktree add ../bof3-tools-<topic> -b <topic>`),
+  not in a shared checkout of `main` or `enhanced`.
+- Retail game fixes belong in `bof3-decomp` `main` via pull request first, then sync through
+  `enhanced` into the ports. Mods target Enhanced; pack sources are in `bof3-modpacks` and
+  releases in `bof3-mods`.
+- Keep boundaries explicit, interfaces shallow, modules small and cohesive, and subsystems
+  composable and replaceable at named seams. Use explicit state machines/data tables, validate
+  extension points, use simple domain-facing names without unnecessary `Bof3`/`BOF3_` prefixes,
+  and test observable behavior with small deterministic tests.
