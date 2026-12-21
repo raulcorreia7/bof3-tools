@@ -3,6 +3,9 @@
 [![Release](https://github.com/raulcorreia7/bof3-tools/actions/workflows/release.yml/badge.svg)](https://github.com/raulcorreia7/bof3-tools/actions/workflows/release.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
+**BOF3 projects:** [Workspace](https://github.com/raulcorreia7/bof3) · [Decompilation](https://github.com/raulcorreia7/bof3-decomp) · [Classic](https://github.com/raulcorreia7/bof3-classic) · [Enhanced](https://github.com/raulcorreia7/bof3-enhanced) · [Downloads](https://github.com/raulcorreia7/bof3-downloads)
+[Tools](https://github.com/raulcorreia7/bof3-tools) · [Player](https://github.com/raulcorreia7/bof3-player) · [Studio](https://github.com/raulcorreia7/bof3-studio) · [Mod packs](https://github.com/raulcorreia7/bof3-modpacks) · [Mod releases](https://github.com/raulcorreia7/bof3-mods) · [OpenBOF](https://github.com/raulcorreia7/openbof3) · [Wiki](https://github.com/raulcorreia7/bof3-wiki) · [Status](https://github.com/raulcorreia7/bof3-status) · [Remaster toolkit](https://github.com/raulcorreia7/bof3/tree/main/remaster-assets)
+
 Disc and asset tools for the US PlayStation release of *Breath of Fire III* (`SLUS-00422`): a
 command-line tool (`bof3`), a desktop asset editor (`bof3-edit`), and a C11 ABI library
 (`bof3-ffi`). Use them to pull the game's art, music, maps and text out into open formats, edit
