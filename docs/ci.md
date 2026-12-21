@@ -26,5 +26,6 @@ version is exercised as before.
 
 `release.yml` builds `linux-x86_64` on `SELF_HOSTED_LINUX_RUNNER` or `ubuntu-24.04` and
 `linux-aarch64` on `SELF_HOSTED_LINUX_ARM64_RUNNER` or `ubuntu-24.04-arm`. The draft release job
-runs on `v*` tags or the nightly schedule after CI and both builds succeed; it is not gated on the
-runner variables because each build falls back to GitHub-hosted when its variable is empty.
+runs on `v*` tags after CI and both builds succeed; it is not gated on the runner variables
+because each build falls back to GitHub-hosted when its variable is empty. Release notes come
+from the matching `CHANGELOG.md` section, and every release publishes `SHA256SUMS.txt`.

@@ -1,12 +1,12 @@
-# git-cliff: drafts CHANGELOG bullets from conventional commits (`git cliff --unreleased`) and
-# suggests the next version (`git cliff --bumped-version`). Curate the draft into CHANGELOG.md.
+# git-cliff: drafts Keep a Changelog entries from Conventional Commits.
+# Run: git cliff --unreleased --strip all  (or `make changelog`).
 [changelog]
 header = ""
 body = """
 {% for group, commits in commits | group_by(attribute="group") %}
 ### {{ group | striptags | trim }}
 {% for commit in commits %}
-- {% if commit.breaking %}**Breaking:** {% endif %}{% if commit.scope %}`{{ commit.scope }}` {% endif %}{{ commit.message | upper_first }} ({{ commit.id | truncate(length=10, end="") }})
+- {% if commit.breaking %}**Breaking:** {% endif %}{{ commit.message | upper_first }}{% if commit.scope %} (`{{ commit.scope }}`){% endif %} ({{ commit.id | truncate(length=7, end="") }})
 {%- endfor %}
 {% endfor %}
 """
@@ -14,13 +14,15 @@ trim = true
 
 [git]
 conventional_commits = true
-filter_unconventional = false
+filter_unconventional = true
 split_commits = false
 commit_parsers = [
   { message = "^feat", group = "<!-- 0 -->Added" },
   { message = "^perf", group = "<!-- 1 -->Changed" },
-  { message = "^[Rr]evert", group = "<!-- 2 -->Removed" },
-  { message = "^fix", group = "<!-- 3 -->Fixed" },
+  { message = "^deprecat", group = "<!-- 2 -->Deprecated" },
+  { message = "^revert", group = "<!-- 3 -->Removed" },
+  { message = "^fix", group = "<!-- 4 -->Fixed" },
+  { message = "^security", group = "<!-- 5 -->Security" },
   { message = "^(build|chore|ci|docs|refactor|style|test)", skip = true },
   { message = "^Merge", skip = true },
   { message = ".*", group = "<!-- 1 -->Changed" },

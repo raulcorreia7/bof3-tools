@@ -1,18 +1,29 @@
 # Changelog
 
-## Unreleased
+All notable changes to Tools are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and versions follow
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## 1.3.0
+## [Unreleased]
 
-### Highlights
+### Changed
+
+- Retired the moving `nightly` tag and scheduled nightly release. Release builds run from
+  version tags and ship `SHA256SUMS.txt`.
+- Normalized release notes and added tag, version, and changelog validation to the release
+  workflow.
+
+## [1.3.0] - 2026-12-20
+
+### Changed
 
 - Updated the shared player dependencies to `bof3-player` 0.1.6.
 - Release builds fall back to GitHub-hosted Linux x86_64 and arm64 runners when self-hosted
   runner variables are unset.
 
-## 1.2.0
+## [1.2.0] - 2026-12-17
 
-### Highlights
+### Added
 
 - A new MIT-licensed `bof3-ffi` crate ships a 64-symbol C11 ABI (`include/bof3_tools.h`) over the
   disc, EMI, format, catalog and asset decoders: opaque handles, thread-local errors,
@@ -20,9 +31,9 @@
 - Texture joins pair the Fairy Village portraits with `COMMU02B.EMI` and the Fairy Casino cards
   with `COMMU02.EMI`, matching the game's own texture sites (240 joined textures, 972 rows).
 
-## 1.1.0
+## [1.1.0] - 2026-12-15
 
-### Highlights
+### Added
 
 - `bof3-edit`, a desktop asset editor, ships beside `bof3`. Edits go to a project folder; your dump
   stays untouched.
@@ -34,31 +45,27 @@
 
 ### Changed
 
-- Audio exports use catalog IDs. The tools no longer embed the player’s names file.
+- Audio exports use catalog IDs. The tools no longer embed the player's names file.
 - Converting a changed file back can lose data. A SoundFont or WAV round trip does not return the
   original sound bank or sample, and `emi pack` without `-J` drops entry types and load addresses.
   See the round trip table in `docs/assets.md`.
 
-### Before you use it
+> **Before you use it:** Use your own dump of the US disc (`SLUS-00422`), a Redump-verified CUE
+> sheet and its two BIN tracks. Lowering a level with `save set-level` rebuilds the stats, so
+> bonuses from earlier masters and stat items are lost. It writes only with `--lossy`.
+> `save set-level` copies the card to a `.bak` beside it before editing in place. Keep your own
+> backup too.
 
-- Use your own dump of the US disc (`SLUS-00422`): a Redump-verified CUE sheet and its two BIN
-  tracks.
-- Lowering a level with `save set-level` rebuilds the stats, so bonuses from earlier masters and
-  stat items are lost. It writes only with `--lossy`.
-- `save set-level` copies the card to a `.bak` beside it before editing in place. Keep your own
-  backup too.
+## [1.0.0] - 2026-12-14
 
-## 1.0.0
+### Added
 
-One `bof3` binary with `disc`, `emi` and `assets` subcommands. The audio player is `bof3player`.
-
-### Assets
-
+- One `bof3` binary with `disc`, `emi` and `assets` subcommands. The audio player is `bof3player`.
 - `assets extract --audio-format wav|flac|ogg` (default `wav`) renders every playable music,
   sample, XA and CD-DA item in that container; `assets.jsonl` names the chosen extension. Music is
   rendered as audio, with its `.mid` beside it; its `.seq` stays among the stored bytes.
 
-### Migration
+### Changed
 
 | Removed | Replacement |
 | --- | --- |
