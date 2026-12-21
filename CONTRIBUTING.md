@@ -49,6 +49,12 @@ Do not commit game data, disc images, extracted assets, game text or build outpu
 
 Keep docs, comments and commit messages direct, in present tense, explaining what and why.
 
+## Release cadence
+
+Accumulate user-visible changes and cut substantial releases when a meaningful batch is ready.
+Avoid one-change minor or patch releases unless urgent (security, data loss, or a critical
+regression). Keep versions and changelogs coherent per repository.
+
 ## License
 
 Contributions are under the repository's [MITNC-1.0 license](LICENSE). Do not submit code you
