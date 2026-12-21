@@ -33,14 +33,11 @@ nothing about retail data. Run `make check-retail` with both set: any skip fails
 Docs, comments, commit messages and pull requests use present tense, describe what and why instead of how, use the game developer's own terms, and keep prose direct.
 Comments say what, never how: one line, only where a name cannot say it.
 
-## Workspace and engineering rules
+## Workspace, branches, and mods
 
 - Work in your own topic branch and worktree; never edit a shared `main` or `enhanced` checkout
   as a workspace.
 - Retail game fixes go to `bof3-decomp` `main` as a pull request first, then sync through
   `enhanced` into Enhanced and Classic. Mods target Enhanced; pack sources live in
   `bof3-modpacks` and releases in `bof3-mods`.
-- Keep boundaries explicit, interfaces shallow, and modules small and cohesive; make
-  subsystems composable and replaceable at named seams. Use explicit state machines/data
-  tables for lifecycle, validate extension points, use simple domain names without
-  unnecessary `Bof3`/`BOF3_` prefixes, and test observable behavior deterministically.
+- Follow [CONTRIBUTING.md](CONTRIBUTING.md) for engineering rules and checks.

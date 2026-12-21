@@ -1,5 +1,5 @@
 # git-cliff: drafts Keep a Changelog entries from Conventional Commits.
-# Run: git cliff --unreleased --strip all  (or `make changelog`).
+# Run: git cliff --unreleased --strip all.
 [changelog]
 header = ""
 body = """
