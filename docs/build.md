@@ -36,12 +36,12 @@ cd bof3-tools
 make build
 ```
 
-`make build` compiles the release workspace and links `bof3` and `bof3-edit` into `bin/`. To build
-only the command-line tool or the C11 FFI library:
+`make build` compiles `bof3` and `bof3-edit` and links them into `bin/`. To build only the
+command-line tool or the C11 FFI library:
 
 ```sh
 cargo build --release --locked -p bof3
-cargo build --release --locked -p bof3-ffi
+make build-ffi   # or: cargo build --release --locked -p bof3-ffi
 ```
 
 Building `bof3-ffi` produces the shared and static libraries (`libbof3_ffi.so` and `libbof3_ffi.a`
