@@ -1,7 +1,43 @@
-# Asset editor coverage
+# Asset editor and modern studio (`bof3-edit`)
 
 What `bof3-studio` (`gui/bof3-studio`, binary `bof3-edit`) offers for each EMI entry format that
-`bof3_formats::classify` knows. The row is
+`bof3_formats::classify` knows.
+
+## Potato-fast cross-platform Studio (default)
+
+By default, `bof3-edit` runs with zero GPU or Vulkan requirement:
+
+```sh
+# Launch the local HTTP/Canvas2D Artist Studio (opens on any OS/browser)
+bin/bof3-edit serve --disc build/disc --workspace my-workspace --open
+
+# Convert legacy EMI/TIM archives into a SHA-256 content-addressed deduplicated workspace
+bin/bof3-edit export build/disc my-workspace
+
+# Audit or compact orphan blobs in the deduplicated workspace
+bin/bof3-edit dedup my-workspace --compact
+
+# Author an unrestricted modern spritesheet (zero 16-color, VRAM, or frame caps)
+bin/bof3-edit spritesheet new my-workspace/sprites/ryu_hd ryu_hd 256 256 30 16
+
+# Generate ComfyUI API prompt JSON or chaiNNer .chn batch templates
+bin/bof3-edit workflow comfyui upscale input.png 4x-AnimeSharp.pth
+bin/bof3-edit workflow chainner pbr_maps assets/ model.pth
+
+# Export the workspace directly into a schema = 1 .pk4 mod pack (blocks 60fps opening movies)
+bin/bof3-edit pack my-workspace dist/custom-pack.pk4 custom-pack "Custom Pack" 1.0.0
+```
+
+## Optional native GPUI window
+
+To include the optional native Vulkan GPUI desktop window (`bin/bof3-edit gui DISC_DIR PROJECT_DIR`),
+build with `--features gpui`:
+
+```sh
+cargo build --release --locked -p bof3-studio --features gpui
+```
+
+The row is
 finished when it has a view, an edit where the format allows one, a byte-exact save, and a test that
 proves the round trip, or a stated reason why one of them is missing.
 

@@ -17,24 +17,25 @@ bof3-catalog.workspace = true
 bof3-emi = { workspace = true, features = ["std"] }
 bof3-formats.workspace = true
 bof3-assets.workspace = true
-bof3-observe.workspace = true
 bof3player = { workspace = true, features = ["std"] }
 psx-formats = { workspace = true, features = ["std"] }
+serde.workspace = true
 serde_json.workspace = true
-gpui.workspace = true
-psx-render.workspace = true
-# The frame type gpui paints a rendered image from.
-image.workspace = true
-cpal.workspace = true
-rubato.workspace = true
+sha2.workspace = true
+toml = { workspace = true, features = ["display"] }
+gpui = { workspace = true, optional = true }
+psx-render = { workspace = true, optional = true }
+# Image encoding/decoding for PNG textures and spritesheets.
+image = { workspace = true, features = ["png"] }
+cpal = { workspace = true, optional = true }
+rubato = { workspace = true, optional = true }
 
 [features]
-default = ["gles"]
-# Draws the area view through offscreen OpenGL ES when a context opens; the software path always builds.
-gles = ["psx-render/gles"]
+default = []
+# Draws the area view through offscreen OpenGL ES when gpui is enabled.
+gles = ["dep:psx-render", "psx-render/gles"]
+# Optional native GPUI desktop window (requires Vulkan).
+gpui = ["dep:gpui", "dep:psx-render", "dep:cpal", "dep:rubato"]
 
 [lints]
 workspace = true
-
-[dev-dependencies]
-gpui = { workspace = true, features = ["test-support"] }
