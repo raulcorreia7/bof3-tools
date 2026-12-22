@@ -14,16 +14,9 @@ fn main() {
         .split("[[package]]")
         .find(|package| package.lines().any(|line| line.trim() == format!("name = \"{MACHINE}\"")))
         .and_then(|package| {
-            let source_rev = package
-                .lines()
-                .find_map(|line| line.trim().strip_prefix("source = \""))
-                .and_then(|source| source.trim_end_matches('"').rsplit_once('#').map(|(_, revision)| revision.to_string()));
-            source_rev.or_else(|| {
-                package
-                    .lines()
-                    .find_map(|line| line.trim().strip_prefix("version = \""))
-                    .map(|version| format!("workspace-{}", version.trim_end_matches('"')))
-            })
+            let source_rev =
+                package.lines().find_map(|line| line.trim().strip_prefix("source = \"")).and_then(|source| source.trim_end_matches('"').rsplit_once('#').map(|(_, revision)| revision.to_string()));
+            source_rev.or_else(|| package.lines().find_map(|line| line.trim().strip_prefix("version = \"")).map(|version| format!("workspace-{}", version.trim_end_matches('"'))))
         })
         .unwrap_or_default();
     println!("cargo:rustc-env=BOF3_PLAYER_REVISION={revision}");

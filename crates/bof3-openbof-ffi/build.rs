@@ -2,15 +2,12 @@ use std::path::PathBuf;
 use std::process::Command;
 
 fn pkg_config_libdir() -> PathBuf {
-    let output = Command::new("pkg-config")
-        .args(["--variable=libdir", "openbof_ffi"])
-        .output()
-        .unwrap_or_else(|err| {
-            panic!(
-                "feature `live-ffi` requires OPENBOF_FFI_DIR or pkg-config (`openbof_ffi`); \
+    let output = Command::new("pkg-config").args(["--variable=libdir", "openbof_ffi"]).output().unwrap_or_else(|err| {
+        panic!(
+            "feature `live-ffi` requires OPENBOF_FFI_DIR or pkg-config (`openbof_ffi`); \
                  failed to execute pkg-config: {err}"
-            )
-        });
+        )
+    });
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -45,10 +42,7 @@ fn main() {
     };
 
     if !ffi_dir.is_dir() {
-        panic!(
-            "OpenBOF FFI library directory does not exist or is not a directory: {}",
-            ffi_dir.display()
-        );
+        panic!("OpenBOF FFI library directory does not exist or is not a directory: {}", ffi_dir.display());
     }
 
     #[cfg(target_os = "linux")]
@@ -59,10 +53,7 @@ fn main() {
     let expected = ffi_dir.join("openbof_ffi.lib");
 
     if !expected.is_file() {
-        panic!(
-            "expected OpenBOF FFI library not found at {}",
-            expected.display()
-        );
+        panic!("expected OpenBOF FFI library not found at {}", expected.display());
     }
 
     println!("cargo::rustc-link-search=native={}", ffi_dir.display());

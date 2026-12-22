@@ -13,21 +13,14 @@ fn golden_dir() -> Option<PathBuf> {
 }
 
 fn run_bof3(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_bof3"))
-        .args(args)
-        .output()
-        .expect("bof3 executes")
+    Command::new(env!("CARGO_BIN_EXE_bof3")).args(args).output().expect("bof3 executes")
 }
 
 fn assert_ok(args: &[&str]) -> String {
     let out = run_bof3(args);
     let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
     let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
-    assert!(
-        out.status.success(),
-        "bof3 {args:?} exited {:?}\nstdout:\n{stdout}\nstderr:\n{stderr}",
-        out.status.code()
-    );
+    assert!(out.status.success(), "bof3 {args:?} exited {:?}\nstdout:\n{stdout}\nstderr:\n{stderr}", out.status.code());
     stdout
 }
 
@@ -45,11 +38,7 @@ fn openbof_verify_memcard_golden() {
     assert!(blank_out.contains("occupied_slots: 0"), "{blank_out}");
 
     let one_slot = dir.join("memcard_one_slot.mcr");
-    let one_out = assert_ok(&[
-        "openbof-verify",
-        "memcard",
-        one_slot.to_str().expect("utf8 path"),
-    ]);
+    let one_out = assert_ok(&["openbof-verify", "memcard", one_slot.to_str().expect("utf8 path")]);
     assert!(one_out.contains("abi_version: 2"), "{one_out}");
     assert!(one_out.contains("valid: true"), "{one_out}");
     assert!(one_out.contains("occupied_slots: 1"), "{one_out}");
@@ -96,12 +85,7 @@ fn openbof_verify_vab_golden() {
 
     let vh = dir.join("synthetic.vh");
     let vb = dir.join("synthetic.vb");
-    let out = assert_ok(&[
-        "openbof-verify",
-        "vab",
-        vh.to_str().expect("utf8 path"),
-        vb.to_str().expect("utf8 path"),
-    ]);
+    let out = assert_ok(&["openbof-verify", "vab", vh.to_str().expect("utf8 path"), vb.to_str().expect("utf8 path")]);
     assert!(out.contains("abi_version: 2"), "{out}");
     assert!(out.contains("version: 7"), "{out}");
     assert!(out.contains("samples: 1"), "{out}");

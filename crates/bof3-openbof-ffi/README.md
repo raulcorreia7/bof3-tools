@@ -27,7 +27,7 @@ Canonical native retail format parsing and PlayStation memory card codecs live i
   `pkg-config --variable=libdir openbof_ffi` (using `PKG_CONFIG_PATH`, zero extra crate deps). It
   verifies `libopenbof_ffi.so` (`.dylib` on macOS, `openbof_ffi.lib` on Windows) exists and sets
   `rustc-link-search`, `rustc-link-lib`, and `-Wl,-rpath` on Unix.
-- **CMake**: the `openbof3` `FFI` install component provides `OpenBOFFFIConfig.cmake` under
+- **CMake**: the OpenBOF `FFI` install component provides `OpenBOFFFIConfig.cmake` under
   `share/cmake/OpenBOFFFI`, exporting `OpenBOF::FFI` (in-tree alias: `openbof::ffi`).
 - **pkg-config**: the install component also provides `<libdir>/pkgconfig/openbof_ffi.pc`; set
   `PKG_CONFIG_PATH` to that directory to query `openbof_ffi`.

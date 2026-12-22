@@ -100,7 +100,7 @@ distribution; `make doctor` shows what is missing for the Make targets.
   vulnerability.
 
 Related projects: [bof3-player](https://github.com/raulcorreia7/bof3-player) and
-[bof3-studio](https://github.com/raulcorreia7/bof3-studio) (both integrated into this unified
+[bof3-studio](gui/bof3-studio) (both integrated into this unified
 workspace), [bof3-wiki](https://raulcorreia7.github.io/bof3-wiki/) documents the file formats,
 [bof3-decomp](https://github.com/raulcorreia7/bof3-decomp) uses `bof3` to rebuild a matching disc,
 [bof3-classic](https://github.com/raulcorreia7/bof3-classic) is the classic PC port, and

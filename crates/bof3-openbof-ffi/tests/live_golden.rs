@@ -4,19 +4,11 @@ use std::path::PathBuf;
 
 use bof3_formats::save;
 use bof3_openbof_ffi::{
-    ABI_VERSION, MEMCARD_BLOCK_SIZE, MEMCARD_FRAME_SIZE, MEMCARD_SIZE, MEMCARD_SLOT_COUNT, TimMode,
-    abi_version, emi_entry_info, emi_extract_entry, emi_inspect, memcard_format_blank,
-    memcard_frame_checksum, memcard_read_slot, memcard_validate, memcard_write_slot,
-    tim_decode_rgba8, tim_inspect, vab_decode_sample_pcm16, vab_inspect, vab_sample_info,
+    ABI_VERSION, MEMCARD_BLOCK_SIZE, MEMCARD_FRAME_SIZE, MEMCARD_SIZE, MEMCARD_SLOT_COUNT, TimMode, abi_version, emi_entry_info, emi_extract_entry, emi_inspect, memcard_format_blank,
+    memcard_frame_checksum, memcard_read_slot, memcard_validate, memcard_write_slot, tim_decode_rgba8, tim_inspect, vab_decode_sample_pcm16, vab_inspect, vab_sample_info,
 };
-use emi::{
-    Archive as EmiArchive, HEADER_SIZE as EMI_HEADER_SIZE, MAGIC as EMI_MAGIC,
-    SECTOR_SIZE as EMI_SECTOR_SIZE, TOC_ENTRY_SIZE as EMI_TOC_ENTRY_SIZE,
-};
-use psx_formats::adpcm::{
-    BLOCK_BYTES as ADPCM_BLOCK_BYTES, BLOCK_SAMPLES as ADPCM_BLOCK_SAMPLES, State as AdpcmState,
-    decode_block as adpcm_decode_block,
-};
+use emi::{Archive as EmiArchive, HEADER_SIZE as EMI_HEADER_SIZE, MAGIC as EMI_MAGIC, SECTOR_SIZE as EMI_SECTOR_SIZE, TOC_ENTRY_SIZE as EMI_TOC_ENTRY_SIZE};
+use psx_formats::adpcm::{BLOCK_BYTES as ADPCM_BLOCK_BYTES, BLOCK_SAMPLES as ADPCM_BLOCK_SAMPLES, State as AdpcmState, decode_block as adpcm_decode_block};
 use psx_formats::gfx::clut::word_to_view;
 use psx_formats::gfx::tim::{Block as TimBlock, File as TimFile, ID as TIM_ID, Mode as PsxTimMode};
 use psx_formats::vab::{Bank as VabBank, BankProgram, Program, Tone, encode_bank};
@@ -30,9 +22,7 @@ fn golden_dir() -> Option<PathBuf> {
 }
 
 fn ps1_frame_xor(frame: &[u8]) -> u8 {
-    frame[..MEMCARD_FRAME_SIZE - 1]
-        .iter()
-        .fold(0u8, |acc, &byte| acc ^ byte)
+    frame[..MEMCARD_FRAME_SIZE - 1].iter().fold(0u8, |acc, &byte| acc ^ byte)
 }
 
 fn assert_memcard_directory_parity(card: &[u8], label: &str) {
@@ -49,11 +39,7 @@ fn assert_memcard_directory_parity(card: &[u8], label: &str) {
         let cpp_sum = memcard_frame_checksum(frame).expect("frame checksum");
         let rust_sum = ps1_frame_xor(frame);
         assert_eq!(cpp_sum, rust_sum, "{label}: frame {frame_idx} XOR checksum C++23 vs Rust");
-        assert_eq!(
-            cpp_sum,
-            frame[MEMCARD_FRAME_SIZE - 1],
-            "{label}: frame {frame_idx} checksum matches trailer byte"
-        );
+        assert_eq!(cpp_sum, frame[MEMCARD_FRAME_SIZE - 1], "{label}: frame {frame_idx} checksum matches trailer byte");
     }
 
     // Verify every directory slot metadata field returned by C++23 matches the raw PS1 directory frame.
@@ -64,10 +50,7 @@ fn assert_memcard_directory_parity(card: &[u8], label: &str) {
         let raw_size = u32::from_le_bytes(frame[4..8].try_into().expect("size"));
         let raw_next = u16::from_le_bytes(frame[8..10].try_into().expect("next_block"));
         let raw_name_slice = &frame[0x0A..0x0A + 20];
-        let raw_name_len = raw_name_slice
-            .iter()
-            .position(|&b| b == 0)
-            .unwrap_or(raw_name_slice.len());
+        let raw_name_len = raw_name_slice.iter().position(|&b| b == 0).unwrap_or(raw_name_slice.len());
         let raw_name = String::from_utf8_lossy(&raw_name_slice[..raw_name_len]).into_owned();
         let raw_occupied = u8::from(raw_state != 0xA0 && raw_state != 0xFF && raw_state != u32::MAX);
 
@@ -229,9 +212,7 @@ fn decode_vab_sample_pcm16_rust(vb: &[u8], offset: u64, size: u32) -> Vec<i16> {
     let mut pcm = Vec::with_capacity(blocks * ADPCM_BLOCK_SAMPLES);
     for b in 0..blocks {
         let block_at = start + b * ADPCM_BLOCK_BYTES;
-        let block: &[u8; ADPCM_BLOCK_BYTES] = vb[block_at..block_at + ADPCM_BLOCK_BYTES]
-            .try_into()
-            .expect("16-byte ADPCM block");
+        let block: &[u8; ADPCM_BLOCK_BYTES] = vb[block_at..block_at + ADPCM_BLOCK_BYTES].try_into().expect("16-byte ADPCM block");
         let mut out = [0i16; ADPCM_BLOCK_SAMPLES];
         adpcm_decode_block(block, &mut out, &mut state);
         pcm.extend_from_slice(&out);
@@ -253,20 +234,8 @@ fn synthetic_tim_all_modes_rgba8_parity() {
     clut4_words[19] = 0x7C1F; // row 1 opaque magenta
     let tim4 = TimFile {
         mode: PsxTimMode::Four,
-        clut: Some(TimBlock {
-            x: 0,
-            y: 480,
-            width: 16,
-            height: 2,
-            words: clut4_words,
-        }),
-        image: TimBlock {
-            x: 320,
-            y: 0,
-            width: 1,
-            height: 2,
-            words: vec![0x3210, 0x0123],
-        },
+        clut: Some(TimBlock { x: 0, y: 480, width: 16, height: 2, words: clut4_words }),
+        image: TimBlock { x: 320, y: 0, width: 1, height: 2, words: vec![0x3210, 0x0123] },
     };
     let tim4_bytes = tim4.write();
     for row in 0..2 {
@@ -289,54 +258,19 @@ fn synthetic_tim_all_modes_rgba8_parity() {
         .collect();
     let tim8 = TimFile {
         mode: PsxTimMode::Eight,
-        clut: Some(TimBlock {
-            x: 0,
-            y: 481,
-            width: 256,
-            height: 1,
-            words: clut8_words,
-        }),
-        image: TimBlock {
-            x: 320,
-            y: 16,
-            width: 2,
-            height: 2,
-            words: vec![0x0100, 0xFE02, 0x7F10, 0xFF80],
-        },
+        clut: Some(TimBlock { x: 0, y: 481, width: 256, height: 1, words: clut8_words }),
+        image: TimBlock { x: 320, y: 16, width: 2, height: 2, words: vec![0x0100, 0xFE02, 0x7F10, 0xFF80] },
     };
     let tim8_bytes = tim8.write();
-    assert_eq!(
-        tim_decode_rgba8(&tim8_bytes, 0).expect("decode 8bpp"),
-        decode_tim_rgba8_rust(&tim8, 0),
-        "8bpp RGBA8888 parity"
-    );
+    assert_eq!(tim_decode_rgba8(&tim8_bytes, 0).expect("decode 8bpp"), decode_tim_rgba8_rust(&tim8, 0), "8bpp RGBA8888 parity");
 
     // 15bpp direct color.
-    let tim15 = TimFile {
-        mode: PsxTimMode::Fifteen,
-        clut: None,
-        image: TimBlock {
-            x: 320,
-            y: 32,
-            width: 4,
-            height: 1,
-            words: vec![0x0000, 0x801F, 0x03E0, 0x7FFF],
-        },
-    };
+    let tim15 = TimFile { mode: PsxTimMode::Fifteen, clut: None, image: TimBlock { x: 320, y: 32, width: 4, height: 1, words: vec![0x0000, 0x801F, 0x03E0, 0x7FFF] } };
     let tim15_bytes = tim15.write();
-    assert_eq!(
-        tim_decode_rgba8(&tim15_bytes, 0).expect("decode 15bpp"),
-        decode_tim_rgba8_rust(&tim15, 0),
-        "15bpp RGBA8888 parity"
-    );
+    assert_eq!(tim_decode_rgba8(&tim15_bytes, 0).expect("decode 15bpp"), decode_tim_rgba8_rust(&tim15, 0), "15bpp RGBA8888 parity");
 
     // 24bpp direct color (3 word columns = 2 pixels per row, 2 rows = 4 RGB pixels).
-    let rgb_pixels: &[[u8; 3]] = &[
-        [0x00, 0x00, 0x00],
-        [0xFF, 0x80, 0x10],
-        [0x12, 0x34, 0x56],
-        [0xAB, 0xCD, 0xEF],
-    ];
+    let rgb_pixels: &[[u8; 3]] = &[[0x00, 0x00, 0x00], [0xFF, 0x80, 0x10], [0x12, 0x34, 0x56], [0xAB, 0xCD, 0xEF]];
     let raw_rgb: Vec<u8> = rgb_pixels.iter().flatten().copied().collect();
     let mut tim24_bytes = Vec::new();
     tim24_bytes.extend_from_slice(&TIM_ID.to_le_bytes());
@@ -347,15 +281,8 @@ fn synthetic_tim_all_modes_rgba8_parity() {
     tim24_bytes.extend_from_slice(&3u16.to_le_bytes()); // 3 words * 2 bytes / 3 = 2 pixels wide
     tim24_bytes.extend_from_slice(&2u16.to_le_bytes());
     tim24_bytes.extend_from_slice(&raw_rgb);
-    let expected24_rgba: Vec<u8> = rgb_pixels
-        .iter()
-        .flat_map(|&[r, g, b]| [r, g, b, 0xFF])
-        .collect();
-    assert_eq!(
-        tim_decode_rgba8(&tim24_bytes, 0).expect("decode 24bpp"),
-        (2, 2, expected24_rgba),
-        "24bpp RGBA8888 parity"
-    );
+    let expected24_rgba: Vec<u8> = rgb_pixels.iter().flat_map(|&[r, g, b]| [r, g, b, 0xFF]).collect();
+    assert_eq!(tim_decode_rgba8(&tim24_bytes, 0).expect("decode 24bpp"), (2, 2, expected24_rgba), "24bpp RGBA8888 parity");
 }
 
 #[test]
@@ -370,21 +297,9 @@ fn golden_emi_parity() {
     let emi_rs = EmiArchive::parse(&emi_bytes).expect("parse emi via emi crate");
 
     assert_eq!(emi_rs.version(), emi_cpp.version, "EMI version");
-    assert_eq!(
-        emi_rs.entries().len() as u32,
-        emi_cpp.entry_count,
-        "EMI entry_count"
-    );
-    assert_eq!(
-        EMI_SECTOR_SIZE,
-        u64::from(emi_cpp.sector_size),
-        "EMI sector_size"
-    );
-    assert_eq!(
-        core::str::from_utf8(EMI_MAGIC).expect("EMI_MAGIC utf-8"),
-        emi_cpp.magic_str(),
-        "EMI magic"
-    );
+    assert_eq!(emi_rs.entries().len() as u32, emi_cpp.entry_count, "EMI entry_count");
+    assert_eq!(EMI_SECTOR_SIZE, u64::from(emi_cpp.sector_size), "EMI sector_size");
+    assert_eq!(core::str::from_utf8(EMI_MAGIC).expect("EMI_MAGIC utf-8"), emi_cpp.magic_str(), "EMI magic");
     assert_eq!(emi_cpp.magic_str(), "MATH_TBL");
     assert_eq!(emi_cpp.entry_count, 2);
     assert_eq!(emi_cpp.sector_size, 0x800);
@@ -400,15 +315,13 @@ fn golden_emi_parity() {
         // Rust `emi::Entry` does not store bytes 14..16 of the TOC record; verify `table_unknown`
         // directly against the raw TOC bytes.
         let toc_at = (EMI_HEADER_SIZE + idx as u64 * EMI_TOC_ENTRY_SIZE) as usize;
-        let raw_table_unknown =
-            u16::from_le_bytes(emi_bytes[toc_at + 14..toc_at + 16].try_into().expect("table_unknown"));
+        let raw_table_unknown = u16::from_le_bytes(emi_bytes[toc_at + 14..toc_at + 16].try_into().expect("table_unknown"));
         assert_eq!(raw_table_unknown, e_cpp.table_unknown, "EMI entry {idx} table_unknown");
 
         let payload = emi_rs.payload(&emi_bytes, idx).expect("EMI payload slice");
         assert_eq!(payload.len(), e_cpp.size as usize, "EMI entry {idx} payload len");
 
-        let cpp_payload = emi_extract_entry(&emi_bytes, idx as u32)
-            .expect("emi_extract_entry via openbof_ffi");
+        let cpp_payload = emi_extract_entry(&emi_bytes, idx as u32).expect("emi_extract_entry via openbof_ffi");
         assert_eq!(cpp_payload, payload, "EMI entry {idx} payload bytes");
     }
 }
@@ -432,55 +345,25 @@ fn golden_vab_parity() {
     assert_eq!(vab_cpp.version, 7);
     assert_eq!(bank_rs.id, vab_cpp.id, "VAB id");
     assert_eq!(bank_rs.file_size, vab_cpp.bank_bytes, "VAB bank_bytes / file_size");
-    assert_eq!(
-        bank_rs.header_size() as u32,
-        vab_cpp.header_bytes,
-        "VAB header_bytes"
-    );
-    assert_eq!(
-        bank_rs.body_len() as u32,
-        vab_cpp.body_bytes,
-        "VAB body_bytes"
-    );
-    assert_eq!(
-        u32::from(bank_rs.program_count),
-        vab_cpp.program_blocks,
-        "VAB program_blocks"
-    );
-    assert_eq!(
-        u32::from(bank_rs.declared_tones),
-        vab_cpp.tone_count,
-        "VAB declared_tones vs tone_count"
-    );
-    assert_eq!(
-        u32::from(bank_rs.tone_count),
-        vab_cpp.tone_count,
-        "VAB usable tone_count"
-    );
-    assert_eq!(
-        u32::from(bank_rs.vag_count),
-        vab_cpp.sample_count,
-        "VAB sample_count / vag_count"
-    );
+    assert_eq!(bank_rs.header_size() as u32, vab_cpp.header_bytes, "VAB header_bytes");
+    assert_eq!(bank_rs.body_len() as u32, vab_cpp.body_bytes, "VAB body_bytes");
+    assert_eq!(u32::from(bank_rs.program_count), vab_cpp.program_blocks, "VAB program_blocks");
+    assert_eq!(u32::from(bank_rs.declared_tones), vab_cpp.tone_count, "VAB declared_tones vs tone_count");
+    assert_eq!(u32::from(bank_rs.tone_count), vab_cpp.tone_count, "VAB usable tone_count");
+    assert_eq!(u32::from(bank_rs.vag_count), vab_cpp.sample_count, "VAB sample_count / vag_count");
 
     // Note: `openbof_ffi::VabInfo::adpcm_frames` counts 16-byte SPU ADPCM blocks across the bank body.
-    let rs_adpcm_blocks: u32 = bank_rs
-        .vags
-        .iter()
-        .map(|vag| vag.size / ADPCM_BLOCK_BYTES as u32)
-        .sum();
+    let rs_adpcm_blocks: u32 = bank_rs.vags.iter().map(|vag| vag.size / ADPCM_BLOCK_BYTES as u32).sum();
     assert_eq!(rs_adpcm_blocks, vab_cpp.adpcm_frames, "VAB adpcm_frames (16-byte blocks)");
     assert_eq!(vab_cpp.adpcm_frames, 2);
 
     for sample_index in 1..=u32::from(bank_rs.vag_count) {
         let vag = &bank_rs.vags[sample_index as usize];
-        let (cpp_offset, cpp_size) = vab_sample_info(&vh_bytes, &vb_bytes, sample_index)
-            .expect("vab_sample_info via openbof_ffi");
+        let (cpp_offset, cpp_size) = vab_sample_info(&vh_bytes, &vb_bytes, sample_index).expect("vab_sample_info via openbof_ffi");
         assert_eq!(cpp_offset, u64::from(vag.offset), "VAB sample {sample_index} offset");
         assert_eq!(cpp_size, vag.size, "VAB sample {sample_index} size");
 
-        let cpp_pcm = vab_decode_sample_pcm16(&vh_bytes, &vb_bytes, sample_index)
-            .expect("vab_decode_sample_pcm16 via openbof_ffi");
+        let cpp_pcm = vab_decode_sample_pcm16(&vh_bytes, &vb_bytes, sample_index).expect("vab_decode_sample_pcm16 via openbof_ffi");
         let rs_pcm = decode_vab_sample_pcm16_rust(&vb_bytes, u64::from(vag.offset), vag.size);
         assert_eq!(cpp_pcm, rs_pcm, "VAB sample {sample_index} PCM16 parity");
     }
@@ -495,25 +378,19 @@ fn synthetic_vab_adpcm_edge_vectors_parity() {
     // Block 0: shift=2, filter=1 to build non-zero prev1/prev2 history.
     let mut b0 = [0u8; ADPCM_BLOCK_BYTES];
     b0[0] = (1 << 4) | 2;
-    b0[2..].copy_from_slice(&[
-        0x71, 0x82, 0x63, 0x94, 0x55, 0xA6, 0x47, 0xB8, 0x39, 0xCA, 0x2B, 0xDC, 0x1E, 0x0F,
-    ]);
+    b0[2..].copy_from_slice(&[0x71, 0x82, 0x63, 0x94, 0x55, 0xA6, 0x47, 0xB8, 0x39, 0xCA, 0x2B, 0xDC, 0x1E, 0x0F]);
     vag.extend_from_slice(&b0);
 
     // Block 1: reserved shift=13 (must act as 9) and invalid filter=5 (must act as 0).
     let mut b1 = [0u8; ADPCM_BLOCK_BYTES];
     b1[0] = (5 << 4) | 13;
-    b1[2..].copy_from_slice(&[
-        0xF7, 0x80, 0x76, 0x54, 0x32, 0x10, 0x9A, 0xBC, 0xDE, 0x08, 0x77, 0x88, 0x11, 0xEE,
-    ]);
+    b1[2..].copy_from_slice(&[0xF7, 0x80, 0x76, 0x54, 0x32, 0x10, 0x9A, 0xBC, 0xDE, 0x08, 0x77, 0x88, 0x11, 0xEE]);
     vag.extend_from_slice(&b1);
 
     // Block 2: reserved shift=15 (must act as 9) and valid max filter=4.
     let mut b2 = [0u8; ADPCM_BLOCK_BYTES];
     b2[0] = (4 << 4) | 15;
-    b2[2..].copy_from_slice(&[
-        0x77, 0x77, 0x88, 0x88, 0x7F, 0x81, 0x62, 0x93, 0x54, 0xA5, 0x46, 0xB7, 0x38, 0xC9,
-    ]);
+    b2[2..].copy_from_slice(&[0x77, 0x77, 0x88, 0x88, 0x7F, 0x81, 0x62, 0x93, 0x54, 0xA5, 0x46, 0xB7, 0x38, 0xC9]);
     vag.extend_from_slice(&b2);
 
     // Block 3: shift=0, filter=2 with end flag to exercise i16 clamping.
@@ -523,29 +400,13 @@ fn synthetic_vab_adpcm_edge_vectors_parity() {
     b3[2..].copy_from_slice(&[0x77; 14]);
     vag.extend_from_slice(&b3);
 
-    let program = BankProgram {
-        number: 0,
-        record: Program {
-            tones: 1,
-            vol: 127,
-            pan: 64,
-            ..Program::default()
-        },
-        tones: vec![Tone {
-            program: 0,
-            vag: 1,
-            vol: 127,
-            pan: 64,
-            max_note: 127,
-            ..Tone::default()
-        }],
-    };
+    let program =
+        BankProgram { number: 0, record: Program { tones: 1, vol: 127, pan: 64, ..Program::default() }, tones: vec![Tone { program: 0, vag: 1, vol: 127, pan: 64, max_note: 127, ..Tone::default() }] };
     let (vh, vb) = encode_bank(1, &[program], &[vag]).expect("encode synthetic edge VAB");
     let bank_rs = VabBank::parse(&vh, &vb).expect("parse synthetic edge VAB");
     let vag_rs = &bank_rs.vags[1];
 
-    let (cpp_offset, cpp_size) =
-        vab_sample_info(&vh, &vb, 1).expect("vab_sample_info on edge vector");
+    let (cpp_offset, cpp_size) = vab_sample_info(&vh, &vb, 1).expect("vab_sample_info on edge vector");
     assert_eq!(cpp_offset, u64::from(vag_rs.offset));
     assert_eq!(cpp_size, vag_rs.size);
 
@@ -573,8 +434,7 @@ fn golden_memcard_parity() {
     // `BASLUS-00422BOF3*` filename prefix.
     assert!(save::slots(&blank).expect("save::slots on blank").is_empty());
 
-    let one_slot =
-        std::fs::read(dir.join("memcard_one_slot.mcr")).expect("read memcard_one_slot.mcr");
+    let one_slot = std::fs::read(dir.join("memcard_one_slot.mcr")).expect("read memcard_one_slot.mcr");
     assert_memcard_directory_parity(&one_slot, "memcard_one_slot.mcr");
 
     let slot_info = memcard_read_slot(&one_slot, 1, None).expect("read golden slot 1");
@@ -582,15 +442,10 @@ fn golden_memcard_parity() {
     assert_eq!(slot_info.filename_str(), "BASLUS-00422TEST");
 
     let mut rebuilt_one_slot = blank.clone();
-    memcard_write_slot(&mut rebuilt_one_slot, 1, "BASLUS-00422TEST", None)
-        .expect("write synthetic slot");
+    memcard_write_slot(&mut rebuilt_one_slot, 1, "BASLUS-00422TEST", None).expect("write synthetic slot");
     assert_eq!(rebuilt_one_slot, one_slot, "memcard_one_slot.mcr byte-for-byte rebuild");
 
     // Synthetic fixture uses `BASLUS-00422TEST` rather than `BASLUS-00422BOF3*`, so
     // `bof3_formats::save::slots` accepts the card header and intentionally returns empty.
-    assert!(
-        save::slots(&one_slot)
-            .expect("save::slots on one_slot")
-            .is_empty()
-    );
+    assert!(save::slots(&one_slot).expect("save::slots on one_slot").is_empty());
 }
