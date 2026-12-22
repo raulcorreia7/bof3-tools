@@ -65,8 +65,8 @@ The default `bof3` CLI is 100% C++-free. When building with `--features openbof-
 
 - **Rust (`bof3-openbof-ffi/build.rs`)**: set `OPENBOF_FFI_DIR` to the directory containing
   `libopenbof_ffi.so` (`.dylib` on macOS, `openbof_ffi.lib` on Windows), for example
-  `<openbof3-build>/lib`. On Unix, `build.rs` embeds `-Wl,-rpath,$OPENBOF_FFI_DIR`.
-- **CMake consumers**: install the `FFI` component from `openbof3` and use
+  `<openbof-ffi-build>/lib`. On Unix, `build.rs` embeds `-Wl,-rpath,$OPENBOF_FFI_DIR`.
+- **CMake consumers**: install the `FFI` component from the OpenBOF FFI build and use
   `find_package(OpenBOFFFI)` to link the exported `OpenBOF::FFI` target (`share/cmake/OpenBOFFFI/`).
 - **pkg-config consumers**: add `<prefix>/<libdir>/pkgconfig` to `PKG_CONFIG_PATH` and query
   `openbof_ffi` (`openbof_ffi.pc`).
@@ -91,8 +91,8 @@ just check
 | `just ffi-parity` | `OPENBOF_FFI_DIR=... BOF3_GOLDEN_DIR=... cargo test -p bof3-openbof-ffi --features live-ffi` | Differential parity against live C++23 `libopenbof_ffi.so` |
 | `just cli-ffi-verify` | `OPENBOF_FFI_DIR=... BOF3_GOLDEN_DIR=... cargo test -p bof3 --features openbof-ffi` | CLI `openbof-verify` integration tests against live `libopenbof_ffi.so` |
 
-`just ffi-parity` and `just cli-ffi-verify` default to `ffi_dir=../openbof3/build/linux-dev/lib`
-and `golden_dir=../fixtures/golden`; pass custom paths as positional arguments when needed. See
+`just ffi-parity` and `just cli-ffi-verify` take positional `<ffi_dir> <golden_dir>` arguments
+pointing at the directory containing `libopenbof_ffi.so` and the golden fixtures directory. See
 [Crates § bof3-openbof-ffi](crates.md#bof3-openbof-ffi) for what the parity suite compares.
 
 `make check` runs the equivalent Make gate (`cargo fmt --all --check`, `cargo clippy`,

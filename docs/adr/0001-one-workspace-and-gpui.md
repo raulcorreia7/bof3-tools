@@ -18,7 +18,7 @@
   ignored RUSTSEC entries. The asset editor `bof3-edit` uses `eframe 0.37` (egui). Two toolkits
   mean two GUI dependency trees and two sets of duplicate versions.
 
-## Decision 1: repository layout — option A, one repository
+## Decision 1: repository layout - option A, one repository
 
 One repository, `bof3-rs`, with one Cargo workspace:
 
@@ -40,7 +40,7 @@ bof3-rs/
 Rejected: B (publish `psx-*` and `emi` to crates.io) adds release work for crates that nobody else
 uses and keeps two lockfiles. C (a bot that bumps the tag) keeps the split.
 
-## Decision 2: GUI toolkit — option B, gpui for both
+## Decision 2: GUI toolkit - option B, gpui for both
 
 - The asset editor is ported from eframe/egui to gpui and reuses the player's gpui patterns
   (`core/src/gui/*`: theme, widgets, list, icons).
