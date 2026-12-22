@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0-rc.2] - 2026-12-22
+
+### Added
+
+- Modularized `bof3-studio` engine host into `engine_host/{abi,dynamic,external,mock,mod}.rs` with
+  `EngineHostFactory::auto_connect()` probing dynamic C11 FFI (`--features editor-ffi`), external
+  dev-host processes, and offline mock fallback (#19).
+- Added PS1 memory card (`.mcr`, `.mcd`, `.srm`) inspection and editing (`save.rs`), disc media
+  inspection and WAV export for XA/STR/CD-DA (`media.rs`), PBR map generation parameters, and
+  weather/atmosphere presets in `bof3-studio` (#19).
+- Added a 10-panel modular HTTP/Canvas2D web UI under `server/{api_assets,api_editors,api_engine,api_media,routes,ui,ui_script}.rs`
+  with interactive controls for assets, sprites/PBR, 3D areas, data tables, localization,
+  lighting/weather, media, save cards, Luau/hex, and live engine host (#19).
+- Split GPUI `app` and `window` into focused submodules, connected `EngineHostFactory::auto_connect()`,
+  and wired Studio dock panels for `layers`, `history`, `editors`, `pbr`, `scaffold`, `save`, and
+  `media` plus corresponding `Ctrl+K` command palette actions.
+
+### Changed
+
+- Split oversized `bof3-studio` view modules (`area`, `texture`, `sprite`, `sound`, `layout`) into
+  cohesive submodules and added `CameraPreset` controls in the 3D area view (#18).
+
 ## [1.4.0-rc.1] - 2026-12-22
 
 ### Added
@@ -95,7 +117,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Replaced `emi ...` (binary) with `bof3 emi ...`.
 - Replaced `assets ...` (binary) with `bof3 assets ...`.
 
-[unreleased]: https://github.com/raulcorreia7/bof3-tools/compare/v1.4.0-rc.1...HEAD
+[unreleased]: https://github.com/raulcorreia7/bof3-tools/compare/v1.4.0-rc.2...HEAD
+[1.4.0-rc.2]: https://github.com/raulcorreia7/bof3-tools/compare/v1.4.0-rc.1...v1.4.0-rc.2
 [1.4.0-rc.1]: https://github.com/raulcorreia7/bof3-tools/compare/v1.3.0...v1.4.0-rc.1
 [1.3.0]: https://github.com/raulcorreia7/bof3-tools/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/raulcorreia7/bof3-tools/compare/v1.1.0...v1.2.0
