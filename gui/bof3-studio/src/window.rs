@@ -7,6 +7,7 @@ use gpui::{AnyElement, ClickEvent, Context, Div, FontWeight, IntoElement, Render
 use crate::app::{BrowserRow, Editor, Field, Menu};
 use crate::catalog::Mode;
 use crate::fonts;
+use crate::studio::{BottomPaneTab, WorkspacePreset};
 use crate::theme::{self, BACKGROUND, BORDER, EDITED, MUTED, PANEL, TEXT, color};
 use crate::view;
 use crate::widgets::{CONTROL_HEIGHT, GAP, GAP_SECTION, GAP_SMALL, ROW_HEIGHT, button, field, menu_item, menu_panel, mono, muted, selectable, separator, strong, tab, tip};
@@ -62,7 +63,9 @@ impl Render for Editor {
             .text_sm()
             .child(self.menu_bar(cx))
             .child(div().flex_1().min_h_0().flex().child(body))
+            .when(self.unity.layout.bottom_open, |root| root.child(self.bottom_drawer(cx)))
             .child(self.status_line())
+            .when(self.palette_open, |root| root.child(self.command_palette_overlay(cx)))
     }
 }
 
@@ -90,7 +93,7 @@ impl Editor {
 
         let go_menu = self.menu(Menu::Go, "Go", cx, |cx| vec![action("tables", "Game tables (ETC/GAME.EMI)", "", open, cx, Editor::go_to_game_tables)]);
 
-        div()
+        let mut bar = div()
             .flex()
             .flex_none()
             .items_center()
@@ -104,6 +107,152 @@ impl Editor {
             .child(project_menu)
             .child(edit_menu)
             .child(go_menu)
+            .child(separator(true).mx(px(GAP_SMALL)));
+        let active = self.preset_fsm.current();
+        for preset in WorkspacePreset::ALL {
+            bar = bar.child(tab(preset.label(), preset.label(), active == preset).on_click(cx.listener(move |editor, _, _, cx| {
+                editor.set_preset(preset);
+                cx.notify();
+            })));
+        }
+        bar.child(div().flex_1())
+            .child(button("play-btn", "Play", true).on_click(cx.listener(|editor, _, _, cx| {
+                editor.play();
+                cx.notify();
+            })))
+            .child(button("pause-btn", "Pause", true).on_click(cx.listener(|editor, _, _, cx| {
+                editor.pause();
+                cx.notify();
+            })))
+            .child(button("step-btn", "Step", true).on_click(cx.listener(|editor, _, _, cx| {
+                editor.step_frame();
+                cx.notify();
+            })))
+            .child(button("stop-btn", "Stop", true).on_click(cx.listener(|editor, _, _, cx| {
+                editor.stop_play();
+                cx.notify();
+            })))
+            .child(button("reload-btn", "Reload", true).on_click(cx.listener(|editor, _, _, cx| {
+                editor.hot_reload_host();
+                cx.notify();
+            })))
+            .child(separator(true).mx(px(GAP_SMALL)))
+            .child(button("drawer-btn", "Drawer", true).on_click(cx.listener(|editor, _, _, cx| {
+                editor.unity.layout.bottom_open = !editor.unity.layout.bottom_open;
+                cx.notify();
+            })))
+            .child(button("palette-btn", "Commands (Ctrl+K)", true).on_click(cx.listener(|editor, _, _, cx| {
+                editor.toggle_palette();
+                cx.notify();
+            })))
+    }
+
+    fn bottom_drawer(&self, cx: &mut Context<Self>) -> Div {
+        let active = self.unity.layout.bottom;
+        let tabs = div()
+            .flex()
+            .items_center()
+            .gap(px(GAP_SMALL))
+            .child(tab("console-tab", "Console", active == BottomPaneTab::Console).on_click(cx.listener(|editor, _, _, cx| {
+                editor.unity.layout.bottom = BottomPaneTab::Console;
+                cx.notify();
+            })))
+            .child(tab("profiler-tab", "Profiler", active == BottomPaneTab::Profiler).on_click(cx.listener(|editor, _, _, cx| {
+                editor.unity.layout.bottom = BottomPaneTab::Profiler;
+                cx.notify();
+            })))
+            .child(tab("pipeline-tab", "Pipeline", active == BottomPaneTab::Pipeline).on_click(cx.listener(|editor, _, _, cx| {
+                editor.unity.layout.bottom = BottomPaneTab::Pipeline;
+                cx.notify();
+            })));
+        let body = match active {
+            BottomPaneTab::Console => {
+                let mut lines = div().flex().flex_col().gap(px(2.0)).flex_1().overflow_hidden();
+                let count = self.unity.console.len();
+                for entry in self.unity.console.iter().skip(count.saturating_sub(6)) {
+                    lines = lines.child(mono(format!("[{}] {}", entry.level.prefix(), entry.message)));
+                }
+                let edit = self.editing.as_ref().filter(|(f, _)| *f == Field::ConsoleInput).map(|(_, e)| e);
+                let current_text = self.console_input.clone();
+                div().flex().flex_col().gap(px(GAP_SMALL)).flex_1().child(lines).child(
+                    field("console-input", &self.console_input, "DevConsole command (help, status, reload, spawn <name>)", edit, None).on_click(cx.listener(move |editor, _, _, cx| {
+                        editor.start_editing(Field::ConsoleInput, current_text.clone());
+                        cx.notify();
+                    })),
+                )
+            }
+            BottomPaneTab::Profiler => {
+                let m = self.unity.metrics;
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(GAP_SECTION))
+                    .child(mono(format!("Mode: {}", self.engine_host.mode().label())))
+                    .child(mono(format!("Frame: {}", m.frame_index)))
+                    .child(mono(format!("FPS: {:.1} ({:.2} ms)", m.fps, m.frame_time_ms)))
+                    .child(mono(format!("Draws: {}", m.draw_calls)))
+                    .child(mono(format!("Entities: {}", m.entity_count)))
+                    .child(mono(format!("Reloads: {}", m.hot_reload_count)))
+            }
+            BottomPaneTab::Pipeline => {
+                let mut jobs = div().flex().flex_col().gap(px(2.0));
+                if self.worker.jobs().is_empty() {
+                    jobs = jobs.child(muted("No background jobs queued. Use Commands (Ctrl+K) to launch ComfyUI/chaiNNer presets."));
+                } else {
+                    for job in self.worker.jobs().iter().rev().take(5) {
+                        jobs = jobs.child(mono(format!("#{} {} [{}]", job.id, job.label, job.state.label())));
+                    }
+                }
+                jobs
+            }
+        };
+        div().flex().flex_col().flex_none().h(px(140.0)).p(px(GAP_SMALL)).gap(px(GAP_SMALL)).bg(color(PANEL)).border_t_1().border_color(color(BORDER)).child(tabs).child(body)
+    }
+
+    fn command_palette_overlay(&self, cx: &mut Context<Self>) -> AnyElement {
+        let matches = self.palette.filter(&self.palette_query.text);
+        let mut list = div().flex().flex_col().gap(px(2.0)).max_h(px(320.0)).overflow_hidden();
+        for (idx, entry) in matches.iter().take(10).enumerate() {
+            let act = entry.action;
+            let selected = idx == self.palette_selected;
+            let row = div()
+                .id(("pal", idx))
+                .flex()
+                .items_center()
+                .justify_between()
+                .px(px(GAP))
+                .py(px(GAP_SMALL))
+                .rounded(px(theme::CORNER))
+                .cursor_pointer()
+                .when(selected, |r| r.bg(theme::selected_fill()))
+                .hover(|s| s.bg(color(theme::HOVER)))
+                .child(div().child(entry.title))
+                .child(muted(entry.shortcut))
+                .on_click(cx.listener(move |editor, _, _, cx| {
+                    editor.execute_palette_action(act);
+                    cx.notify();
+                }));
+            list = list.child(row);
+        }
+        deferred(
+            div()
+                .absolute()
+                .top(px(48.0))
+                .left(px(320.0))
+                .w(px(560.0))
+                .p(px(GAP))
+                .bg(color(PANEL))
+                .border_1()
+                .border_color(color(BORDER))
+                .rounded(px(theme::CORNER))
+                .flex()
+                .flex_col()
+                .gap(px(GAP_SMALL))
+                .child(strong("Command Palette"))
+                .child(field("palette-query", &self.palette_query.text, "Type a command...", Some(&self.palette_query), None))
+                .child(list),
+        )
+        .into_any_element()
     }
 
     /// A menu title, and the open menu under it.
@@ -358,9 +507,13 @@ impl Editor {
 
     fn status_line(&self) -> Div {
         let mut line = div().flex().flex_none().items_center().gap(px(GAP)).h(px(CONTROL_HEIGHT)).px(px(GAP)).bg(color(PANEL)).border_t_1().border_color(color(BORDER));
+        line = line.child(mono(self.preset_fsm.current().label())).child(separator(true));
         if let Some(project) = self.project.as_ref() {
             let dirty = if project.is_dirty() { "unsaved" } else { "saved" };
             line = line.child(mono(format!("{} edits ({dirty})", project.edit_count()))).child(separator(true));
+        }
+        if !self.recent_job_status.is_empty() {
+            line = line.child(muted(self.recent_job_status.clone())).child(separator(true));
         }
         line.child(div().overflow_hidden().whitespace_nowrap().child(self.status.clone()))
     }
