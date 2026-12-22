@@ -75,7 +75,7 @@ cpal = "0.18.2"
 rubato = "=5.1.0"
 
 [workspace.metadata.blaze]
-native-proc-macros = ["hidden-trait"]
+native-proc-macros = ["hidden-trait", "const-random-macro"]
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

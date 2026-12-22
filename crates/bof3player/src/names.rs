@@ -173,6 +173,7 @@ mod tests {
     }
 
     /// The file the repository ships, `data/bof3-names.json`.
+    #[cfg(feature = "bundled-names")]
     const SHIPPED: &str = include_str!("../../../data/bof3-names.json");
 
     #[cfg(feature = "bundled-names")]
