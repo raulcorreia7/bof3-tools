@@ -33,5 +33,9 @@ layers:
 ffi-parity ffi_dir="../openbof3/build/linux-dev/lib" golden_dir="../fixtures/golden":
     OPENBOF_FFI_DIR="{{ffi_dir}}" BOF3_GOLDEN_DIR="{{golden_dir}}" cargo test -p bof3-openbof-ffi --features live-ffi
 
+# Run CLI openbof-verify integration tests against live libopenbof_ffi.so.
+cli-ffi-verify ffi_dir="../openbof3/build/linux-dev/lib" golden_dir="../fixtures/golden":
+    OPENBOF_FFI_DIR="{{ffi_dir}}" BOF3_GOLDEN_DIR="{{golden_dir}}" cargo test -p bof3 --features openbof-ffi
+
 # Run the full workspace check suite.
 check: dev clippy deny layers test

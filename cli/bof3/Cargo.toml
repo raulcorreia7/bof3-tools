@@ -18,6 +18,7 @@ path = "src/main.rs"
 [features]
 default = ["assets"]
 assets = ["dep:bof3-assets", "dep:bof3player", "dep:sha2"]
+openbof-ffi = ["dep:bof3-openbof-ffi", "bof3-openbof-ffi/live-ffi"]
 
 [dependencies]
 bof3-assets = { workspace = true, optional = true }
@@ -26,6 +27,7 @@ clap.workspace = true
 bof3-emi = { workspace = true, features = ["std"] }
 bof3-formats.workspace = true
 bof3-observe.workspace = true
+bof3-openbof-ffi = { workspace = true, optional = true }
 psx-cd.workspace = true
 psx-formats = { workspace = true, features = ["std"] }
 serde.workspace = true

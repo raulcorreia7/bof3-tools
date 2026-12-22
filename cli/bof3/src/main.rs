@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! `bof3`: the Breath of Fire III toolchain.
 //!
-//! Subcommands: `disc`, `emi` and `observe`, plus `assets`, `text` and `save` in the default build.
+//! Subcommands: `disc`, `emi` and `observe`, plus `assets`, `text` and `save` in the default build,
+//! and `openbof-verify` with `--features openbof-ffi`.
 
 #[cfg(feature = "assets")]
 mod assets;
@@ -10,6 +11,8 @@ mod emi;
 #[cfg(feature = "assets")]
 mod extract_all;
 mod observe;
+#[cfg(feature = "openbof-ffi")]
+mod openbof_verify;
 #[cfg(feature = "assets")]
 mod save;
 #[cfg(feature = "assets")]
@@ -46,6 +49,10 @@ enum Command {
     #[cfg(feature = "assets")]
     #[command(subcommand)]
     Save(save::Command),
+    /// Verify files against the live C++23 `openbof_ffi` shared library.
+    #[cfg(feature = "openbof-ffi")]
+    #[command(subcommand)]
+    OpenbofVerify(openbof_verify::Command),
 }
 
 fn main() -> ExitCode {
@@ -65,6 +72,8 @@ fn main() -> ExitCode {
         Command::Text(command) => exit("text", text::run(command)),
         #[cfg(feature = "assets")]
         Command::Save(command) => exit("save", save::run(command)),
+        #[cfg(feature = "openbof-ffi")]
+        Command::OpenbofVerify(command) => exit("openbof-verify", openbof_verify::run(command)),
     }
 }
 

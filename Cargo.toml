@@ -50,6 +50,7 @@ bof3-catalog = { path = "crates/bof3-catalog", version = "0.1.0" }
 bof3-formats = { path = "crates/bof3-formats", version = "0.2.0" }
 bof3-assets = { path = "crates/bof3-assets", version = "0.2.0" }
 bof3-observe = { path = "crates/bof3-observe", version = "0.1.0" }
+bof3-openbof-ffi = { path = "crates/bof3-openbof-ffi", version = "0.1.0" }
 bof3-emi = { path = "crates/bof3-emi", version = "0.2.0", default-features = false }
 psx-render = { path = "crates/psx-render", version = "0.2.0", default-features = false }
 emi = { path = "crates/emi", version = "0.1.6", default-features = false }

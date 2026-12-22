@@ -20,7 +20,7 @@ and the desktop asset editor (`gui/bof3-studio`).
 | `bof3-ffi` | `crates/bof3-ffi` | C11 ABI bindings (`cdylib`, `staticlib`, `rlib`) and [include/bof3_tools.h](../crates/bof3-ffi/include/bof3_tools.h): 64 `BOF3_API` symbols over the disc, EMI, format, catalog and asset decoders. |
 | `bof3-openbof-ffi` | `crates/bof3-openbof-ffi` | Thin Rust consumer over the coarse OpenBOF C11 ABI (`openbof/ffi.h`, `libopenbof_ffi.so`); `live-ffi` enables linking. |
 | `psx-render` | `crates/psx-render` | Draws field scenes with the GPU's texturing rules, offscreen through OpenGL ES (the `gles` feature) or in software ([ADR 0003](adr/0003-area-3d-rendering.md)). |
-| `bof3` | `cli/bof3` | The `bof3` command line; argument parsing and printing only. |
+| `bof3` | `cli/bof3` | The `bof3` command line; argument parsing and printing only (optional `--features openbof-ffi` adds `openbof-verify`). |
 | `bof3player-app` | `cli/bof3-player` | The `bof3player` CLI, `bof3player-tui` terminal browser and `bof3player-gui` window (`gui` feature, default on) over `bof3player`. |
 | `bof3-studio` | `gui/bof3-studio` | The `bof3-edit` desktop asset editor ([editor](editor.md)). |
 
@@ -130,4 +130,14 @@ directory from `OPENBOF_FFI_DIR`. `psx-formats`, `emi` and `bof3-formats` appear
 OPENBOF_FFI_DIR=/path/to/openbof_ffi/lib \
 BOF3_GOLDEN_DIR=/path/to/fixtures/golden \
 cargo test -p bof3-openbof-ffi --features live-ffi
+```
+
+The `bof3` CLI stays 100% C++-free in its default build. Enabling `--features openbof-ffi` links
+`bof3-openbof-ffi/live-ffi` and adds `bof3 openbof-verify {memcard,emi,tim,vab}` to check files
+and compare the Rust parsers against the live C++23 `libopenbof_ffi.so` library:
+
+```sh
+OPENBOF_FFI_DIR=/path/to/openbof_ffi/lib \
+BOF3_GOLDEN_DIR=/path/to/fixtures/golden \
+cargo test -p bof3 --features openbof-ffi
 ```
