@@ -30,7 +30,7 @@ mod retail_support;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-pub use bof3_studio::{catalog, engine_host, pack, project, schema, server, spritesheet, studio, workflow, workspace};
+pub use bof3_studio::{catalog, engine_host, media, pack, project, save, schema, server, spritesheet, studio, workflow, workspace};
 
 fn usage() {
     eprintln!(

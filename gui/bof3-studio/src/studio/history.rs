@@ -85,6 +85,16 @@ impl CommandHistory {
         self.redo_stack.len()
     }
 
+    /// Returns undo entry labels from newest to oldest.
+    pub fn undo_labels(&self) -> Vec<String> {
+        self.undo_stack.iter().rev().map(|e| e.label.clone()).collect()
+    }
+
+    /// Returns redo entry labels from next-to-redo to oldest.
+    pub fn redo_labels(&self) -> Vec<String> {
+        self.redo_stack.iter().rev().map(|e| e.label.clone()).collect()
+    }
+
     /// Executes `cmd` immediately and records its inverse (inside the active transaction if open).
     pub fn execute(&mut self, stack: &mut LayerStack, cmd: StudioCommand) -> Result<(), String> {
         let inverse = apply_command(stack, &cmd)?;
