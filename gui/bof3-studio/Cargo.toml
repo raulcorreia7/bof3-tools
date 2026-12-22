@@ -17,6 +17,7 @@ bof3-catalog.workspace = true
 bof3-emi = { workspace = true, features = ["std"] }
 bof3-formats.workspace = true
 bof3-assets.workspace = true
+bof3-observe = { workspace = true, optional = true }
 bof3player = { workspace = true, features = ["std"] }
 psx-formats = { workspace = true, features = ["std"] }
 serde.workspace = true
@@ -35,7 +36,9 @@ default = []
 # Draws the area view through offscreen OpenGL ES when gpui is enabled.
 gles = ["dep:psx-render", "psx-render/gles"]
 # Optional native GPUI desktop window (requires Vulkan).
-gpui = ["dep:gpui", "dep:psx-render", "dep:cpal", "dep:rubato"]
+gpui = ["dep:gpui", "dep:psx-render", "dep:bof3-observe", "dep:cpal", "dep:rubato"]
+# Enables gpui's test-support harness (`#[gpui::test]` / `TestAppContext`).
+gpui-test = ["gpui", "gpui/test-support"]
 # Optional dynamic C11 editor host ABI v1 loader (zero mandatory C++ dependency).
 editor-ffi = []
 

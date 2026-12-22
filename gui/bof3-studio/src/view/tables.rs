@@ -213,7 +213,7 @@ pub fn cell_changed(editor: &mut Editor, row: usize, at: usize, text: &str) -> O
     None
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "gpui-test"))]
 mod tests {
     use bof3_formats::game_tables::{LEVEL_GROWTH, PAYLOAD_START, SHOPS};
     use bof3_studio::fixture::{Disc, Entry};

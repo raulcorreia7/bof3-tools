@@ -418,6 +418,7 @@ mod tests {
 
     /// A retail area table draws in the view, a field edit rewrites its byte, and a jump's label picks
     /// its target. Point `BOF3_DISC_DIR` at an extracted disc; without it the test skips.
+    #[cfg(feature = "gpui-test")]
     #[gpui::test]
     fn a_retail_area_table_lists_and_edits(cx: &mut gpui::TestAppContext) {
         let Some(disc) = crate::retail_support::retail_disc() else { return };

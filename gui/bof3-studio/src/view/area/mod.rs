@@ -215,7 +215,7 @@ pub struct Cache {
 
 impl State {
     /// What the shown area read, for the tests.
-    #[cfg(test)]
+    #[cfg(all(test, feature = "gpui-test"))]
     pub fn summary(&self) -> Option<String> {
         let read = self.read.as_ref()?;
         Some(match &read.area {
@@ -225,7 +225,7 @@ impl State {
     }
 
     /// The backend that drew the shown frame.
-    #[cfg(test)]
+    #[cfg(all(test, feature = "gpui-test"))]
     pub fn drawn(&self) -> Option<(usize, usize)> {
         self.drawn.as_ref().map(|drawn| drawn.size)
     }
