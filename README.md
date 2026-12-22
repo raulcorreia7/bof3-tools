@@ -6,10 +6,13 @@
 **BOF3 projects:** [Workspace](https://github.com/raulcorreia7/bof3) · [Decompilation](https://github.com/raulcorreia7/bof3-decomp) · [Classic](https://github.com/raulcorreia7/bof3-classic) · [Enhanced](https://github.com/raulcorreia7/bof3-enhanced) · [Downloads](https://github.com/raulcorreia7/bof3-downloads)
 [Tools](https://github.com/raulcorreia7/bof3-tools) · [Player](https://github.com/raulcorreia7/bof3-player) · [Studio](https://github.com/raulcorreia7/bof3-studio) · [Mod packs](https://github.com/raulcorreia7/bof3-modpacks) · [Mod releases](https://github.com/raulcorreia7/bof3-mods) · [OpenBOF](https://github.com/raulcorreia7/openbof3) · [Wiki](https://github.com/raulcorreia7/bof3-wiki) · [Status](https://github.com/raulcorreia7/bof3-status) · [Remaster toolkit](https://github.com/raulcorreia7/bof3/tree/main/remaster-assets)
 
-Disc and asset tools for the US PlayStation release of *Breath of Fire III* (`SLUS-00422`): a
-command-line tool (`bof3`), a desktop asset editor (`bof3-edit`), and a C11 ABI library
-(`bof3-ffi`). Use them to pull the game's art, music, maps and text out into open formats, edit
-them, pack them back, or link the decoders into C/C++ and scripting consumers.
+Disc and asset tools for the US PlayStation release of *Breath of Fire III* (`SLUS-00422`), organized
+as a unified 17-crate Cargo workspace combining `bof3-tools`, `bof3-player`, `bof3-studio` and
+`bof3-openbof-ffi`. It builds the command-line tool (`bof3`), the audio player apps (`bof3player`,
+`bof3player-tui`, `bof3player-gui` in `cli/bof3-player`), the desktop asset editor (`bof3-edit` in
+`gui/bof3-studio`), the C11 ABI library (`bof3-ffi`), and the thin OpenBOF C11 ABI consumer
+(`bof3-openbof-ffi`). Use them to pull the game's art, music, maps and text out into open formats,
+edit them, pack them back, play its audio, or link the decoders across the Rust and C11 boundaries.
 
 **No game data is included.** Dump your own US disc (a Redump-verified CUE sheet and its two BIN
 tracks). This is a fan project, not affiliated with or endorsed by Capcom. *Breath of Fire* is
@@ -54,21 +57,29 @@ Run `./bof3 assets types` for every asset type, and `./bof3 --help` for every co
 ```sh
 git clone https://github.com/raulcorreia7/bof3-tools.git
 cd bof3-tools
-make build   # links bof3 and bof3-edit into bin/
-make check   # format, Clippy, cargo deny, layer check, tests
+make build      # links bof3 and bof3-edit into bin/
+just dev        # plain `blaze check`
+just check      # blaze check, clippy, cargo deny, layer check, cargo nextest
 ```
+
+`just check` runs `blaze check`, `cargo clippy --workspace --all-targets -- -D warnings`,
+`cargo deny check` (4/4 OK), `python3 tools/check-layers.py` and `cargo nextest run --workspace`
+(recipes live in [`justfile`](justfile)). `make check` runs the equivalent Make gate with format
+checking.
 
 Tests need no disc; retail cases skip without one (retail tests and `make check-retail` are in
 [CONTRIBUTING.md § Test data](CONTRIBUTING.md#test-data)). C and C++ consumers can link `bof3-ffi`
 (`cdylib`/`staticlib`) against [`crates/bof3-ffi/include/bof3_tools.h`](crates/bof3-ffi/include/bof3_tools.h)
-(64 `BOF3_API` symbols). Next: [build and test](docs/build.md), [crates](docs/crates.md),
-[CONTRIBUTING.md](CONTRIBUTING.md).
+(64 `BOF3_API` symbols). To verify differential parity against a live C++23 `libopenbof_ffi.so`,
+run `just ffi-parity` (wraps `cargo test -p bof3-openbof-ffi --features live-ffi`). Next:
+[build and test](docs/build.md), [crates](docs/crates.md), [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Requirements
 
-Rust 1.100 or later, GNU make, a C compiler and `pkg-config`. `bof3-edit` also needs the Linux
-display libraries and a Vulkan driver. [Build and test](docs/build.md#requirements) lists the
-packages per distribution; `make doctor` shows what is missing.
+Rust 1.100 or later, `just`, `blaze`, `cargo-nextest`, `cargo-deny`, GNU make, a C compiler,
+`python3` and `pkg-config`. `bof3-edit` and `bof3player-gui` also need the Linux display libraries
+and a Vulkan driver. [Build and test](docs/build.md#requirements) lists the packages per
+distribution; `make doctor` shows what is missing for the Make targets.
 
 ## Docs
 
@@ -78,16 +89,18 @@ packages per distribution; `make doctor` shows what is missing.
 - [Cooked assets](docs/cook.md): the offline cookers that turn decoded sources into editor files.
 - [Build and test](docs/build.md): requirements, build options, checks and retail tests.
 - [CI runners](docs/ci.md): self-hosted runners, fork fallback and release targets.
-- [Crates](docs/crates.md): the workspace libraries and what each owns, including the 64-symbol
-  [C11 ABI (`bof3-ffi`)](docs/crates.md#bof3-ffi) and
-  [`include/bof3_tools.h`](crates/bof3-ffi/include/bof3_tools.h).
+- [Crates](docs/crates.md): all 17 workspace crates and what each owns, including the 64-symbol
+  [C11 ABI (`bof3-ffi`)](docs/crates.md#bof3-ffi),
+  [`include/bof3_tools.h`](crates/bof3-ffi/include/bof3_tools.h) and
+  [`bof3-openbof-ffi`](docs/crates.md#bof3-openbof-ffi).
 - [Design decisions](docs/adr/): why one workspace with gpui, self-contained formats, and area 3D
   rendering.
 - [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md): how to send a change and report a
   vulnerability.
 
-Related projects: [bof3-player](https://github.com/raulcorreia7/bof3-player) plays the game's
-audio, [bof3-wiki](https://raulcorreia7.github.io/bof3-wiki/) documents the file formats,
+Related projects: [bof3-player](https://github.com/raulcorreia7/bof3-player) and
+[bof3-studio](https://github.com/raulcorreia7/bof3-studio) (both integrated into this unified
+workspace), [bof3-wiki](https://raulcorreia7.github.io/bof3-wiki/) documents the file formats,
 [bof3-decomp](https://github.com/raulcorreia7/bof3-decomp) uses `bof3` to rebuild a matching disc,
 [bof3-classic](https://github.com/raulcorreia7/bof3-classic) is the classic PC port, and
 [bof3-enhanced](https://github.com/raulcorreia7/bof3-enhanced) is the enhanced PC port.

@@ -1,30 +1,36 @@
 # Build and test
 
-How to build `bof3`, `bof3-edit` and the `bof3-ffi` C11 library from source and run the checks. For
-a ready-made binary, use a [release archive](https://github.com/raulcorreia7/bof3-tools/releases)
-instead.
+How to build and check the unified 17-crate Rust workspace (`bof3-tools`, `bof3-player`,
+`bof3-studio` and `bof3-openbof-ffi`), including `bof3`, `bof3player`, `bof3-edit`, `bof3-ffi`
+and `bof3-openbof-ffi`. For a ready-made binary, use a
+[release archive](https://github.com/raulcorreia7/bof3-tools/releases) instead.
 
 ## Requirements
 
 | Need | Version | Get it |
 | --- | --- | --- |
 | Rust (`rustup`, `cargo`) | 1.100 or later | [rustup.rs](https://rustup.rs); `rust-toolchain.toml` selects stable, and `rustup update stable` updates it |
-| Git, GNU make, a C compiler, `pkg-config` | any recent | your distribution's packages |
-| `cargo-deny` | any | `cargo install cargo-deny --locked` (needed for `make check` only) |
+| `just` | any recent | runs the recipes in [`justfile`](../justfile) |
+| `blaze` | any recent | fast workspace check (`blaze check` / `just dev`) |
+| `cargo-nextest` | any recent | runs workspace tests (`cargo nextest run --workspace` / `just test`) |
+| `cargo-deny` | any | `cargo install cargo-deny --locked` (policy check: 4/4 OK) |
+| Git, GNU make, a C compiler, `pkg-config`, `python3` | any recent | your distribution's packages |
 | System libraries | Linux only | listed below |
 | The disc | US release, serial SLUS-00422 | your own dump: a Redump-verified CUE sheet and its two BIN tracks in one folder |
 
-Linux system libraries for `bof3-edit` (`make build` builds both tools; `cargo build -p bof3`
-builds the `bof3` CLI with only a C compiler):
+Linux system libraries for `bof3-edit` (`gui/bof3-studio`) and `bof3player-gui`
+(`cli/bof3-player`): `make build` builds `bof3` and `bof3-edit`, while `cargo build -p bof3` builds
+the `bof3` CLI with only a C compiler and `cargo build -p bof3player-app --no-default-features`
+builds the CLI and TUI player without `gpui`.
 
 | Distribution | Packages |
 | --- | --- |
 | Debian, Ubuntu | `build-essential pkg-config libasound2-dev libfontconfig1-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libvulkan-dev` |
 | Arch | `base-devel alsa-lib fontconfig wayland libxkbcommon libxkbcommon-x11 libxcb vulkan-icd-loader` |
 
-`bof3-edit` renders with [gpui](https://crates.io/crates/gpui) and needs a Vulkan driver at run
-time. Run `make doctor` to check which host tools are installed, or `make setup` to fetch locked
-dependencies and install `cargo-deny`.
+`bof3-edit` and `bof3player-gui` render with [gpui](https://crates.io/crates/gpui) and need a
+Vulkan driver at run time. Run `make doctor` to check which host tools the Makefile targets need,
+or `make setup` to fetch locked dependencies and install `cargo-deny`.
 
 Keep your disc dump outside Git.
 
@@ -42,24 +48,42 @@ command-line tool or the C11 FFI library:
 ```sh
 cargo build --release --locked -p bof3
 make build-ffi   # or: cargo build --release --locked -p bof3-ffi
+cargo build --release --locked -p bof3player-app
 ```
 
 Building `bof3-ffi` produces the shared and static libraries (`libbof3_ffi.so` and `libbof3_ffi.a`
 on Linux, `.dylib`/`.a` on macOS, `.dll`/`.lib` on Windows) in `target/release/`, paired with the
 C11/C++ header [`crates/bof3-ffi/include/bof3_tools.h`](../crates/bof3-ffi/include/bof3_tools.h).
-See [Crates § bof3-ffi](crates.md#bof3-ffi) for the 64-symbol ABI surface and ownership rules.
+See [Crates § bof3-ffi](crates.md#bof3-ffi) for the 64-symbol ABI surface and ownership rules, and
+[Crates § bof3-openbof-ffi](crates.md#bof3-openbof-ffi) for the thin OpenBOF C11 ABI consumer
+(linked only under `--features live-ffi`).
 
 ## Test and check
 
+Run the full workspace gate with [`just`](../justfile):
+
 ```sh
-make check
+just check
 ```
 
-`make check` runs `cargo fmt --all --check`, `cargo clippy` with warnings denied, `cargo deny check`,
-`python3 tools/check-layers.py`, and the workspace test suite (including `cargo test --locked -p
-bof3-ffi`, which compiles and runs the strict C11 smoke test, checks C++11 header compatibility, and
-exercises the shared library via Python `ctypes`). Retail tests skip automatically when no disc is
-configured. Retail tests and `make check-retail` are in
+| Recipe | Command | What it verifies |
+| --- | --- | --- |
+| `just dev` | `blaze check` | Fast type and borrow check across all 17 crates |
+| `just clippy` | `cargo clippy --workspace --all-targets -- -D warnings` | Lint check with warnings denied |
+| `just deny` | `cargo deny check` | Advisories, bans, licenses and sources (4/4 OK; `[licenses.private] ignore = true` skips first-party `LicenseRef-MITNC-1.0` crates) |
+| `just layers` | `python3 tools/check-layers.py` | Crate layering boundaries (`layers ok`) |
+| `just test` | `cargo nextest run --workspace` | Workspace test suite (retail cases skip without a disc) |
+| `just ffi-parity` | `OPENBOF_FFI_DIR=... BOF3_GOLDEN_DIR=... cargo test -p bof3-openbof-ffi --features live-ffi` | Differential parity against live C++23 `libopenbof_ffi.so` |
+
+`just ffi-parity` defaults to `ffi_dir=../openbof3/build/linux-dev/lib` and
+`golden_dir=../fixtures/golden`; pass custom paths as positional arguments when needed. See
+[Crates § bof3-openbof-ffi](crates.md#bof3-openbof-ffi) for what the parity suite compares.
+
+`make check` runs the equivalent Make gate (`cargo fmt --all --check`, `cargo clippy`,
+`cargo deny check`, `python3 tools/check-layers.py` and the workspace tests with `--locked`),
+including `cargo test --locked -p bof3-ffi`, which compiles and runs the strict C11 smoke test,
+checks C++11 header compatibility and exercises the shared library via Python `ctypes`. Retail
+tests skip automatically when no disc is configured. Retail tests and `make check-retail` are in
 [CONTRIBUTING.md § Test data](../CONTRIBUTING.md#test-data).
 
-Run `make help` to list all Makefile targets.
+Run `just --list` to list all `justfile` recipes, or `make help` to list all Makefile targets.
