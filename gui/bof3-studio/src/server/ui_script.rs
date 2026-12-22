@@ -238,11 +238,28 @@ async function refreshEngine(withEnts){
   if(withEnts){
     const ents=await api('/api/engine/entities');const el=$('eng-ents');el.innerHTML='';
     ents.forEach(en=>{const d=document.createElement('div');d.className='item'+(S.entId===en.id?' active':'');d.innerHTML=`<span>#${en.id} ${en.name}</span><span class="muted">${en.kind}</span>`;d.onclick=async()=>{S.entId=en.id;$('eng-ent-json').value=JSON.stringify(await api('/api/engine/entity?id='+en.id),null,2);};el.appendChild(d);});
+    refreshSubsystems();
   }
+}
+async function refreshSubsystems(){
+  const subs=await api('/api/engine/subsystems');const el=$('eng-subsystems');el.innerHTML='';
+  if(!Array.isArray(subs))return;
+  subs.forEach(sub=>{
+    const row=document.createElement('div');row.className='row';
+    const lbl=document.createElement('span');lbl.style.minWidth='68px';lbl.textContent=sub.kind;
+    const sel=document.createElement('select');sel.style.flex='1';
+    (sub.available||[]).forEach(name=>{const opt=document.createElement('option');opt.value=name;opt.textContent=name;if(name===sub.active)opt.selected=true;sel.appendChild(opt);});
+    sel.onchange=async()=>{const r=await api('/api/engine/subsystem',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:sub.kind,backend:sel.value})});$('eng-live-status').textContent=r.error||`${sub.kind} -> ${sel.value}`;refreshEngine(false);};
+    row.append(lbl,sel);el.appendChild(row);
+  });
 }
 $('btn-play').onclick=()=>engAction('play');$('btn-pause').onclick=()=>engAction('pause');$('btn-stop').onclick=()=>engAction('stop');$('btn-step').onclick=()=>engAction('step');$('btn-reload').onclick=()=>engAction('hot_reload');
 $('eng-ent-refresh').onclick=()=>refreshEngine(true);
+$('eng-sub-refresh').onclick=refreshSubsystems;
 $('eng-ent-save').onclick=async()=>{if(!S.entId)return;await api('/api/engine/entity',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:S.entId,json:$('eng-ent-json').value})});refreshEngine(true);};
+$('eng-comp-patch').onclick=async()=>{if(!S.entId)return;const r=await api('/api/engine/component',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:S.entId,component:$('eng-comp-name').value,json:$('eng-comp-json').value})});$('eng-live-status').textContent=r.error||`patched ${r.component} on #${r.id}`;refreshEngine(true);};
+$('eng-asset-reload').onclick=async()=>{const r=await api('/api/engine/reload-asset',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:$('eng-asset-path').value})});$('eng-live-status').textContent=r.error||`reloaded ${r.path}`;refreshEngine(false);};
+$('eng-cue-send').onclick=async()=>{const r=await api('/api/engine/feedback-cue',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({cue:$('eng-cue-name').value,intensity:+$('eng-cue-int').value,duration_ms:+$('eng-cue-dur').value})});$('eng-live-status').textContent=r.error||`cue ${r.cue} (${r.intensity}, ${r.duration_ms}ms)`;refreshEngine(false);};
 $('eng-run').onclick=async()=>{const r=await api('/api/engine/command',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({command:$('eng-cmd').value})});$('eng-cmd').value='';refreshEngine(true);if(r.error)$('eng-logs').textContent='[err] '+r.error+'\n'+$('eng-logs').textContent;};
 setInterval(()=>{if($('pane-engine').classList.contains('active'))refreshEngine(false);},750);
 

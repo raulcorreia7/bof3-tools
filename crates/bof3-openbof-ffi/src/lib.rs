@@ -6,6 +6,8 @@
 //! or `PKG_CONFIG_PATH` pointing at the directory containing `openbof_ffi.pc`
 //! to link and call the live shared library.
 
+pub mod editor_host;
+
 pub const ABI_VERSION: u32 = 2;
 
 pub const MEMCARD_SIZE: usize = 131_072;

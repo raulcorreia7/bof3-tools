@@ -18,7 +18,10 @@ use std::path::PathBuf;
 
 use crate::pack::PackOptions;
 
-pub use abi::{EDITOR_HOST_ABI_VERSION, EDITOR_HOST_SYMBOLS, EditorHostConfigC, EditorHostInputC, EditorHostMetricsC, EngineHost, HostInputState, HostMetrics, LogEntry, LogLevel, PlayMode};
+pub use abi::{
+    EDITOR_HOST_ABI_VERSION, EDITOR_HOST_OPTIONAL_LIVE_EDIT_SYMBOLS, EDITOR_HOST_SYMBOLS, EditorHostConfigC, EditorHostInputC, EditorHostMetricsC, EngineHost, HostInputState, HostMetrics,
+    LiveEditCapabilities, LogEntry, LogLevel, PlayMode,
+};
 pub use dynamic::DynamicEditorHost;
 pub use external::ExternalDevProcessHost;
 pub use mock::MockEngineHost;
@@ -184,6 +187,40 @@ mod tests {
 
         host.set_mode(PlayMode::Stopped).expect("stop");
         assert_eq!(host.poll_metrics().frame_index, 0);
+    }
+
+    #[test]
+    fn mock_host_live_edit_controls_round_trip() {
+        assert_eq!(EDITOR_HOST_OPTIONAL_LIVE_EDIT_SYMBOLS.len(), 5);
+        let mut host = MockEngineHost::new();
+
+        host.set_component_json(2, "Transform", r#"{"position":[7,8,9]}"#).expect("patch transform");
+        assert!(host.get_entity_json(2).expect("hero").contains("Transform"));
+        assert!(host.set_component_json(999, "Transform", "{}").is_err());
+        assert!(host.set_component_json(2, "", "{}").is_err());
+        assert!(host.set_component_json(2, "Transform", "[1,2]").is_err());
+
+        let before = host.poll_metrics().hot_reload_count;
+        assert!(host.reload_asset("../escape.png").is_err());
+        host.reload_asset("textures/hero.png").expect("reload asset");
+        host.reload_asset("*").expect("reload all");
+        assert_eq!(host.poll_metrics().hot_reload_count, before + 2);
+
+        assert!(host.trigger_feedback_cue("", 0.5, 50).is_err());
+        assert!(host.trigger_feedback_cue("battle.hit", 1.5, 50).is_err());
+        host.trigger_feedback_cue("battle.hit", 0.75, 120).expect("cue");
+
+        let subs = host.list_subsystems_json().expect("subsystems");
+        assert!(subs.contains("\"renderer\""));
+        assert!(host.select_subsystem("missing", "null").is_err());
+        assert!(host.select_subsystem("renderer", "bogus").is_err());
+        host.select_subsystem("renderer", "sdl_gpu").expect("switch renderer");
+        assert!(host.list_subsystems_json().expect("subsystems after").contains(r#""active":"sdl_gpu""#));
+
+        let mut logs = Vec::new();
+        host.drain_logs(&mut logs);
+        assert!(logs.iter().any(|l| l.message.contains("battle.hit")));
+        assert!(logs.iter().any(|l| l.message.contains("sdl_gpu")));
     }
 
     #[test]

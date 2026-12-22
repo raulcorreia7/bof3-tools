@@ -890,6 +890,7 @@ dependencies = [
  "bof3-emi",
  "bof3-formats",
  "bof3-observe",
+ "bof3-openbof-ffi",
  "bof3player",
  "cpal",
  "gpui",

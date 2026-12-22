@@ -75,7 +75,12 @@ fn http_api_serves_all_ten_studios_and_guards_traversal() {
     // UI shell.
     let (h, b) = send_http(&state, "GET", "/", None);
     assert!(h.contains("200 OK"));
-    assert!(String::from_utf8_lossy(&b).contains("BOF3 Studio"));
+    let html = String::from_utf8_lossy(&b);
+    assert!(html.contains("BOF3 Studio"));
+    assert!(html.contains("Patch Component"));
+    assert!(html.contains("Subsystem Switcher"));
+    assert!(html.contains("Reload Asset"));
+    assert!(html.contains("Trigger Cue"));
 
     // 1. Catalog, stats, dedup, traversal guard.
     let (h, b) = send_http(&state, "GET", "/api/stats", None);
@@ -145,6 +150,25 @@ fn http_api_serves_all_ten_studios_and_guards_traversal() {
     let (h, b) = send_http(&state, "POST", "/api/engine/command", Some(br#"{"command":"spawn Dragon"}"#));
     assert!(h.contains("200 OK"));
     assert!(String::from_utf8_lossy(&b).contains("Dragon"));
+
+    // 10b. Bidirectional live-edit endpoints.
+    let (h, _) = send_http(&state, "POST", "/api/engine/component", Some(br#"{"id":2,"component":"Transform","data":{"position":[3,4,5]}}"#));
+    assert!(h.contains("200 OK"));
+    let (h, b) = send_http(&state, "GET", "/api/engine/entity?id=2", None);
+    assert!(h.contains("200 OK"));
+    assert!(String::from_utf8_lossy(&b).contains("Transform"));
+    let (h, _) = send_http(&state, "POST", "/api/engine/reload-asset", Some(br#"{"path":"textures/hero.png"}"#));
+    assert!(h.contains("200 OK"));
+    let (h, _) = send_http(&state, "POST", "/api/engine/feedback-cue", Some(br#"{"cue":"battle.hit","intensity":0.7,"duration_ms":100}"#));
+    assert!(h.contains("200 OK"));
+    let (h, b) = send_http(&state, "GET", "/api/engine/subsystems", None);
+    assert!(h.contains("200 OK"));
+    assert!(String::from_utf8_lossy(&b).contains("\"renderer\""));
+    let (h, _) = send_http(&state, "POST", "/api/engine/subsystem", Some(br#"{"kind":"renderer","backend":"sdl_gpu"}"#));
+    assert!(h.contains("200 OK"));
+    let (h, b) = send_http(&state, "GET", "/api/engine/subsystems", None);
+    assert!(h.contains("200 OK"));
+    assert!(String::from_utf8_lossy(&b).contains(r#""active":"sdl_gpu""#));
 
     // Export schema = 1 .pk4 archive.
     let (h, b) = send_http(&state, "POST", "/api/export-pk4?id=smoke&name=Smoke", None);

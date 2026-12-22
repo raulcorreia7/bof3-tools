@@ -17,6 +17,7 @@ bof3-catalog.workspace = true
 bof3-emi = { workspace = true, features = ["std"] }
 bof3-formats.workspace = true
 bof3-assets.workspace = true
+bof3-openbof-ffi = { workspace = true, optional = true }
 bof3-observe = { workspace = true, optional = true }
 bof3player = { workspace = true, features = ["std"] }
 psx-formats = { workspace = true, features = ["std"] }
@@ -40,7 +41,7 @@ gpui = ["dep:gpui", "dep:psx-render", "dep:bof3-observe", "dep:cpal", "dep:rubat
 # Enables gpui's test-support harness (`#[gpui::test]` / `TestAppContext`).
 gpui-test = ["gpui", "gpui/test-support"]
 # Optional dynamic C11 editor host ABI v1 loader (zero mandatory C++ dependency).
-editor-ffi = []
+editor-ffi = ["dep:bof3-openbof-ffi"]
 
 [lints]
 workspace = true

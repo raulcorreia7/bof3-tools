@@ -62,6 +62,11 @@ pub(crate) fn dispatch(stream: &mut TcpStream, state: &ServerState, req: &HttpRe
         ("GET", "/api/engine/entities") => api_engine::list_entities(stream, state),
         ("GET", "/api/engine/entity") => api_engine::get_entity(stream, state, &req.query),
         ("POST", "/api/engine/entity") => api_engine::set_entity(stream, state, &req.body),
+        ("POST", "/api/engine/component") => api_engine::set_component(stream, state, &req.body),
+        ("POST", "/api/engine/reload-asset") => api_engine::reload_asset(stream, state, &req.body),
+        ("POST", "/api/engine/feedback-cue") => api_engine::trigger_feedback_cue(stream, state, &req.body),
+        ("GET", "/api/engine/subsystems") => api_engine::list_subsystems(stream, state),
+        ("POST", "/api/engine/subsystem") => api_engine::select_subsystem(stream, state, &req.body),
         ("POST", "/api/engine/command") => api_engine::exec_command(stream, state, &req.body),
         ("GET", "/api/engine/logs") => api_engine::drain_logs(stream, state),
 
