@@ -1,0 +1,48 @@
+# bof3-tools
+
+> Disc, archive, asset, audio player, and editor tools for the US PlayStation release of *Breath of Fire III* (`SLUS-00422`), organized as a 17-crate Cargo workspace (edition 2024, MSRV 1.100, `LicenseRef-MITNC-1.0`). Audience: developers, modders, and coding agents working in this repository.
+
+No game data, disc images, extracted assets, or game text are included; retail tests skip unless `BOF3_DISC_DIR` and `BOF3_DISC_IMAGE` are set (`make check-retail` fails on skips). Default `bof3` builds stay C++-free; `bof3 openbof-verify` and `bof3-openbof-ffi` live parity tests require `--features openbof-ffi` or `--features live-ffi` plus an external `libopenbof_ffi` library. `dprint.json` is not used here; Rust formatting uses `rustfmt.toml`.
+
+## Start here
+
+- [AGENTS.md](AGENTS.md): Workspace map, entry points, gates, invariants, and known limitations for agents.
+- [README.md](README.md): Project overview, modder quick start, and developer quick start.
+- [docs/README.md](docs/README.md): Complete index of docs, ADRs, and known documentation gaps.
+- [CONTRIBUTING.md](CONTRIBUTING.md): Setup, retail test variables, commit format, and contribution rules.
+
+## Core documentation
+
+- [docs/cli.md](docs/cli.md): How to run `bof3 disc`, `emi`, `assets`, `extract-all`, `observe`, `text`, and `save`, plus the manifest packing contract.
+- [docs/assets.md](docs/assets.md): Extracted asset tree, raw vs modern modes, `assets.jsonl`, text output, Psy-Q files, and round-trip coverage.
+- [docs/cook.md](docs/cook.md): Offline `bof3_assets::cook` library formats (`image.idx`, `image.tex`, `placement.json`, `sprite.json`); no CLI subcommand exists yet.
+- [docs/editor.md](docs/editor.md): `bof3-edit` desktop editor views, game catalog rules, per-format coverage, and observed draw routes.
+- [docs/crates.md](docs/crates.md): All 17 workspace crates, the 64-symbol `bof3-ffi` C11 ABI, and `bof3-openbof-ffi`.
+- [docs/build.md](docs/build.md): Host requirements, Linux packages, build targets, optional FFI discovery, `just` recipes, and Make checks.
+- [docs/ci.md](docs/ci.md): CI runner policy, labeled PR trigger rules, and `linux-x86_64` release targets.
+
+## Architecture and contracts
+
+- [docs/adr/0001-one-workspace-and-gpui.md](docs/adr/0001-one-workspace-and-gpui.md): Why the repo uses one workspace, `gpui = "=0.2.2"`, vendored patches, and ignored RUSTSEC notices.
+- [docs/adr/0002-self-contained-formats.md](docs/adr/0002-self-contained-formats.md): Contract and independence rules for `bof3-formats` modules and the registry.
+- [docs/adr/0003-area-3d-rendering.md](docs/adr/0003-area-3d-rendering.md): Offscreen `psx-render` design with OpenGL ES 3.0 (`gles`) and software fallback.
+- [crates/bof3-ffi/include/bof3_tools.h](crates/bof3-ffi/include/bof3_tools.h): C11 ABI header exporting 64 `BOF3_API` symbols (`BOF3_ABI_VERSION` 1.0.0).
+- [tools/check-layers.py](tools/check-layers.py): Layer boundary validator run by CI, `just layers`, and `make lint`.
+
+## Key source entry points
+
+- [Cargo.toml](Cargo.toml): Workspace member list (17 crates), vendored patches, lints, and dev/test-disc profiles.
+- [cli/bof3/src/main.rs](cli/bof3/src/main.rs): `bof3` CLI entry point and feature-gated subcommands.
+- [cli/bof3-player/Cargo.toml](cli/bof3-player/Cargo.toml): Audio app binaries (`bof3player`, `bof3player-tui`, `bof3player-gui`).
+- [gui/bof3-studio/src/main.rs](gui/bof3-studio/src/main.rs): `bof3-edit` desktop editor entry point.
+- [crates/bof3-assets/src/cook/mod.rs](crates/bof3-assets/src/cook/mod.rs): Offline cooker entry points (`upload`, `indexed`, `sprites`).
+- [crates/bof3-openbof-ffi/README.md](crates/bof3-openbof-ffi/README.md): Optional external C11 ABI consumer and differential parity suite.
+
+## Optional
+
+- [crates/psx-machine/README.md](crates/psx-machine/README.md): Headless PlayStation machine internals and `ps1-tests` rasterizer evidence.
+- [data/README.md](data/README.md): Provenance and editing rules for `data/bof3-names.json`.
+- [justfile](justfile): Daily workspace recipes (`just check`, `just dev`, `just clippy`, `just deny`, `just layers`, `just test`).
+- [Makefile](Makefile): Make front door (`make build`, `make build-ffi`, `make check`, `make check-retail`).
+- [CHANGELOG.md](CHANGELOG.md): Release notes matched against `v[0-9]*` tags by `.github/workflows/release.yml`.
+- [SECURITY.md](SECURITY.md): Security vulnerability reporting policy.
