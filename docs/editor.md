@@ -3,9 +3,12 @@
 What `bof3-studio` (`gui/bof3-studio`, binary `bof3-edit`) offers for each EMI entry format that
 `bof3_formats::classify` knows.
 
-## Potato-fast cross-platform Studio (default)
+## Cross-platform web Studio (default)
 
-By default, `bof3-edit` runs with zero GPU or Vulkan requirement:
+By default, `bof3-edit` runs with zero GPU or Vulkan requirement and serves a 10-panel HTTP/Canvas2D
+Studio UI covering Catalog & Dedup, 2D Sprite & PBR, 3D Area Viewport, Data Tables, Text & L10n,
+Lighting & Weather, Audio & Media (XA/STR/CD-DA), Save / MemCard (`.mcr`/`.mcd`/`.srm`), Luau & Hex,
+and Live Engine (`EngineHostFactory::auto_connect()`):
 
 ```sh
 # Launch the local HTTP/Canvas2D Artist Studio (opens on any OS/browser)
@@ -31,11 +34,20 @@ bin/bof3-edit pack my-workspace dist/custom-pack.pk4 custom-pack "Custom Pack" 1
 ## Optional native GPUI window
 
 To include the optional native Vulkan GPUI desktop window (`bin/bof3-edit gui DISC_DIR PROJECT_DIR`),
-build with `--features gpui`:
+build with `--features gpui` (add `editor-ffi` to enable dynamic loading of an external C11
+`editor_host` shared library via `OPENBOF_EDITOR_HOST`, falling back automatically to
+`BOF3_DEV_HOST_EXE` or the offline mock host):
 
 ```sh
 cargo build --release --locked -p bof3-studio --features gpui
+cargo build --release --locked -p bof3-studio --features gpui,editor-ffi
 ```
+
+The GPUI shell provides the classic asset views below plus toggleable Studio dock panels (**Studio**
+button or `Ctrl+K` Command Palette) for overlay layers and command history, project scaffolding,
+structured editors (lighting/weather presets, data tables, localization, enemy scaling, Luau
+templates), PBR map generation (`_n`, `_orm`, `_e`), PS1 memory card inspection, and disc media
+scanning (XA, STR, CD-DA).
 
 The row is
 finished when it has a view, an edit where the format allows one, a byte-exact save, and a test that

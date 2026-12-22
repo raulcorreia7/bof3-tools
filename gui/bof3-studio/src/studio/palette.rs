@@ -3,6 +3,7 @@
 use serde::Serialize;
 
 use crate::studio::layers::LayerStack;
+use crate::studio::scaffold::ScaffoldKind;
 use crate::studio::state::WorkspacePreset;
 use crate::workflow::WorkflowTask;
 use crate::workspace::Workspace;
@@ -31,6 +32,11 @@ pub enum PaletteAction {
     RunComfyWorkflow(WorkflowTask),
     RunChainnerTemplate(WorkflowTask),
     OpenEditor(StructuredEditorKind),
+    GeneratePbrMaps,
+    InspectSaveCard,
+    ScanDiscMedia,
+    ToggleStudioDock,
+    ScaffoldItem(ScaffoldKind),
 }
 
 /// One searchable entry in the Command Palette.
@@ -120,6 +126,12 @@ impl CommandPalette {
             PaletteEntry { title: "Workflow: ComfyUI Frame Interpolate", category: "Workflow", shortcut: "", action: PaletteAction::RunComfyWorkflow(WorkflowTask::FrameInterpolate) },
             PaletteEntry { title: "Workflow: chaiNNer Upscale Preset", category: "Workflow", shortcut: "", action: PaletteAction::RunChainnerTemplate(WorkflowTask::Upscale) },
             PaletteEntry { title: "Workflow: chaiNNer PBR Preset", category: "Workflow", shortcut: "", action: PaletteAction::RunChainnerTemplate(WorkflowTask::PbrMaps) },
+            PaletteEntry { title: "PBR: Generate Normal/ORM/Emissive Maps", category: "PBR", shortcut: "", action: PaletteAction::GeneratePbrMaps },
+            PaletteEntry { title: "Save: Inspect PS1 Memory Card", category: "Save", shortcut: "", action: PaletteAction::InspectSaveCard },
+            PaletteEntry { title: "Media: Scan Disc XA/STR/CD-DA", category: "Media", shortcut: "", action: PaletteAction::ScanDiscMedia },
+            PaletteEntry { title: "Studio: Toggle Dock Panels", category: "Workspace", shortcut: "", action: PaletteAction::ToggleStudioDock },
+            PaletteEntry { title: "Scaffold: New Mod Pack", category: "Scaffold", shortcut: "", action: PaletteAction::ScaffoldItem(ScaffoldKind::NewModPack) },
+            PaletteEntry { title: "Scaffold: New Lighting Preset", category: "Scaffold", shortcut: "", action: PaletteAction::ScaffoldItem(ScaffoldKind::NewLightingPreset) },
         ];
         Self { entries }
     }
