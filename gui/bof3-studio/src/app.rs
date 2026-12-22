@@ -742,7 +742,7 @@ impl Editor {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "gpui-test"))]
 mod tests {
     use bof3_studio::fixture::{ARCHIVE, Disc, Entry as DiscEntry};
     use gpui::{Entity, TestAppContext, VisualTestContext};

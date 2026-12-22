@@ -309,7 +309,7 @@ fn advance(editor: &mut Editor, generation: u64) -> bool {
     true
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "gpui-test"))]
 impl State {
     /// The enemies the view placed, with whether each is drawn.
     pub fn summary(&self) -> Option<Vec<(String, bool)>> {
@@ -318,7 +318,7 @@ impl State {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "gpui-test"))]
 mod tests {
     use bof3_formats::Format;
     use gpui::TestAppContext;

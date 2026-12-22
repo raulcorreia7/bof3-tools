@@ -213,7 +213,7 @@ impl State {
     }
 
     /// What the view shows, in one line, once it is drawn.
-    #[cfg(test)]
+    #[cfg(all(test, feature = "gpui-test"))]
     pub fn summary(&self) -> Option<String> {
         let section = self.section()?;
         let player = self.player()?;
@@ -796,10 +796,13 @@ fn import_into(editor: &mut Editor, json: &[u8], png: &[u8], sizes: &SpriteSizes
 #[cfg(test)]
 mod tests {
     use bof3_emi::lz77;
+    #[cfg(feature = "gpui-test")]
     use gpui::TestAppContext;
 
     use super::*;
+    #[cfg(feature = "gpui-test")]
     use crate::project::ArchivePath;
+    #[cfg(feature = "gpui-test")]
     use crate::view::Tab;
 
     #[test]
@@ -816,6 +819,7 @@ mod tests {
 
     /// A retail party sprites draws, plays and steps in the view. Point `BOF3_DISC_DIR` at an extracted
     /// disc; without it the test skips.
+    #[cfg(feature = "gpui-test")]
     #[gpui::test]
     fn a_retail_party_bank_plays(cx: &mut TestAppContext) {
         let Some(disc) = crate::retail_support::retail_disc() else {

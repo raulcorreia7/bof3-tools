@@ -66,7 +66,7 @@ pub struct Textured {
 
 impl State {
     /// What the textured view read, once it is drawn.
-    #[cfg(test)]
+    #[cfg(all(test, feature = "gpui-test"))]
     pub fn textured_summary(&self) -> Option<String> {
         self.textured.as_ref().map(|textured| textured.summary.clone())
     }

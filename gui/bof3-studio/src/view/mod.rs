@@ -390,7 +390,7 @@ pub(super) fn export_name(entry: &Entry<'_>, suffix: &str) -> String {
     format!("{stem}-{}{suffix}", entry.index)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "gpui-test"))]
 mod tests {
     use bof3_formats::Format;
     use bof3_studio::fixture::{ARCHIVE, Disc, Entry as DiscEntry};

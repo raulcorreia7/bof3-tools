@@ -5,12 +5,15 @@ use bof3_formats::Format;
 use bof3_formats::encounter::{ENCOUNTER_ENEMIES, EncounterBlock};
 use bof3_formats::field::AREAS;
 use bof3_formats::map::draw::TileField;
+#[cfg(feature = "gpui-test")]
 use gpui::TestAppContext;
 
 use super::model::{self, Area, BACKGROUND, Layers, View};
 use super::{Cache, read_area};
+#[cfg(feature = "gpui-test")]
 use crate::app::Editor;
 use crate::project::{ArchivePath, Project};
+#[cfg(feature = "gpui-test")]
 use crate::view::Tab;
 
 /// The frame each area renders at in the coverage pass.
@@ -156,6 +159,7 @@ fn every_retail_area_reads_renders_and_round_trips() {
 }
 
 /// The 3D tab of a retail area reads its field data and draws a frame.
+#[cfg(feature = "gpui-test")]
 #[gpui::test]
 fn a_retail_area_draws_in_3d(cx: &mut TestAppContext) {
     let Some(disc) = crate::retail_support::retail_disc() else { return };
