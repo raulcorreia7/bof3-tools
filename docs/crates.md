@@ -1,25 +1,33 @@
 # Library crates
 
-Nine crates in this workspace — seven libraries, the `bof3` command and the asset editor —
-alongside the public [bof3-player](https://github.com/raulcorreia7/bof3-player)
-repository, which supplies the audio, disc and bundled-names libraries.
+Seventeen crates in one unified workspace: fourteen libraries (including the `psx-*`, `emi`,
+`bof3player` and `bof3-openbof-ffi` crates), two app crates (`cli/bof3` and `cli/bof3-player`)
+and the desktop asset editor (`gui/bof3-studio`).
 
-| Crate | What it is |
-| --- | --- |
-| `bof3-emi` | EMI container, game records and area formats, LZ77, cue tables. |
-| `bof3-formats` | One module per entry format (codec, open files, description), the registry and the coverage table. |
-| `bof3-assets` | The all-assets extractor: classify every file and EMI slot, write a tree. |
-| `bof3-observe` | Runs the disc on a route in `psx-machine` and records how the game draws each texture. |
-| `bof3-catalog` | The editor's rules over bytes: the game catalog, the table record layouts, the edit store and the rebuild plan. |
-| `bof3-ffi` | C11 ABI bindings (`cdylib`, `staticlib`, `rlib`) and [include/bof3_tools.h](../crates/bof3-ffi/include/bof3_tools.h): 64 `BOF3_API` symbols over the disc, EMI, format, catalog and asset decoders. |
-| `psx-render` | Draws field scenes with the GPU's texturing rules, offscreen through OpenGL ES (the `gles` feature) or in software ([ADR 0003](adr/0003-area-3d-rendering.md)). |
-| `bof3` | The `bof3` command line; argument parsing and printing only. |
-| `bof3-editor` | The `bof3-edit` desktop asset editor ([editor](editor.md)). |
+| Crate | Path | What it is |
+| --- | --- | --- |
+| `psx-formats` | `crates/psx-formats` | PlayStation formats: SPU and XA ADPCM, VAB sound banks, SEP sequences, Mode 2 sectors, WAVE, VRAM uploads, CLUTs and TIM images. |
+| `psx-cd` | `crates/psx-cd` | PlayStation disc images: ISO9660, CD-XA and Mode 2 sectors, CUE sheets, extraction and patching. |
+| `psx-audio` | `crates/psx-audio` | PlayStation audio: SPU voice engine, XA and CD-DA playback, file sources and WAV/FLAC/Ogg export. |
+| `psx-machine` | `crates/psx-machine` | PlayStation machine that runs game code and records GPU and SPU activity. |
+| `emi` | `crates/emi` | EMI archive container: table of contents, entry extraction and type-8 cue records. |
+| `bof3player` | `crates/bof3player` | Audio and player library: soundbanks, sequences, XA and CD-DA through an SPU-accurate voice engine, plus bundled game names. |
+| `bof3-emi` | `crates/bof3-emi` | EMI container, game records and area formats, LZ77, cue tables. |
+| `bof3-formats` | `crates/bof3-formats` | One module per entry format (codec, open files, description), the registry and the coverage table. |
+| `bof3-assets` | `crates/bof3-assets` | The all-assets extractor: classify every file and EMI slot, write a tree. |
+| `bof3-observe` | `crates/bof3-observe` | Runs the disc on a route in `psx-machine` and records how the game draws each texture. |
+| `bof3-catalog` | `crates/bof3-catalog` | The editor's rules over bytes: the game catalog, the table record layouts, the edit store and the rebuild plan. |
+| `bof3-ffi` | `crates/bof3-ffi` | C11 ABI bindings (`cdylib`, `staticlib`, `rlib`) and [include/bof3_tools.h](../crates/bof3-ffi/include/bof3_tools.h): 64 `BOF3_API` symbols over the disc, EMI, format, catalog and asset decoders. |
+| `bof3-openbof-ffi` | `crates/bof3-openbof-ffi` | Thin Rust consumer over the coarse OpenBOF C11 ABI (`openbof/ffi.h`, `libopenbof_ffi.so`); `live-ffi` enables linking. |
+| `psx-render` | `crates/psx-render` | Draws field scenes with the GPU's texturing rules, offscreen through OpenGL ES (the `gles` feature) or in software ([ADR 0003](adr/0003-area-3d-rendering.md)). |
+| `bof3` | `cli/bof3` | The `bof3` command line; argument parsing and printing only. |
+| `bof3player-app` | `cli/bof3-player` | The `bof3player` CLI, `bof3player-tui` terminal browser and `bof3player-gui` window (`gui` feature, default on) over `bof3player`. |
+| `bof3-studio` | `gui/bof3-studio` | The `bof3-edit` desktop asset editor ([editor](editor.md)). |
 
-Every first-party crate is MITNC-1.0; `cargo deny check` keeps dependencies permissive. The container
-layout is in the [EMI format](https://raulcorreia7.github.io/bof3-wiki/formats/emi/). The
-PlayStation formats inside the entries (VAB, SEP, VRAM, CLUT) are in
-[psx-formats](https://github.com/raulcorreia7/bof3-player/blob/main/docs/crates.md#psx-formats).
+Every first-party crate is `LicenseRef-MITNC-1.0` (`publish = false`); `cargo deny check` keeps
+third-party dependencies permissive (`[licenses.private] ignore = true` skips first-party crates).
+The container layout is in the [EMI format](https://raulcorreia7.github.io/bof3-wiki/formats/emi/).
+The PlayStation formats inside the entries (VAB, SEP, VRAM, CLUT) are in `crates/psx-formats`.
 
 ## bof3-emi
 
@@ -50,8 +58,7 @@ depends on `bof3player` for the SPU envelope steps.
 ## bof3-observe
 
 The game's own draws as evidence for the texture joins. It is not a format and no format imports
-it. `run` boots the disc image in `psx-machine` (bof3-player, pinned by revision with the other
-bof3-player crates), plays a `Route` (a TOML button script with RAM-write sweeps, `routes/*.toml`;
+it. `run` boots the disc image in the workspace `psx-machine` crate, plays a `Route` (a TOML button script with RAM-write sweeps, `routes/*.toml`;
 a step the game does not take boots the machine again), and joins the GPU log
 to the EMI entries: `sources` maps each `Setloc` to the file read and each 32×32 upload to the
 type-3 entry that holds it; `record` keeps an owner for every VRAM word and proves an entry's depth
@@ -105,3 +112,22 @@ ABI invariants:
 `tests/c_abi_smoke.rs`, which compiles and runs `tests/c_smoke.c` in strict C11 mode against both
 `cdylib` and `staticlib`, checks C++11 header compatibility, and invokes the shared library through
 Python `ctypes`.
+
+## bof3-openbof-ffi
+
+Thin Rust consumer over the coarse OpenBOF C11 ABI (`openbof/ffi.h`, `libopenbof_ffi.so`); details
+are in [`crates/bof3-openbof-ffi/README.md`](../crates/bof3-openbof-ffi/README.md). The crate has
+zero runtime `[dependencies]` and mirrors only the flat `#[repr(C)]` structs (`MemCardSlotInfo`,
+`EmiInfo`, `EmiEntryInfo`, `TimInfo`, `VabInfo`), `Status` codes and ABI constants
+(`ABI_VERSION = 1`, memory card sizes and slot count).
+
+All `unsafe extern "C"` linkage is gated behind the opt-in `live-ffi` feature and reads the library
+directory from `OPENBOF_FFI_DIR`. `psx-formats`, `emi` and `bof3-formats` appear only in
+`[dev-dependencies]` so `tests/live_golden.rs` can verify differential parity against the live C++23
+`openbof_ffi` library on the synthetic golden fixtures (TIM, EMI, VAB and memory card `.mcr` files):
+
+```sh
+OPENBOF_FFI_DIR=/path/to/openbof_ffi/lib \
+BOF3_GOLDEN_DIR=/path/to/fixtures/golden \
+cargo test -p bof3-openbof-ffi --features live-ffi
+```

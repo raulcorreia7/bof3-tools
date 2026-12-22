@@ -1,6 +1,7 @@
 # Asset editor coverage
 
-What `bof3-edit` offers for each EMI entry format that `bof3_formats::classify` knows. The row is
+What `bof3-studio` (`gui/bof3-studio`, binary `bof3-edit`) offers for each EMI entry format that
+`bof3_formats::classify` knows. The row is
 finished when it has a view, an edit where the format allows one, a byte-exact save, and a test that
 proves the round trip, or a stated reason why one of them is missing.
 
@@ -51,7 +52,8 @@ family to use another one.
 ## Game catalog
 
 The left panel's **Game** tree files every entry of the disc once, the way the developers keep their
-assets. `gui/bof3-editor/src/catalog.rs` holds the rules; each cites its decomp symbol
+assets. `crates/bof3-catalog/src/catalog.rs` holds the rules (re-exported by
+`gui/bof3-studio/src/catalog.rs`); each cites its decomp symbol
 (`include/sys/cd_format.h` `EMI_SLOT_*`, `EMI_FAMILY_*`) or format doc. An entry goes to the first match:
 
 1. A fixed game table (`ETC/GAME.EMI` entry 0, `ETC/START.EMI` entry 8, found by the editor's table
@@ -122,7 +124,7 @@ a joined row, then 16 bpp with the reason and the suggestion.
 The disc image is the one `BOF3_DISC_IMAGE` names, else the image in `inputs/external/` or `disk/`
 of the nearest folder above the disc folder. Results are a cache, never project edits:
 `<project>/build/cache/observe/<disc data-track sha256>/<route>.json`. A cache made by another
-bof3-player revision (from `Cargo.lock`), another route text or another file layout is not read.
+`psx-machine` revision or workspace version (from `Cargo.lock`), another route text or another file layout is not read.
 `bof3 observe` writes the same file ([command line](cli.md#observe)).
 
 A route is a button script, and a route that must reach many scenes also sweeps the game's own

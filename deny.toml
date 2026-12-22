@@ -19,6 +19,11 @@ allow = [
     "NCSA",
 ]
 
+[licenses.private]
+# First-party workspace crates are publish = false and use LicenseRef-MITNC-1.0,
+# which cargo-deny rejects as non-SPDX. Third-party crates stay checked above.
+ignore = true
+
 [bans]
 multiple-versions = "allow"
 wildcards = "deny"
