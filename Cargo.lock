@@ -870,6 +870,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "bof3-openbof-ffi"
+version = "0.1.0"
+
+[[package]]
 name = "bof3-studio"
 version = "0.1.0"
 dependencies = [

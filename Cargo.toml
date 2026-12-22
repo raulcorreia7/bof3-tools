@@ -22,6 +22,7 @@ members = [
     "crates/bof3-assets",
     "crates/bof3-observe",
     "crates/bof3-ffi",
+    "crates/bof3-openbof-ffi",
     "crates/psx-render",
     "cli/bof3",
     "cli/bof3-player",

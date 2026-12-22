@@ -1,0 +1,15 @@
+[package]
+name = "bof3-openbof-ffi"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Thin Rust consumer over the coarse OpenBOF C11 ABI (openbof_ffi)"
+
+[features]
+default = []
+live-ffi = []
+
+[lints]
+workspace = true
