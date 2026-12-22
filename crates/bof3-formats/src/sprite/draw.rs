@@ -129,7 +129,7 @@ pub struct Placement {
     pub palette_stage: u32,
     /// The palette type `Area_BuildClut` and the tpage depth read (work `+0x28`).
     pub palette_type: u8,
-    /// The work flags whose [`UPPER_PALETTES`] bit moves the CLUT 16 rows down (work `+0x24`).
+    /// The work flags whose `UPPER_PALETTES` bit moves the CLUT 16 rows down (work `+0x24`).
     pub flags: u8,
 }
 

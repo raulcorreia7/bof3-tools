@@ -77,7 +77,7 @@ pub struct RowUse {
     pub clut: Clut,
     /// The texel depth the draw site's texture page selects.
     pub depth: Depth,
-    /// The row's colors as RGBA (see [`color_rgba`]).
+    /// The row's colors as RGBA (see [`clut::word_to_view`]).
     pub colors: Vec<[u8; 4]>,
     /// The row's color words, as the block stores them.
     pub words: Vec<u16>,

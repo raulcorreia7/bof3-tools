@@ -137,7 +137,7 @@ impl Edits {
         }
     }
 
-    /// Starts a step that collects every change until [`Project::end_step`], so one undo takes back a
+    /// Starts a step that collects every change until [`Edits::end_step`], so one undo takes back a
     /// whole drag or a whole typed field. A step still open ends first.
     pub fn begin_step(&mut self) {
         self.end_step();

@@ -37,7 +37,7 @@
 //! * `ogg` (default): Ogg Vorbis export through the bundled libvorbis; adds a
 //!   C compiler at build time.
 //! * `names` (off): the names file reader, [`names::Names`].
-//! * `bundled-names` (off): the shipped names embedded as [`names::game_names`].
+//! * `bundled-names` (off): the shipped names embedded as `names::game_names`.
 
 #![cfg_attr(not(feature = "std"), no_std)]
 #![forbid(unsafe_code)]

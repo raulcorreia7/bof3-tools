@@ -53,7 +53,7 @@ pub struct ClutBlock {
 }
 
 /// The lossless RGBA view of a color word (`clut::word_to_view`): `0x0000` reads as transparent and
-/// the STP bit reads as half alpha, so [`crate::import`] returns the word exactly.
+/// the STP bit reads as half alpha, so [`import`] returns the word exactly.
 pub fn color_rgba(word: u16) -> [u8; 4] {
     clut::word_to_view(word)
 }

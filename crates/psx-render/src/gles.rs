@@ -7,7 +7,7 @@
 //! surfaceless platform when there is one, else the default display.
 //!
 //! The shader reads the VRAM as a 1024 x 512 `R16UI` texture and looks each texel up through its CLUT
-//! row, as [`crate::software::fetch`] does. Texture coordinates are affine in screen space like the
+//! row, as [`psx_formats::gfx::texture::fetch`] does. Texture coordinates are affine in screen space like the
 //! GPU's: the vertex stage multiplies them by the clip `w` and the fragment stage divides by the
 //! interpolated `w`. Semi-transparent texels use the blend equations of the GPU's four modes.
 

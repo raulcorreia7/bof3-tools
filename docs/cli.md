@@ -1,7 +1,9 @@
 # The bof3 command line
 
 `bof3` provides the `disc`, `emi` and `observe` commands, plus `assets`, `text` and `save` in the
-default build. The subcommands parse arguments and
+default build (100% C++-free). Enabling `--features openbof-ffi` adds `openbof-verify
+{memcard,emi,tim,vab}` for differential checks against a live C++23 `libopenbof_ffi.so`
+([crates](crates.md#bof3-openbof-ffi)). The subcommands parse arguments and
 print; the libraries hold the logic ([crates](crates.md)). `--help` lists each command's purpose,
 every switch with its default, and runnable examples. A command with verbs (`disc extract`,
 `emi pack`, `assets import texture`) has its own focused `--help`. Errors name what failed and the

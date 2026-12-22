@@ -2,8 +2,8 @@
 //!
 //! [`extract::run`] reads the disc through `psx-cd`, classifies each file and
 //! each EMI slot with `bof3-emi`, and writes one tree of assets plus
-//! `assets.jsonl`. [`asset_type`] lists the types, [`report`] the table and summary,
-//! [`terrain`] the area meshes, [`gltf`] the binary glTF writer, [`tables`] the
+//! `assets.jsonl`. [`types`] lists the types, [`report`] the table and summary,
+//! [`bof3_formats::map::terrain`] the area meshes, [`bof3_formats::gltf`] the binary glTF writer, [`tables`] the
 //! fixed data tables, [`text`] the game's text (the codec, the message tables and the
 //! strings of the extracted disc), [`sprites`] the character sprites' palettes,
 //! and [`disc`] the patched disc image, whose writer is `psx_cd::patch`.

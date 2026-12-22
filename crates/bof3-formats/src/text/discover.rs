@@ -61,7 +61,7 @@ pub struct Found {
 }
 
 /// The records of a message table that holds text, or `None` for any other payload and for a table whose records
-/// read as code. Records that are shorter than [`MIN_LENGTH`] are left out.
+/// read as code. Records that are shorter than `MIN_LENGTH` are left out.
 pub fn table_records(payload: &[u8]) -> Option<Vec<Found>> {
     let offsets = table_slots(payload)?;
     if !table_holds_text(payload, &offsets) {

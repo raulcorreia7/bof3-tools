@@ -1,6 +1,6 @@
 //! The strings of a payload that is not a message table, as JSON: each string with its offset, its length and its text.
 //!
-//! The strings are the ones [`bof3_formats::text::discover`] finds. The JSON lists only the strings. Import
+//! The strings are the ones [`crate::text::discover`] finds. The JSON lists only the strings. Import
 //! takes the same payload back, so every byte between two strings stays as it was. An unedited export imports to its
 //! own bytes. A name in a fixed-width field must keep its length, so the records after it keep their offsets; a loose
 //! record may change length, and a payload that holds pointers to its records does not follow such a change.
@@ -93,7 +93,7 @@ impl Item {
 }
 
 /// The strings of `payload` as JSON. `load_address` is the address the payload loads at, when it has one; the scan
-/// uses it to recognise a pointer table. A message table is refused: its records are exported with [`super::table`].
+/// uses it to recognise a pointer table. A message table is refused: its records are exported with [`crate::message`].
 pub fn export(payload: &[u8], load_address: Option<u32>) -> Result<Vec<u8>> {
     export_counted(payload, load_address, None, &[]).map(|(json, _)| json)
 }

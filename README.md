@@ -70,8 +70,10 @@ checking.
 Tests need no disc; retail cases skip without one (retail tests and `make check-retail` are in
 [CONTRIBUTING.md § Test data](CONTRIBUTING.md#test-data)). C and C++ consumers can link `bof3-ffi`
 (`cdylib`/`staticlib`) against [`crates/bof3-ffi/include/bof3_tools.h`](crates/bof3-ffi/include/bof3_tools.h)
-(64 `BOF3_API` symbols). To verify differential parity against a live C++23 `libopenbof_ffi.so`,
-run `just ffi-parity` (wraps `cargo test -p bof3-openbof-ffi --features live-ffi`). Next:
+(64 `BOF3_API` symbols). The default `bof3` build is 100% C++-free; enabling `--features openbof-ffi`
+adds `bof3 openbof-verify` backed by a live C++23 `libopenbof_ffi.so`. Run `just ffi-parity`
+(`cargo test -p bof3-openbof-ffi --features live-ffi`) or `just cli-ffi-verify`
+(`cargo test -p bof3 --features openbof-ffi`) with `OPENBOF_FFI_DIR` and `BOF3_GOLDEN_DIR`. Next:
 [build and test](docs/build.md), [crates](docs/crates.md), [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Requirements

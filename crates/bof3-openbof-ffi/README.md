@@ -20,10 +20,32 @@ Canonical native retail format parsing and PlayStation memory card codecs live i
 
 `bof3_formats::save` handles BoF3 `SaveData` blocks (`BASLUS-00422BOF3*` prefix and 16-bit byte sum at `+0x70`) rather than raw PS1 card formatting or 128-byte frame XOR checksums (which live in `psx-machine::memcard`). `tests/live_golden.rs` therefore verifies raw PS1 frame/directory parity on the golden `.mcr` fixtures and also round-trips a synthetic `BASLUS-00422BOF301` save written by C++23 back through `bof3_formats::save`.
 
+## Library discovery
+
+- **Rust (`build.rs`)**: when `--features live-ffi` is enabled, `build.rs` requires
+  `OPENBOF_FFI_DIR` to point to the directory containing `libopenbof_ffi.so` (`.dylib` on macOS,
+  `openbof_ffi.lib` on Windows) and sets `-Wl,-rpath` on Unix. It does not invoke `pkg-config`.
+- **CMake**: the `openbof3` `FFI` install component provides `OpenBOFFFIConfig.cmake` under
+  `share/cmake/OpenBOFFFI`, exporting `OpenBOF::FFI` (in-tree alias: `openbof::ffi`).
+- **pkg-config**: the install component also provides `<libdir>/pkgconfig/openbof_ffi.pc`; set
+  `PKG_CONFIG_PATH` to that directory to query `openbof_ffi`.
+
 ## Running the live differential suite
 
-```bash
-OPENBOF_FFI_DIR=/home/rcorreia/projects/openbof3-slice0-build/build/linux-dev/lib \
-BOF3_GOLDEN_DIR=/home/rcorreia/projects/bof3/fixtures/golden \
+```sh
+OPENBOF_FFI_DIR=/path/to/openbof_ffi/lib \
+BOF3_GOLDEN_DIR=/path/to/fixtures/golden \
 cargo test -p bof3-openbof-ffi --features live-ffi
+```
+
+## Optional CLI integration (`bof3 openbof-verify`)
+
+The default `bof3` CLI stays 100% C++-free. Enabling `--features openbof-ffi` links
+`bof3-openbof-ffi/live-ffi` and adds `bof3 openbof-verify {memcard,emi,tim,vab}` (exit `0` on
+match/valid, `1` on mismatch/invalid, `2` on I/O or parse error):
+
+```sh
+OPENBOF_FFI_DIR=/path/to/openbof_ffi/lib \
+BOF3_GOLDEN_DIR=/path/to/fixtures/golden \
+cargo test -p bof3 --features openbof-ffi
 ```
