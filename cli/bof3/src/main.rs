@@ -10,6 +10,7 @@ mod disc;
 mod emi;
 #[cfg(feature = "assets")]
 mod extract_all;
+mod migrate;
 mod observe;
 #[cfg(feature = "openbof-ffi")]
 mod openbof_verify;
@@ -36,6 +37,8 @@ enum Command {
     Disc(disc::DiscCli),
     /// List, extract, pack and inspect EMI archives.
     Emi(emi::EmiCli),
+    /// Migrate legacy schema=1 packs or loose folders to deterministic schema=2 .pk4 or dev/.
+    Migrate(migrate::MigrateArgs),
     /// Run the disc on a route and record how the game draws each texture.
     Observe(observe::Options),
     /// Extract every disc asset, or convert one asset to and from its open form.
@@ -65,6 +68,7 @@ fn main() -> ExitCode {
     match command {
         Command::Disc(args) => exit("disc", disc::run(args)),
         Command::Emi(args) => exit("emi", emi::run(args)),
+        Command::Migrate(args) => exit("migrate", migrate::run(args)),
         Command::Observe(args) => exit("observe", observe::run(args).map(|()| 0)),
         #[cfg(feature = "assets")]
         Command::Assets(args) => exit("assets", assets::run(args)),
