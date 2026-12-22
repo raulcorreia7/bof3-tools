@@ -16,9 +16,10 @@ COPY_BIN = cp -f "$(RELEASE_DIR)/$$b$(EXE)" "$(BIN_DIR)/$$b$(EXE)"
 else
 EXE :=
 UNAME_S := $(shell uname -s 2>/dev/null || echo unknown)
-ifeq ($(UNAME_S),Linux)
+UNAME_M := $(shell uname -m 2>/dev/null || echo unknown)
+ifeq ($(UNAME_S)/$(UNAME_M),Linux/x86_64)
 ifeq ($(origin RUSTFLAGS),undefined)
-FAST_LD := $(shell if command -v mold >/dev/null 2>&1; then echo mold; elif command -v lld >/dev/null 2>&1; then echo lld; fi)
+FAST_LD := $(shell if command -v mold >/dev/null 2>&1; then echo mold; elif command -v lld >/dev/null 2>&1 || command -v ld.lld >/dev/null 2>&1; then echo lld; fi)
 ifneq ($(FAST_LD),)
 export RUSTFLAGS := -C link-arg=-fuse-ld=$(FAST_LD)
 endif
