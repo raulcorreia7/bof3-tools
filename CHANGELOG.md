@@ -7,12 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0-rc.1] - 2026-12-22
+
+### Added
+
+- Unified the Rust libraries, CLI tools, audio player, and desktop editor into a single 17-crate
+  workspace (`crates/`, `cli/`, `gui/`).
+- Refactored BOF3 Studio (`bof3-edit`) into a Unity-style layered editor with a narrow
+  `EngineHost` C11 ABI v1 seam, cross-platform HTTP/Canvas2D studio, deduplicated workspace,
+  workflow presets, and `.pk4` export.
+- Added cross-OS `Makefile` and `justfile` parity, agent guide, docs index, and `llms.txt`.
+
 ### Changed
 
 - Retired the moving `nightly` tag and scheduled nightly release. Release builds run from
   version tags and ship `SHA256SUMS.txt`.
 - Normalized release notes and added tag, version, and changelog validation to the release
   workflow.
+- Tightened release tag triggers to SemVer `v[0-9]*` and switched workflows to GARM-native
+  `runs-on` expressions.
+- Precomputed reverb taps and added a wrap-free block path in `psx-audio`.
+- Migrated first-party crates to the `MITNC-1.0` license.
+
+### Fixed
+
+- Restored the `bof3-observe` dependency and `gpui-test` gate for `--features gpui` builds in
+  `bof3-studio`.
+- Aligned the `editor_host` C ABI v1 vtable and structs in `bof3-studio`.
+- Fixed broken crate README links, dashes, and stale references across workspace docs.
 
 ## [1.3.0] - 2026-12-20
 
@@ -73,7 +95,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Replaced `emi ...` (binary) with `bof3 emi ...`.
 - Replaced `assets ...` (binary) with `bof3 assets ...`.
 
-[unreleased]: https://github.com/raulcorreia7/bof3-tools/compare/v1.3.0...HEAD
+[unreleased]: https://github.com/raulcorreia7/bof3-tools/compare/v1.4.0-rc.1...HEAD
+[1.4.0-rc.1]: https://github.com/raulcorreia7/bof3-tools/compare/v1.3.0...v1.4.0-rc.1
 [1.3.0]: https://github.com/raulcorreia7/bof3-tools/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/raulcorreia7/bof3-tools/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/raulcorreia7/bof3-tools/releases/tag/v1.1.0
