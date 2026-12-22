@@ -21,11 +21,13 @@ use crate::workspace::Workspace;
 /// Version of the sibling C11 `editor_host` dynamic library ABI.
 pub const EDITOR_HOST_ABI_VERSION: u32 = 1;
 
-/// Exact C11 symbol table exported by compatible dynamic editor host shared libraries.
-pub const EDITOR_HOST_SYMBOLS: [&str; 14] = [
+/// Exact C11 symbol table exported by compatible dynamic editor host shared libraries (ABI v1).
+pub const EDITOR_HOST_SYMBOLS: [&str; 16] = [
+    "openbof_editor_abi_version",
     "openbof_editor_create",
     "openbof_editor_destroy",
     "openbof_editor_set_mode",
+    "openbof_editor_get_mode",
     "openbof_editor_tick",
     "openbof_editor_step_frame",
     "openbof_editor_hot_reload",
@@ -38,6 +40,74 @@ pub const EDITOR_HOST_SYMBOLS: [&str; 14] = [
     "openbof_editor_poll_metrics",
     "openbof_editor_drain_logs",
 ];
+
+/// Exact C11 `openbof_editor_config_t` layout (88 bytes on 64-bit).
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct EditorHostConfigC {
+    pub abi_version: u32,
+    pub struct_size: u32,
+    pub width: u32,
+    pub height: u32,
+    pub flags: u32,
+    pub reserved: u32,
+    pub game_module_path: *const core::ffi::c_char,
+    pub shader_dir: *const core::ffi::c_char,
+    pub asset_dirs: *const *const core::ffi::c_char,
+    pub asset_dir_count: usize,
+    pub mod_dirs: *const *const core::ffi::c_char,
+    pub mod_dir_count: usize,
+    pub profile_dir: *const core::ffi::c_char,
+    pub fixed_dt_sec: f64,
+}
+
+impl EditorHostConfigC {
+    pub const fn headless(width: u32, height: u32) -> Self {
+        Self {
+            abi_version: EDITOR_HOST_ABI_VERSION,
+            struct_size: std::mem::size_of::<Self>() as u32,
+            width,
+            height,
+            flags: 1u32 << 1, // OPENBOF_EDITOR_CONFIG_FLAG_HEADLESS
+            reserved: 0,
+            game_module_path: core::ptr::null(),
+            shader_dir: core::ptr::null(),
+            asset_dirs: core::ptr::null(),
+            asset_dir_count: 0,
+            mod_dirs: core::ptr::null(),
+            mod_dir_count: 0,
+            profile_dir: core::ptr::null(),
+            fixed_dt_sec: 1.0 / 60.0,
+        }
+    }
+}
+
+/// Exact C11 `openbof_editor_input_t` layout (16 bytes).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct EditorHostInputC {
+    pub held_mask: u32,
+    pub pressed_mask: u32,
+    pub move_x: f32,
+    pub move_y: f32,
+}
+
+/// Exact C11 `openbof_editor_metrics_t` layout (72 bytes).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct EditorHostMetricsC {
+    pub frame_time_ms: f64,
+    pub avg_frame_time_ms: f64,
+    pub tick_count: u64,
+    pub entity_count: u64,
+    pub memory_bytes: u64,
+    pub hot_reload_count: u64,
+    pub game_reload_generation: u64,
+    pub viewport_width: u32,
+    pub viewport_height: u32,
+    pub mode: u32,
+    pub reserved: u32,
+}
 
 /// Explicit play/pause/stop simulation lifecycle FSM.
 #[repr(u32)]
@@ -491,6 +561,54 @@ impl EngineHost for ExternalDevProcessHost {
     }
 }
 
+#[cfg(all(feature = "editor-ffi", unix))]
+struct EditorHostVTable {
+    abi_version: unsafe extern "C" fn() -> u32,
+    create: unsafe extern "C" fn(*const EditorHostConfigC, *mut *mut core::ffi::c_void) -> i32,
+    destroy: unsafe extern "C" fn(*mut core::ffi::c_void),
+    set_mode: unsafe extern "C" fn(*mut core::ffi::c_void, u32) -> i32,
+    get_mode: unsafe extern "C" fn(*const core::ffi::c_void, *mut u32) -> i32,
+    tick: unsafe extern "C" fn(*mut core::ffi::c_void, f64) -> i32,
+    step_frame: unsafe extern "C" fn(*mut core::ffi::c_void) -> i32,
+    hot_reload: unsafe extern "C" fn(*mut core::ffi::c_void, u32) -> i32,
+    render_rgba: unsafe extern "C" fn(*mut core::ffi::c_void, *mut u8, usize, *mut u32, *mut u32) -> i32,
+    set_input: unsafe extern "C" fn(*mut core::ffi::c_void, *const EditorHostInputC) -> i32,
+    exec_command: unsafe extern "C" fn(*mut core::ffi::c_void, *const core::ffi::c_char, *mut core::ffi::c_char, usize, *mut usize) -> i32,
+    list_entities_json: unsafe extern "C" fn(*const core::ffi::c_void, *mut core::ffi::c_char, usize, *mut usize) -> i32,
+    get_entity_json: unsafe extern "C" fn(*const core::ffi::c_void, u64, *mut core::ffi::c_char, usize, *mut usize) -> i32,
+    set_entity_json: unsafe extern "C" fn(*mut core::ffi::c_void, u64, *const core::ffi::c_char) -> i32,
+    poll_metrics: unsafe extern "C" fn(*const core::ffi::c_void, *mut EditorHostMetricsC) -> i32,
+    drain_logs: unsafe extern "C" fn(*mut core::ffi::c_void, *mut core::ffi::c_char, usize, *mut usize) -> i32,
+}
+
+#[cfg(all(feature = "editor-ffi", unix))]
+const EDITOR_STATUS_OK: i32 = 0;
+
+#[cfg(all(feature = "editor-ffi", unix))]
+const EDITOR_RELOAD_ALL: u32 = 0x0F;
+
+#[cfg(all(feature = "editor-ffi", unix))]
+fn read_c_query_string(mut call: impl FnMut(*mut core::ffi::c_char, usize, *mut usize) -> i32, op: &str) -> Result<String, String> {
+    let mut needed: usize = 0;
+    let rc = call(core::ptr::null_mut(), 0, &mut needed);
+    if rc != EDITOR_STATUS_OK {
+        return Err(format!("{op} query failed with status {rc}"));
+    }
+    if needed == 0 {
+        return Ok(String::new());
+    }
+    let mut buf = vec![0u8; needed];
+    let mut written: usize = 0;
+    let rc = call(buf.as_mut_ptr().cast(), buf.len(), &mut written);
+    if rc != EDITOR_STATUS_OK {
+        return Err(format!("{op} read failed with status {rc}"));
+    }
+    if let Some(nul) = buf.iter().position(|&b| b == 0) {
+        buf.truncate(nul);
+    }
+    String::from_utf8(buf).map_err(|_| format!("{op} returned invalid UTF-8"))
+}
+
 /// Optional dynamic loader for a C11 `editor_host` ABI v1 shared library.
 pub struct DynamicEditorHost {
     mode: PlayMode,
@@ -499,13 +617,19 @@ pub struct DynamicEditorHost {
     #[cfg(all(feature = "editor-ffi", unix))]
     host_ptr: *mut core::ffi::c_void,
     #[cfg(all(feature = "editor-ffi", unix))]
-    destroy_fn: Option<unsafe extern "C" fn(*mut core::ffi::c_void)>,
+    vt: Option<EditorHostVTable>,
 }
 
 impl DynamicEditorHost {
-    /// Loads a compatible C11 `editor_host` ABI v1 shared library and resolves all 14 symbols.
+    /// Loads a compatible C11 `editor_host` ABI v1 shared library with default headless config.
     #[cfg(all(feature = "editor-ffi", unix))]
     pub fn load(path: &Path) -> Result<Self, String> {
+        Self::load_with_config(path, &EditorHostConfigC::headless(320, 240))
+    }
+
+    /// Loads a compatible C11 `editor_host` ABI v1 shared library and creates a host instance.
+    #[cfg(all(feature = "editor-ffi", unix))]
+    pub fn load_with_config(path: &Path, config: &EditorHostConfigC) -> Result<Self, String> {
         use std::ffi::{CString, c_char, c_void};
         const RTLD_NOW: i32 = 2;
 
@@ -516,13 +640,13 @@ impl DynamicEditorHost {
         }
 
         let c_path = CString::new(path.to_string_lossy().as_bytes()).map_err(|_| "invalid library path".to_string())?;
-        // SAFETY: `c_path` is a valid NUL-terminated string; handle is closed in Drop.
+        // SAFETY: `c_path` is a valid NUL-terminated string; handle is closed on error or in Drop.
         let lib_handle = unsafe { dlopen(c_path.as_ptr(), RTLD_NOW) };
         if lib_handle.is_null() {
             return Err(format!("failed to load editor host library: {}", path.display()));
         }
 
-        for sym in EDITOR_HOST_SYMBOLS {
+        let resolve = |sym: &str| -> Result<*mut c_void, String> {
             let c_sym = CString::new(sym).map_err(|_| format!("invalid symbol: {sym}"))?;
             // SAFETY: `lib_handle` is valid and `c_sym` is NUL-terminated.
             let ptr = unsafe { dlsym(lib_handle, c_sym.as_ptr()) };
@@ -533,26 +657,52 @@ impl DynamicEditorHost {
                 }
                 return Err(format!("editor host library missing required ABI v1 symbol: {sym}"));
             }
-        }
-
-        let create_sym = CString::new("openbof_editor_create").map_err(|_| "symbol error".to_string())?;
-        let destroy_sym = CString::new("openbof_editor_destroy").map_err(|_| "symbol error".to_string())?;
-        // SAFETY: both symbols were verified non-null above and follow ABI v1 signatures.
-        let (host_ptr, destroy_fn) = unsafe {
-            let create_ptr = dlsym(lib_handle, create_sym.as_ptr());
-            let destroy_ptr = dlsym(lib_handle, destroy_sym.as_ptr());
-            let create_fn: unsafe extern "C" fn() -> *mut c_void = std::mem::transmute(create_ptr);
-            let destroy_fn: unsafe extern "C" fn(*mut c_void) = std::mem::transmute(destroy_ptr);
-            (create_fn(), destroy_fn)
+            Ok(ptr)
         };
-        if host_ptr.is_null() {
-            // SAFETY: closes handle when creation returns null.
+
+        // SAFETY: each resolved symbol matches its exact C11 declaration in openbof/editor_host.h.
+        let vt = unsafe {
+            EditorHostVTable {
+                abi_version: std::mem::transmute::<*mut c_void, unsafe extern "C" fn() -> u32>(resolve("openbof_editor_abi_version")?),
+                create: std::mem::transmute::<*mut c_void, unsafe extern "C" fn(*const EditorHostConfigC, *mut *mut c_void) -> i32>(resolve("openbof_editor_create")?),
+                destroy: std::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void)>(resolve("openbof_editor_destroy")?),
+                set_mode: std::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, u32) -> i32>(resolve("openbof_editor_set_mode")?),
+                get_mode: std::mem::transmute::<*mut c_void, unsafe extern "C" fn(*const c_void, *mut u32) -> i32>(resolve("openbof_editor_get_mode")?),
+                tick: std::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, f64) -> i32>(resolve("openbof_editor_tick")?),
+                step_frame: std::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void) -> i32>(resolve("openbof_editor_step_frame")?),
+                hot_reload: std::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, u32) -> i32>(resolve("openbof_editor_hot_reload")?),
+                render_rgba: std::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, *mut u8, usize, *mut u32, *mut u32) -> i32>(resolve("openbof_editor_render_rgba")?),
+                set_input: std::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, *const EditorHostInputC) -> i32>(resolve("openbof_editor_set_input")?),
+                exec_command: std::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, *const c_char, *mut c_char, usize, *mut usize) -> i32>(resolve("openbof_editor_exec_command")?),
+                list_entities_json: std::mem::transmute::<*mut c_void, unsafe extern "C" fn(*const c_void, *mut c_char, usize, *mut usize) -> i32>(resolve("openbof_editor_list_entities_json")?),
+                get_entity_json: std::mem::transmute::<*mut c_void, unsafe extern "C" fn(*const c_void, u64, *mut c_char, usize, *mut usize) -> i32>(resolve("openbof_editor_get_entity_json")?),
+                set_entity_json: std::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, u64, *const c_char) -> i32>(resolve("openbof_editor_set_entity_json")?),
+                poll_metrics: std::mem::transmute::<*mut c_void, unsafe extern "C" fn(*const c_void, *mut EditorHostMetricsC) -> i32>(resolve("openbof_editor_poll_metrics")?),
+                drain_logs: std::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, *mut c_char, usize, *mut usize) -> i32>(resolve("openbof_editor_drain_logs")?),
+            }
+        };
+
+        // SAFETY: `abi_version` was just resolved from the loaded library.
+        let found_abi = unsafe { (vt.abi_version)() };
+        if found_abi != EDITOR_HOST_ABI_VERSION {
+            // SAFETY: closes handle on ABI mismatch.
             unsafe {
                 let _ = dlclose(lib_handle);
             }
-            return Err("openbof_editor_create returned null".to_string());
+            return Err(format!("editor host ABI version mismatch: expected {EDITOR_HOST_ABI_VERSION}, got {found_abi}"));
         }
-        Ok(Self { mode: PlayMode::Stopped, lib_handle, host_ptr, destroy_fn: Some(destroy_fn) })
+
+        let mut host_ptr: *mut c_void = core::ptr::null_mut();
+        // SAFETY: `config` and `host_ptr` point to valid initialized stack storage.
+        let rc = unsafe { (vt.create)(config, &mut host_ptr) };
+        if rc != EDITOR_STATUS_OK || host_ptr.is_null() {
+            // SAFETY: closes handle when creation fails.
+            unsafe {
+                let _ = dlclose(lib_handle);
+            }
+            return Err(format!("openbof_editor_create failed with status {rc}"));
+        }
+        Ok(Self { mode: PlayMode::Stopped, lib_handle, host_ptr, vt: Some(vt) })
     }
 
     #[cfg(not(all(feature = "editor-ffi", unix)))]
@@ -566,16 +716,161 @@ impl DynamicEditorHost {
 }
 
 #[cfg(all(feature = "editor-ffi", unix))]
+impl EngineHost for DynamicEditorHost {
+    fn mode(&self) -> PlayMode {
+        if let Some(vt) = &self.vt {
+            let mut raw_mode = 0u32;
+            // SAFETY: `host_ptr` and `raw_mode` are valid.
+            if unsafe { (vt.get_mode)(self.host_ptr, &mut raw_mode) } == EDITOR_STATUS_OK {
+                return match raw_mode {
+                    1 => PlayMode::Playing,
+                    2 | 3 => PlayMode::Paused,
+                    _ => PlayMode::Stopped,
+                };
+            }
+        }
+        self.mode
+    }
+
+    fn set_mode(&mut self, mode: PlayMode) -> Result<PlayMode, String> {
+        let vt = self.vt.as_ref().ok_or_else(|| "editor host not loaded".to_string())?;
+        // SAFETY: `host_ptr` is valid for the lifetime of `self`.
+        let rc = unsafe { (vt.set_mode)(self.host_ptr, mode as u32) };
+        if rc != EDITOR_STATUS_OK {
+            return Err(format!("openbof_editor_set_mode({mode:?}) failed with status {rc}"));
+        }
+        self.mode = mode;
+        Ok(mode)
+    }
+
+    fn tick(&mut self, dt_seconds: f64) -> Result<(), String> {
+        let vt = self.vt.as_ref().ok_or_else(|| "editor host not loaded".to_string())?;
+        // SAFETY: `host_ptr` is valid for the lifetime of `self`.
+        let rc = unsafe { (vt.tick)(self.host_ptr, dt_seconds) };
+        if rc != EDITOR_STATUS_OK {
+            return Err(format!("openbof_editor_tick failed with status {rc}"));
+        }
+        Ok(())
+    }
+
+    fn step_frame(&mut self) -> Result<(), String> {
+        let vt = self.vt.as_ref().ok_or_else(|| "editor host not loaded".to_string())?;
+        // SAFETY: `host_ptr` is valid for the lifetime of `self`.
+        let rc = unsafe { (vt.step_frame)(self.host_ptr) };
+        if rc != EDITOR_STATUS_OK {
+            return Err(format!("openbof_editor_step_frame failed with status {rc}"));
+        }
+        self.mode = PlayMode::Paused;
+        Ok(())
+    }
+
+    fn hot_reload(&mut self) -> Result<(), String> {
+        let vt = self.vt.as_ref().ok_or_else(|| "editor host not loaded".to_string())?;
+        // SAFETY: `host_ptr` is valid for the lifetime of `self`.
+        let rc = unsafe { (vt.hot_reload)(self.host_ptr, EDITOR_RELOAD_ALL) };
+        if rc != EDITOR_STATUS_OK {
+            return Err(format!("openbof_editor_hot_reload failed with status {rc}"));
+        }
+        Ok(())
+    }
+
+    fn render_rgba(&mut self, width: u32, height: u32, out_rgba: &mut [u8]) -> Result<(), String> {
+        let vt = self.vt.as_ref().ok_or_else(|| "editor host not loaded".to_string())?;
+        let mut out_w = width;
+        let mut out_h = height;
+        // SAFETY: `host_ptr` and `out_rgba` are valid for `out_rgba.len()` bytes.
+        let rc = unsafe { (vt.render_rgba)(self.host_ptr, out_rgba.as_mut_ptr(), out_rgba.len(), &mut out_w, &mut out_h) };
+        if rc != EDITOR_STATUS_OK {
+            return Err(format!("openbof_editor_render_rgba failed with status {rc} (viewport {out_w}x{out_h})"));
+        }
+        Ok(())
+    }
+
+    fn set_input(&mut self, input: HostInputState) {
+        if let Some(vt) = &self.vt {
+            let raw = EditorHostInputC { held_mask: input.buttons_mask, pressed_mask: 0, move_x: input.left_x, move_y: input.left_y };
+            // SAFETY: `host_ptr` and `raw` are valid.
+            let _ = unsafe { (vt.set_input)(self.host_ptr, &raw) };
+        }
+    }
+
+    fn exec_command(&mut self, command: &str) -> Result<String, String> {
+        let vt = self.vt.as_ref().ok_or_else(|| "editor host not loaded".to_string())?;
+        let c_cmd = std::ffi::CString::new(command).map_err(|_| "invalid console command".to_string())?;
+        let host_ptr = self.host_ptr;
+        let func = vt.exec_command;
+        // SAFETY: `host_ptr` and `c_cmd` remain live for the duration of the call.
+        read_c_query_string(|buf, cap, written| unsafe { func(host_ptr, c_cmd.as_ptr(), buf, cap, written) }, "openbof_editor_exec_command")
+    }
+
+    fn list_entities_json(&self) -> Result<String, String> {
+        let vt = self.vt.as_ref().ok_or_else(|| "editor host not loaded".to_string())?;
+        let host_ptr = self.host_ptr;
+        let func = vt.list_entities_json;
+        // SAFETY: `host_ptr` remains live for the duration of the call.
+        read_c_query_string(|buf, cap, written| unsafe { func(host_ptr, buf, cap, written) }, "openbof_editor_list_entities_json")
+    }
+
+    fn get_entity_json(&self, entity_id: u64) -> Result<String, String> {
+        let vt = self.vt.as_ref().ok_or_else(|| "editor host not loaded".to_string())?;
+        let host_ptr = self.host_ptr;
+        let func = vt.get_entity_json;
+        // SAFETY: `host_ptr` remains live for the duration of the call.
+        read_c_query_string(|buf, cap, written| unsafe { func(host_ptr, entity_id, buf, cap, written) }, "openbof_editor_get_entity_json")
+    }
+
+    fn set_entity_json(&mut self, entity_id: u64, json: &str) -> Result<(), String> {
+        let vt = self.vt.as_ref().ok_or_else(|| "editor host not loaded".to_string())?;
+        let c_json = std::ffi::CString::new(json).map_err(|_| "invalid entity JSON".to_string())?;
+        // SAFETY: `host_ptr` and `c_json` are valid.
+        let rc = unsafe { (vt.set_entity_json)(self.host_ptr, entity_id, c_json.as_ptr()) };
+        if rc != EDITOR_STATUS_OK {
+            return Err(format!("openbof_editor_set_entity_json failed with status {rc}"));
+        }
+        Ok(())
+    }
+
+    fn poll_metrics(&self) -> HostMetrics {
+        let mut out = HostMetrics::new();
+        if let Some(vt) = &self.vt {
+            let mut raw = EditorHostMetricsC::default();
+            // SAFETY: `host_ptr` and `raw` are valid.
+            if unsafe { (vt.poll_metrics)(self.host_ptr, &mut raw) } == EDITOR_STATUS_OK {
+                out.frame_index = raw.tick_count;
+                out.frame_time_ms = raw.frame_time_ms as f32;
+                out.fps = if raw.frame_time_ms > 0.0 { (1000.0 / raw.frame_time_ms) as f32 } else { 0.0 };
+                out.entity_count = raw.entity_count as u32;
+                out.heap_bytes = raw.memory_bytes;
+                out.hot_reload_count = raw.hot_reload_count as u32;
+            }
+        }
+        out
+    }
+
+    fn drain_logs(&mut self, out: &mut Vec<LogEntry>) {
+        let Some(vt) = &self.vt else { return };
+        let host_ptr = self.host_ptr;
+        let func = vt.drain_logs;
+        // SAFETY: `host_ptr` remains live for the duration of the call.
+        if let Ok(text) = read_c_query_string(|buf, cap, written| unsafe { func(host_ptr, buf, cap, written) }, "openbof_editor_drain_logs") {
+            for line in text.lines().filter(|l| !l.trim().is_empty()) {
+                out.push(LogEntry { level: LogLevel::Info, message: line.to_string() });
+            }
+        }
+    }
+}
+
+#[cfg(all(feature = "editor-ffi", unix))]
 impl Drop for DynamicEditorHost {
     fn drop(&mut self) {
         unsafe extern "C" {
             fn dlclose(handle: *mut core::ffi::c_void) -> i32;
         }
-        if let Some(destroy) = self.destroy_fn.take()
+        if let Some(vt) = self.vt.take()
             && !self.host_ptr.is_null()
         {
             // SAFETY: `host_ptr` came from `openbof_editor_create` in the still-loaded library.
-            unsafe { destroy(self.host_ptr) };
+            unsafe { (vt.destroy)(self.host_ptr) };
             self.host_ptr = core::ptr::null_mut();
         }
         if !self.lib_handle.is_null() {
@@ -594,15 +889,59 @@ mod tests {
     use std::fs;
 
     #[test]
-    fn editor_host_abi_contract_has_exact_14_symbols_and_layout() {
+    fn editor_host_abi_contract_has_exact_16_symbols_and_layout() {
         assert_eq!(EDITOR_HOST_ABI_VERSION, 1);
-        assert_eq!(EDITOR_HOST_SYMBOLS.len(), 14);
+        assert_eq!(EDITOR_HOST_SYMBOLS.len(), 16);
+        assert!(EDITOR_HOST_SYMBOLS.contains(&"openbof_editor_abi_version"));
+        assert!(EDITOR_HOST_SYMBOLS.contains(&"openbof_editor_get_mode"));
         assert!(EDITOR_HOST_SYMBOLS.contains(&"openbof_editor_create"));
         assert!(EDITOR_HOST_SYMBOLS.contains(&"openbof_editor_render_rgba"));
         assert!(EDITOR_HOST_SYMBOLS.contains(&"openbof_editor_drain_logs"));
+
+        assert_eq!(std::mem::size_of::<EditorHostInputC>(), 16);
+        assert_eq!(std::mem::size_of::<EditorHostMetricsC>(), 72);
+        assert_eq!(std::mem::offset_of!(EditorHostMetricsC, tick_count), 16);
+        assert_eq!(std::mem::offset_of!(EditorHostMetricsC, mode), 64);
+        assert_eq!(std::mem::offset_of!(EditorHostConfigC, abi_version), 0);
+        assert_eq!(std::mem::offset_of!(EditorHostConfigC, struct_size), 4);
+        assert_eq!(std::mem::offset_of!(EditorHostConfigC, width), 8);
+        assert_eq!(std::mem::offset_of!(EditorHostConfigC, height), 12);
+        #[cfg(target_pointer_width = "64")]
+        {
+            assert_eq!(std::mem::size_of::<EditorHostConfigC>(), 88);
+            assert_eq!(std::mem::offset_of!(EditorHostConfigC, game_module_path), 24);
+            assert_eq!(std::mem::offset_of!(EditorHostConfigC, fixed_dt_sec), 80);
+        }
+
         let metrics = HostMetrics::new();
         assert_eq!(metrics.abi_version, 1);
         assert_eq!(metrics.struct_size as usize, std::mem::size_of::<HostMetrics>());
+    }
+
+    #[cfg(all(feature = "editor-ffi", unix))]
+    #[test]
+    fn live_editor_host_shared_library_round_trip() {
+        let Ok(lib_path) = std::env::var("OPENBOF_EDITOR_HOST_LIB") else {
+            return;
+        };
+        let mut host = DynamicEditorHost::load(Path::new(&lib_path)).expect("load live editor_host library");
+        assert_eq!(EngineHost::mode(&host), PlayMode::Stopped);
+        host.set_mode(PlayMode::Playing).expect("enter playing");
+        host.set_input(HostInputState { buttons_mask: 1, left_x: 0.5, left_y: -0.25, right_x: 0.0, right_y: 0.0 });
+        host.tick(1.0 / 60.0).expect("tick");
+        host.step_frame().expect("step_frame");
+        assert_eq!(EngineHost::mode(&host), PlayMode::Paused);
+
+        let mut rgba = vec![0u8; 320 * 240 * 4];
+        host.render_rgba(320, 240, &mut rgba).expect("render_rgba");
+        let _ = host.exec_command("help").expect("exec_command");
+        let entities = host.list_entities_json().expect("list_entities_json");
+        assert!(entities.starts_with('['));
+        let metrics = host.poll_metrics();
+        assert!(metrics.frame_index >= 2);
+        let mut logs = Vec::new();
+        host.drain_logs(&mut logs);
+        host.set_mode(PlayMode::Stopped).expect("return to edit");
     }
 
     #[test]
