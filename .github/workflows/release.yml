@@ -17,7 +17,17 @@ env:
 
 jobs:
   build:
-    runs-on: ${{ (github.actor == github.repository_owner && vars.SELF_HOSTED_LINUX_RUNNER) || 'ubuntu-24.04' }}
+    runs-on: >-
+      ${{
+        (github.event_name != 'pull_request_target'
+          && github.actor == github.repository_owner
+          && (github.event_name != 'pull_request'
+            || github.event.pull_request.head.repo.full_name == github.repository)
+          && vars.USE_GITHUB_HOSTED_RUNNERS != 'true'
+          && vars.SELF_HOSTED_LINUX_RUNNER != '')
+        && vars.SELF_HOSTED_LINUX_RUNNER
+        || 'ubuntu-24.04'
+      }}
     timeout-minutes: 45
     env:
       PLATFORM: linux-x86_64
@@ -58,7 +68,17 @@ jobs:
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [ci, build]
-    runs-on: ${{ (github.actor == github.repository_owner && vars.SELF_HOSTED_LINUX_RUNNER) || 'ubuntu-24.04' }}
+    runs-on: >-
+      ${{
+        (github.event_name != 'pull_request_target'
+          && github.actor == github.repository_owner
+          && (github.event_name != 'pull_request'
+            || github.event.pull_request.head.repo.full_name == github.repository)
+          && vars.USE_GITHUB_HOSTED_RUNNERS != 'true'
+          && vars.SELF_HOSTED_LINUX_RUNNER != '')
+        && vars.SELF_HOSTED_LINUX_RUNNER
+        || 'ubuntu-24.04'
+      }}
     timeout-minutes: 10
     permissions:
       contents: write
