@@ -40,7 +40,7 @@ fn openbof_verify_memcard_golden() {
 
     let blank = dir.join("memcard_blank.mcr");
     let blank_out = assert_ok(&["openbof-verify", "memcard", blank.to_str().expect("utf8 path")]);
-    assert!(blank_out.contains("abi_version: 1"), "{blank_out}");
+    assert!(blank_out.contains("abi_version: 2"), "{blank_out}");
     assert!(blank_out.contains("valid: true"), "{blank_out}");
     assert!(blank_out.contains("occupied_slots: 0"), "{blank_out}");
 
@@ -50,7 +50,7 @@ fn openbof_verify_memcard_golden() {
         "memcard",
         one_slot.to_str().expect("utf8 path"),
     ]);
-    assert!(one_out.contains("abi_version: 1"), "{one_out}");
+    assert!(one_out.contains("abi_version: 2"), "{one_out}");
     assert!(one_out.contains("valid: true"), "{one_out}");
     assert!(one_out.contains("occupied_slots: 1"), "{one_out}");
     assert!(one_out.contains("BASLUS-00422TEST"), "{one_out}");
@@ -65,7 +65,7 @@ fn openbof_verify_emi_golden() {
 
     let emi = dir.join("synthetic.emi");
     let out = assert_ok(&["openbof-verify", "emi", emi.to_str().expect("utf8 path")]);
-    assert!(out.contains("abi_version: 1"), "{out}");
+    assert!(out.contains("abi_version: 2"), "{out}");
     assert!(out.contains("magic: MATH_TBL"), "{out}");
     assert!(out.contains("entry_count: 2"), "{out}");
     assert!(out.contains("status: ok"), "{out}");
@@ -80,9 +80,10 @@ fn openbof_verify_tim_golden() {
 
     let tim = dir.join("synthetic.tim");
     let out = assert_ok(&["openbof-verify", "tim", tim.to_str().expect("utf8 path")]);
-    assert!(out.contains("abi_version: 1"), "{out}");
+    assert!(out.contains("abi_version: 2"), "{out}");
     assert!(out.contains("has_clut: true"), "{out}");
     assert!(out.contains("pixels: 16x16"), "{out}");
+    assert!(out.contains("rgba_bytes: 1024"), "{out}");
     assert!(out.contains("status: ok"), "{out}");
 }
 
@@ -101,9 +102,10 @@ fn openbof_verify_vab_golden() {
         vh.to_str().expect("utf8 path"),
         vb.to_str().expect("utf8 path"),
     ]);
-    assert!(out.contains("abi_version: 1"), "{out}");
+    assert!(out.contains("abi_version: 2"), "{out}");
     assert!(out.contains("version: 7"), "{out}");
     assert!(out.contains("samples: 1"), "{out}");
     assert!(out.contains("adpcm_frames: 2"), "{out}");
+    assert!(out.contains("pcm_samples: 56"), "{out}");
     assert!(out.contains("status: ok"), "{out}");
 }

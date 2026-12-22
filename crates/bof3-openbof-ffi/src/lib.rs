@@ -1,11 +1,12 @@
 //! Thin Rust consumer over the coarse OpenBOF C11 ABI (`openbof/ffi.h`).
 //!
 //! All canonical native retail format parsing and memory card codecs live in
-//! C++23 (`openbof_ffi`). Enable the `live-ffi` feature with `OPENBOF_FFI_DIR`
-//! pointing at the directory containing `libopenbof_ffi.so` to link and call
-//! the live shared library.
+//! C++23 (`openbof_ffi`). Enable the `live-ffi` feature with either
+//! `OPENBOF_FFI_DIR` pointing at the directory containing `libopenbof_ffi.so`
+//! or `PKG_CONFIG_PATH` pointing at the directory containing `openbof_ffi.pc`
+//! to link and call the live shared library.
 
-pub const ABI_VERSION: u32 = 1;
+pub const ABI_VERSION: u32 = 2;
 
 pub const MEMCARD_SIZE: usize = 131_072;
 pub const MEMCARD_FRAME_SIZE: usize = 128;
@@ -21,6 +22,7 @@ pub enum Status {
     InvalidFormat = 2,
     OutOfRange = 3,
     InternalError = 4,
+    BufferTooSmall = 5,
     Unknown(i32),
 }
 
@@ -32,6 +34,7 @@ impl From<i32> for Status {
             2 => Self::InvalidFormat,
             3 => Self::OutOfRange,
             4 => Self::InternalError,
+            5 => Self::BufferTooSmall,
             other => Self::Unknown(other),
         }
     }
@@ -193,10 +196,27 @@ mod sys {
             index: u32,
             out_entry: *mut EmiEntryInfo,
         ) -> i32;
+        pub fn openbof_emi_extract_entry(
+            bytes: *const u8,
+            len: usize,
+            index: u32,
+            out_buf: *mut u8,
+            buf_cap: usize,
+            out_written: *mut usize,
+        ) -> i32;
         pub fn openbof_tim_inspect(
             bytes: *const u8,
             len: usize,
             out_info: *mut TimInfo,
+        ) -> i32;
+        pub fn openbof_tim_decode_rgba8(
+            bytes: *const u8,
+            len: usize,
+            clut_row: u32,
+            out_rgba: *mut u8,
+            rgba_cap: usize,
+            out_width: *mut u32,
+            out_height: *mut u32,
         ) -> i32;
         pub fn openbof_vab_inspect(
             vh_bytes: *const u8,
@@ -204,6 +224,25 @@ mod sys {
             vb_bytes: *const u8,
             vb_len: usize,
             out_info: *mut VabInfo,
+        ) -> i32;
+        pub fn openbof_vab_sample_info(
+            vh_bytes: *const u8,
+            vh_len: usize,
+            vb_bytes: *const u8,
+            vb_len: usize,
+            sample_index: u32,
+            out_offset: *mut u64,
+            out_bytes: *mut u32,
+        ) -> i32;
+        pub fn openbof_vab_decode_sample_pcm16(
+            vh_bytes: *const u8,
+            vh_len: usize,
+            vb_bytes: *const u8,
+            vb_len: usize,
+            sample_index: u32,
+            out_pcm: *mut i16,
+            pcm_cap_samples: usize,
+            out_samples: *mut usize,
         ) -> i32;
     }
 }
@@ -307,10 +346,82 @@ pub fn emi_entry_info(bytes: &[u8], index: u32) -> Result<EmiEntryInfo, Status> 
 }
 
 #[cfg(feature = "live-ffi")]
+pub fn emi_extract_entry(bytes: &[u8], index: u32) -> Result<Vec<u8>, Status> {
+    let mut needed = 0usize;
+    let query_code = unsafe {
+        sys::openbof_emi_extract_entry(
+            bytes.as_ptr(),
+            bytes.len(),
+            index,
+            core::ptr::null_mut(),
+            0,
+            &mut needed,
+        )
+    };
+    status_result(query_code, ())?;
+    if needed == 0 {
+        return Ok(Vec::new());
+    }
+
+    let mut buf = vec![0u8; needed];
+    let mut written = 0usize;
+    let code = unsafe {
+        sys::openbof_emi_extract_entry(
+            bytes.as_ptr(),
+            bytes.len(),
+            index,
+            buf.as_mut_ptr(),
+            buf.len(),
+            &mut written,
+        )
+    };
+    status_result(code, ())?;
+    buf.truncate(written);
+    Ok(buf)
+}
+
+#[cfg(feature = "live-ffi")]
 pub fn tim_inspect(bytes: &[u8]) -> Result<TimInfo, Status> {
     let mut info = TimInfo::default();
     let code = unsafe { sys::openbof_tim_inspect(bytes.as_ptr(), bytes.len(), &mut info) };
     status_result(code, info)
+}
+
+#[cfg(feature = "live-ffi")]
+pub fn tim_decode_rgba8(bytes: &[u8], clut_row: u32) -> Result<(u32, u32, Vec<u8>), Status> {
+    let mut width = 0u32;
+    let mut height = 0u32;
+    let query_code = unsafe {
+        sys::openbof_tim_decode_rgba8(
+            bytes.as_ptr(),
+            bytes.len(),
+            clut_row,
+            core::ptr::null_mut(),
+            0,
+            &mut width,
+            &mut height,
+        )
+    };
+    status_result(query_code, ())?;
+
+    let byte_len = usize::try_from(width)
+        .ok()
+        .and_then(|w| usize::try_from(height).ok().and_then(|h| w.checked_mul(h)))
+        .and_then(|pixels| pixels.checked_mul(4))
+        .ok_or(Status::InvalidFormat)?;
+    let mut rgba = vec![0u8; byte_len];
+    let code = unsafe {
+        sys::openbof_tim_decode_rgba8(
+            bytes.as_ptr(),
+            bytes.len(),
+            clut_row,
+            rgba.as_mut_ptr(),
+            rgba.len(),
+            &mut width,
+            &mut height,
+        )
+    };
+    status_result(code, (width, height, rgba))
 }
 
 #[cfg(feature = "live-ffi")]
@@ -328,19 +439,85 @@ pub fn vab_inspect(vh_bytes: &[u8], vb_bytes: &[u8]) -> Result<VabInfo, Status> 
     status_result(code, info)
 }
 
+#[cfg(feature = "live-ffi")]
+pub fn vab_sample_info(
+    vh_bytes: &[u8],
+    vb_bytes: &[u8],
+    sample_index: u32,
+) -> Result<(u64, u32), Status> {
+    let mut offset = 0u64;
+    let mut size = 0u32;
+    let code = unsafe {
+        sys::openbof_vab_sample_info(
+            vh_bytes.as_ptr(),
+            vh_bytes.len(),
+            vb_bytes.as_ptr(),
+            vb_bytes.len(),
+            sample_index,
+            &mut offset,
+            &mut size,
+        )
+    };
+    status_result(code, (offset, size))
+}
+
+#[cfg(feature = "live-ffi")]
+pub fn vab_decode_sample_pcm16(
+    vh_bytes: &[u8],
+    vb_bytes: &[u8],
+    sample_index: u32,
+) -> Result<Vec<i16>, Status> {
+    let mut needed = 0usize;
+    let query_code = unsafe {
+        sys::openbof_vab_decode_sample_pcm16(
+            vh_bytes.as_ptr(),
+            vh_bytes.len(),
+            vb_bytes.as_ptr(),
+            vb_bytes.len(),
+            sample_index,
+            core::ptr::null_mut(),
+            0,
+            &mut needed,
+        )
+    };
+    status_result(query_code, ())?;
+    if needed == 0 {
+        return Ok(Vec::new());
+    }
+
+    let mut pcm = vec![0i16; needed];
+    let mut written = 0usize;
+    let code = unsafe {
+        sys::openbof_vab_decode_sample_pcm16(
+            vh_bytes.as_ptr(),
+            vh_bytes.len(),
+            vb_bytes.as_ptr(),
+            vb_bytes.len(),
+            sample_index,
+            pcm.as_mut_ptr(),
+            pcm.len(),
+            &mut written,
+        )
+    };
+    status_result(code, ())?;
+    pcm.truncate(written);
+    Ok(pcm)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn constants_and_helpers_match_c_abi() {
-        assert_eq!(ABI_VERSION, 1);
+        assert_eq!(ABI_VERSION, 2);
         assert_eq!(MEMCARD_SIZE, 131_072);
         assert_eq!(MEMCARD_FRAME_SIZE, 128);
         assert_eq!(MEMCARD_BLOCK_SIZE, 8_192);
         assert_eq!(MEMCARD_SLOT_COUNT, 15);
         assert_eq!(Status::from(0), Status::Ok);
         assert_eq!(Status::from(2), Status::InvalidFormat);
+        assert_eq!(Status::from(5), Status::BufferTooSmall);
         let mut info = MemCardSlotInfo::default();
         info.filename[..4].copy_from_slice(b"TEST");
         assert_eq!(info.filename_str(), "TEST");

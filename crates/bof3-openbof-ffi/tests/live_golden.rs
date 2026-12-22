@@ -5,13 +5,21 @@ use std::path::PathBuf;
 use bof3_formats::save;
 use bof3_openbof_ffi::{
     ABI_VERSION, MEMCARD_BLOCK_SIZE, MEMCARD_FRAME_SIZE, MEMCARD_SIZE, MEMCARD_SLOT_COUNT, TimMode,
-    abi_version, emi_entry_info, emi_inspect, memcard_format_blank, memcard_frame_checksum,
-    memcard_read_slot, memcard_validate, memcard_write_slot, tim_inspect, vab_inspect,
+    abi_version, emi_entry_info, emi_extract_entry, emi_inspect, memcard_format_blank,
+    memcard_frame_checksum, memcard_read_slot, memcard_validate, memcard_write_slot,
+    tim_decode_rgba8, tim_inspect, vab_decode_sample_pcm16, vab_inspect, vab_sample_info,
 };
-use emi::{Archive as EmiArchive, HEADER_SIZE as EMI_HEADER_SIZE, MAGIC as EMI_MAGIC, SECTOR_SIZE as EMI_SECTOR_SIZE, TOC_ENTRY_SIZE as EMI_TOC_ENTRY_SIZE};
-use psx_formats::adpcm::BLOCK_BYTES as ADPCM_BLOCK_BYTES;
-use psx_formats::gfx::tim::{File as TimFile, Mode as PsxTimMode};
-use psx_formats::vab::Bank as VabBank;
+use emi::{
+    Archive as EmiArchive, HEADER_SIZE as EMI_HEADER_SIZE, MAGIC as EMI_MAGIC,
+    SECTOR_SIZE as EMI_SECTOR_SIZE, TOC_ENTRY_SIZE as EMI_TOC_ENTRY_SIZE,
+};
+use psx_formats::adpcm::{
+    BLOCK_BYTES as ADPCM_BLOCK_BYTES, BLOCK_SAMPLES as ADPCM_BLOCK_SAMPLES, State as AdpcmState,
+    decode_block as adpcm_decode_block,
+};
+use psx_formats::gfx::clut::word_to_view;
+use psx_formats::gfx::tim::{Block as TimBlock, File as TimFile, ID as TIM_ID, Mode as PsxTimMode};
+use psx_formats::vab::{Bank as VabBank, BankProgram, Program, Tone, encode_bank};
 
 fn golden_dir() -> Option<PathBuf> {
     let dir = std::env::var_os("BOF3_GOLDEN_DIR")?;
@@ -175,6 +183,179 @@ fn golden_tim_parity() {
     assert_eq!(tim_cpp.pixel_width, 16);
     assert_eq!(tim_cpp.pixel_height, 16);
     assert_eq!(tim_rs.write(), tim_bytes, "TIM round-trip must be byte-exact");
+
+    let (cpp_w, cpp_h, cpp_rgba) = tim_decode_rgba8(&tim_bytes, 0).expect("decode tim rgba8");
+    let (rs_w, rs_h, rs_rgba) = decode_tim_rgba8_rust(&tim_rs, 0);
+    assert_eq!((cpp_w, cpp_h), (rs_w, rs_h), "TIM decoded dimensions");
+    assert_eq!(cpp_rgba, rs_rgba, "TIM decoded RGBA8888 pixel parity");
+}
+
+fn decode_tim_rgba8_rust(tim: &TimFile, clut_row: usize) -> (u32, u32, Vec<u8>) {
+    let height = u32::from(tim.image.height);
+    let (width, rgba) = match tim.mode {
+        PsxTimMode::Four | PsxTimMode::Eight => {
+            let bits = if tim.mode == PsxTimMode::Four { 4 } else { 8 };
+            let pixels_per_word = 16 / bits;
+            let mask = (1u16 << bits) - 1;
+            let clut = tim.clut.as_ref().expect("indexed TIM has CLUT");
+            let row_start = clut_row * usize::from(clut.width);
+            let width = u32::from(tim.image.width) * pixels_per_word as u32;
+            let mut out = Vec::with_capacity((width * height * 4) as usize);
+            for &word in &tim.image.words {
+                for lane in 0..pixels_per_word {
+                    let idx = usize::from((word >> (lane * bits)) & mask);
+                    out.extend_from_slice(&word_to_view(clut.words[row_start + idx]));
+                }
+            }
+            (width, out)
+        }
+        PsxTimMode::Fifteen => {
+            let width = u32::from(tim.image.width);
+            let mut out = Vec::with_capacity((width * height * 4) as usize);
+            for &word in &tim.image.words {
+                out.extend_from_slice(&word_to_view(word));
+            }
+            (width, out)
+        }
+    };
+    (width, height, rgba)
+}
+
+fn decode_vab_sample_pcm16_rust(vb: &[u8], offset: u64, size: u32) -> Vec<i16> {
+    let start = offset as usize;
+    let end = start + size as usize;
+    let blocks = vb[start..end].len() / ADPCM_BLOCK_BYTES;
+    let mut state = AdpcmState::default();
+    let mut pcm = Vec::with_capacity(blocks * ADPCM_BLOCK_SAMPLES);
+    for b in 0..blocks {
+        let block_at = start + b * ADPCM_BLOCK_BYTES;
+        let block: &[u8; ADPCM_BLOCK_BYTES] = vb[block_at..block_at + ADPCM_BLOCK_BYTES]
+            .try_into()
+            .expect("16-byte ADPCM block");
+        let mut out = [0i16; ADPCM_BLOCK_SAMPLES];
+        adpcm_decode_block(block, &mut out, &mut state);
+        pcm.extend_from_slice(&out);
+    }
+    pcm
+}
+
+#[test]
+fn synthetic_tim_all_modes_rgba8_parity() {
+    // 4bpp with 2 CLUT rows exercising transparent (0x0000), STP (bit 15), and opaque colors.
+    let mut clut4_words = vec![0u16; 32];
+    clut4_words[0] = 0x0000;
+    clut4_words[1] = 0x801F; // STP + max red
+    clut4_words[2] = 0x03E0; // opaque green
+    clut4_words[3] = 0x7C00; // opaque blue
+    clut4_words[16] = 0x7FFF; // row 1 opaque white
+    clut4_words[17] = 0x83FF; // row 1 STP yellow
+    clut4_words[18] = 0x0000; // row 1 transparent
+    clut4_words[19] = 0x7C1F; // row 1 opaque magenta
+    let tim4 = TimFile {
+        mode: PsxTimMode::Four,
+        clut: Some(TimBlock {
+            x: 0,
+            y: 480,
+            width: 16,
+            height: 2,
+            words: clut4_words,
+        }),
+        image: TimBlock {
+            x: 320,
+            y: 0,
+            width: 1,
+            height: 2,
+            words: vec![0x3210, 0x0123],
+        },
+    };
+    let tim4_bytes = tim4.write();
+    for row in 0..2 {
+        let cpp = tim_decode_rgba8(&tim4_bytes, row).expect("decode 4bpp");
+        let rs = decode_tim_rgba8_rust(&tim4, row as usize);
+        assert_eq!(cpp, rs, "4bpp CLUT row {row} RGBA8888 parity");
+    }
+
+    // 8bpp with 256-entry CLUT.
+    let clut8_words: Vec<u16> = (0..256u16)
+        .map(|i| {
+            if i == 0 {
+                0x0000
+            } else if i % 2 == 0 {
+                0x8000 | ((i * 7) & 0x7FFF)
+            } else {
+                (i * 13) & 0x7FFF
+            }
+        })
+        .collect();
+    let tim8 = TimFile {
+        mode: PsxTimMode::Eight,
+        clut: Some(TimBlock {
+            x: 0,
+            y: 481,
+            width: 256,
+            height: 1,
+            words: clut8_words,
+        }),
+        image: TimBlock {
+            x: 320,
+            y: 16,
+            width: 2,
+            height: 2,
+            words: vec![0x0100, 0xFE02, 0x7F10, 0xFF80],
+        },
+    };
+    let tim8_bytes = tim8.write();
+    assert_eq!(
+        tim_decode_rgba8(&tim8_bytes, 0).expect("decode 8bpp"),
+        decode_tim_rgba8_rust(&tim8, 0),
+        "8bpp RGBA8888 parity"
+    );
+
+    // 15bpp direct color.
+    let tim15 = TimFile {
+        mode: PsxTimMode::Fifteen,
+        clut: None,
+        image: TimBlock {
+            x: 320,
+            y: 32,
+            width: 4,
+            height: 1,
+            words: vec![0x0000, 0x801F, 0x03E0, 0x7FFF],
+        },
+    };
+    let tim15_bytes = tim15.write();
+    assert_eq!(
+        tim_decode_rgba8(&tim15_bytes, 0).expect("decode 15bpp"),
+        decode_tim_rgba8_rust(&tim15, 0),
+        "15bpp RGBA8888 parity"
+    );
+
+    // 24bpp direct color (3 word columns = 2 pixels per row, 2 rows = 4 RGB pixels).
+    let rgb_pixels: &[[u8; 3]] = &[
+        [0x00, 0x00, 0x00],
+        [0xFF, 0x80, 0x10],
+        [0x12, 0x34, 0x56],
+        [0xAB, 0xCD, 0xEF],
+    ];
+    let raw_rgb: Vec<u8> = rgb_pixels.iter().flatten().copied().collect();
+    let mut tim24_bytes = Vec::new();
+    tim24_bytes.extend_from_slice(&TIM_ID.to_le_bytes());
+    tim24_bytes.extend_from_slice(&3u32.to_le_bytes()); // mode 3 = 24bpp, no CLUT
+    tim24_bytes.extend_from_slice(&((12 + raw_rgb.len()) as u32).to_le_bytes());
+    tim24_bytes.extend_from_slice(&320u16.to_le_bytes());
+    tim24_bytes.extend_from_slice(&48u16.to_le_bytes());
+    tim24_bytes.extend_from_slice(&3u16.to_le_bytes()); // 3 words * 2 bytes / 3 = 2 pixels wide
+    tim24_bytes.extend_from_slice(&2u16.to_le_bytes());
+    tim24_bytes.extend_from_slice(&raw_rgb);
+    let expected24_rgba: Vec<u8> = rgb_pixels
+        .iter()
+        .flat_map(|&[r, g, b]| [r, g, b, 0xFF])
+        .collect();
+    assert_eq!(
+        tim_decode_rgba8(&tim24_bytes, 0).expect("decode 24bpp"),
+        (2, 2, expected24_rgba),
+        "24bpp RGBA8888 parity"
+    );
 }
 
 #[test]
@@ -225,6 +406,10 @@ fn golden_emi_parity() {
 
         let payload = emi_rs.payload(&emi_bytes, idx).expect("EMI payload slice");
         assert_eq!(payload.len(), e_cpp.size as usize, "EMI entry {idx} payload len");
+
+        let cpp_payload = emi_extract_entry(&emi_bytes, idx as u32)
+            .expect("emi_extract_entry via openbof_ffi");
+        assert_eq!(cpp_payload, payload, "EMI entry {idx} payload bytes");
     }
 }
 
@@ -286,6 +471,88 @@ fn golden_vab_parity() {
         .sum();
     assert_eq!(rs_adpcm_blocks, vab_cpp.adpcm_frames, "VAB adpcm_frames (16-byte blocks)");
     assert_eq!(vab_cpp.adpcm_frames, 2);
+
+    for sample_index in 1..=u32::from(bank_rs.vag_count) {
+        let vag = &bank_rs.vags[sample_index as usize];
+        let (cpp_offset, cpp_size) = vab_sample_info(&vh_bytes, &vb_bytes, sample_index)
+            .expect("vab_sample_info via openbof_ffi");
+        assert_eq!(cpp_offset, u64::from(vag.offset), "VAB sample {sample_index} offset");
+        assert_eq!(cpp_size, vag.size, "VAB sample {sample_index} size");
+
+        let cpp_pcm = vab_decode_sample_pcm16(&vh_bytes, &vb_bytes, sample_index)
+            .expect("vab_decode_sample_pcm16 via openbof_ffi");
+        let rs_pcm = decode_vab_sample_pcm16_rust(&vb_bytes, u64::from(vag.offset), vag.size);
+        assert_eq!(cpp_pcm, rs_pcm, "VAB sample {sample_index} PCM16 parity");
+    }
+}
+
+#[test]
+fn synthetic_vab_adpcm_edge_vectors_parity() {
+    // Multi-block SPU ADPCM stream covering reserved shift (>12 -> 9), invalid filter (>4 -> 0),
+    // max valid filter (4), and i16 saturation clamping.
+    let mut vag = Vec::with_capacity(4 * ADPCM_BLOCK_BYTES);
+
+    // Block 0: shift=2, filter=1 to build non-zero prev1/prev2 history.
+    let mut b0 = [0u8; ADPCM_BLOCK_BYTES];
+    b0[0] = (1 << 4) | 2;
+    b0[2..].copy_from_slice(&[
+        0x71, 0x82, 0x63, 0x94, 0x55, 0xA6, 0x47, 0xB8, 0x39, 0xCA, 0x2B, 0xDC, 0x1E, 0x0F,
+    ]);
+    vag.extend_from_slice(&b0);
+
+    // Block 1: reserved shift=13 (must act as 9) and invalid filter=5 (must act as 0).
+    let mut b1 = [0u8; ADPCM_BLOCK_BYTES];
+    b1[0] = (5 << 4) | 13;
+    b1[2..].copy_from_slice(&[
+        0xF7, 0x80, 0x76, 0x54, 0x32, 0x10, 0x9A, 0xBC, 0xDE, 0x08, 0x77, 0x88, 0x11, 0xEE,
+    ]);
+    vag.extend_from_slice(&b1);
+
+    // Block 2: reserved shift=15 (must act as 9) and valid max filter=4.
+    let mut b2 = [0u8; ADPCM_BLOCK_BYTES];
+    b2[0] = (4 << 4) | 15;
+    b2[2..].copy_from_slice(&[
+        0x77, 0x77, 0x88, 0x88, 0x7F, 0x81, 0x62, 0x93, 0x54, 0xA5, 0x46, 0xB7, 0x38, 0xC9,
+    ]);
+    vag.extend_from_slice(&b2);
+
+    // Block 3: shift=0, filter=2 with end flag to exercise i16 clamping.
+    let mut b3 = [0u8; ADPCM_BLOCK_BYTES];
+    b3[0] = 2 << 4;
+    b3[1] = 0x01; // FLAG_END
+    b3[2..].copy_from_slice(&[0x77; 14]);
+    vag.extend_from_slice(&b3);
+
+    let program = BankProgram {
+        number: 0,
+        record: Program {
+            tones: 1,
+            vol: 127,
+            pan: 64,
+            ..Program::default()
+        },
+        tones: vec![Tone {
+            program: 0,
+            vag: 1,
+            vol: 127,
+            pan: 64,
+            max_note: 127,
+            ..Tone::default()
+        }],
+    };
+    let (vh, vb) = encode_bank(1, &[program], &[vag]).expect("encode synthetic edge VAB");
+    let bank_rs = VabBank::parse(&vh, &vb).expect("parse synthetic edge VAB");
+    let vag_rs = &bank_rs.vags[1];
+
+    let (cpp_offset, cpp_size) =
+        vab_sample_info(&vh, &vb, 1).expect("vab_sample_info on edge vector");
+    assert_eq!(cpp_offset, u64::from(vag_rs.offset));
+    assert_eq!(cpp_size, vag_rs.size);
+
+    let cpp_pcm = vab_decode_sample_pcm16(&vh, &vb, 1).expect("decode edge vector");
+    let rs_pcm = decode_vab_sample_pcm16_rust(&vb, u64::from(vag_rs.offset), vag_rs.size);
+    assert_eq!(cpp_pcm.len(), 4 * ADPCM_BLOCK_SAMPLES);
+    assert_eq!(cpp_pcm, rs_pcm, "multi-block ADPCM edge vector PCM16 parity");
 }
 
 #[test]

@@ -1,20 +1,54 @@
 use std::path::PathBuf;
+use std::process::Command;
+
+fn pkg_config_libdir() -> PathBuf {
+    let output = Command::new("pkg-config")
+        .args(["--variable=libdir", "openbof_ffi"])
+        .output()
+        .unwrap_or_else(|err| {
+            panic!(
+                "feature `live-ffi` requires OPENBOF_FFI_DIR or pkg-config (`openbof_ffi`); \
+                 failed to execute pkg-config: {err}"
+            )
+        });
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        panic!(
+            "feature `live-ffi` requires OPENBOF_FFI_DIR pointing to the directory containing \
+             libopenbof_ffi, or PKG_CONFIG_PATH pointing to the directory containing \
+             openbof_ffi.pc (pkg-config failed with {}: {})",
+            output.status,
+            stderr.trim()
+        );
+    }
+
+    let libdir = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    if libdir.is_empty() {
+        panic!("pkg-config returned an empty libdir for `openbof_ffi`");
+    }
+
+    PathBuf::from(libdir)
+}
 
 fn main() {
     println!("cargo::rerun-if-env-changed=OPENBOF_FFI_DIR");
+    println!("cargo::rerun-if-env-changed=PKG_CONFIG_PATH");
 
     if std::env::var_os("CARGO_FEATURE_LIVE_FFI").is_none() {
         return;
     }
 
-    let ffi_dir = std::env::var_os("OPENBOF_FFI_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            panic!("feature `live-ffi` requires OPENBOF_FFI_DIR pointing to the directory containing libopenbof_ffi.so");
-        });
+    let ffi_dir = match std::env::var_os("OPENBOF_FFI_DIR") {
+        Some(dir) if !dir.is_empty() => PathBuf::from(dir),
+        _ => pkg_config_libdir(),
+    };
 
     if !ffi_dir.is_dir() {
-        panic!("OPENBOF_FFI_DIR does not exist or is not a directory: {}", ffi_dir.display());
+        panic!(
+            "OpenBOF FFI library directory does not exist or is not a directory: {}",
+            ffi_dir.display()
+        );
     }
 
     #[cfg(target_os = "linux")]
@@ -25,7 +59,10 @@ fn main() {
     let expected = ffi_dir.join("openbof_ffi.lib");
 
     if !expected.is_file() {
-        panic!("expected OpenBOF FFI library not found at {}", expected.display());
+        panic!(
+            "expected OpenBOF FFI library not found at {}",
+            expected.display()
+        );
     }
 
     println!("cargo::rustc-link-search=native={}", ffi_dir.display());

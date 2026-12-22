@@ -10,11 +10,16 @@ use bof3_emi::emi::{
     SECTOR_SIZE as EMI_SECTOR_SIZE, TOC_ENTRY_SIZE as EMI_TOC_ENTRY_SIZE,
 };
 use bof3_openbof_ffi::{
-    ABI_VERSION, MEMCARD_SLOT_COUNT, abi_version, emi_entry_info, emi_inspect, memcard_read_slot,
-    memcard_validate, tim_inspect, vab_inspect,
+    ABI_VERSION, MEMCARD_SLOT_COUNT, abi_version, emi_entry_info, emi_extract_entry, emi_inspect,
+    memcard_read_slot, memcard_validate, tim_decode_rgba8, tim_inspect, vab_decode_sample_pcm16,
+    vab_inspect, vab_sample_info,
 };
 use clap::Subcommand;
-use psx_formats::adpcm::BLOCK_BYTES as ADPCM_BLOCK_BYTES;
+use psx_formats::adpcm::{
+    BLOCK_BYTES as ADPCM_BLOCK_BYTES, BLOCK_SAMPLES as ADPCM_BLOCK_SAMPLES, State as AdpcmState,
+    decode_block as adpcm_decode_block,
+};
+use psx_formats::gfx::clut::word_to_view;
 use psx_formats::gfx::tim::{File as TimFile, Mode as TimMode};
 use psx_formats::vab::Bank as VabBank;
 
@@ -191,16 +196,35 @@ fn verify_emi(path: &Path) -> Result<i32, String> {
             );
         }
 
-        let payload_len = emi_rs
+        let payload_rs = emi_rs
             .payload(&bytes, idx)
-            .map_err(|e| format!("{}: entry {idx} payload: {e}", path.display()))?
-            .len();
+            .map_err(|e| format!("{}: entry {idx} payload: {e}", path.display()))?;
         check_eq(
             &mut mismatches,
             &format!("entry[{idx}].payload_len"),
-            payload_len,
+            payload_rs.len(),
             e_cpp.size as usize,
         );
+        let payload_cpp = emi_extract_entry(&bytes, index_u32).map_err(|status| {
+            format!(
+                "{}: openbof_emi_extract_entry({idx}) failed: {status:?}",
+                path.display()
+            )
+        })?;
+        check_eq(
+            &mut mismatches,
+            &format!("entry[{idx}].payload_cpp_len"),
+            payload_rs.len(),
+            payload_cpp.len(),
+        );
+        if payload_rs != payload_cpp.as_slice() {
+            let first_diff = payload_rs
+                .iter()
+                .zip(payload_cpp.iter())
+                .position(|(a, b)| a != b)
+                .unwrap_or_else(|| payload_rs.len().min(payload_cpp.len()));
+            mismatches.push(format!("entry[{idx}].payload_bytes: differs at offset {first_diff}"));
+        }
     }
 
     println!("emi: {}", path.display());
@@ -275,12 +299,77 @@ fn verify_tim(path: &Path) -> Result<i32, String> {
         tim_cpp.pixel_height,
     );
 
+    let (cpp_w, cpp_h, cpp_rgba) = tim_decode_rgba8(&bytes, 0).map_err(|status| {
+        format!("{}: openbof_tim_decode_rgba8 failed: {status:?}", path.display())
+    })?;
+    let (rs_w, rs_h, rs_rgba) = decode_tim_rgba8_rust(&tim_rs, 0);
+    check_eq(&mut mismatches, "decoded_width", rs_w, cpp_w);
+    check_eq(&mut mismatches, "decoded_height", rs_h, cpp_h);
+    if rs_rgba != cpp_rgba {
+        let first_diff = rs_rgba
+            .iter()
+            .zip(cpp_rgba.iter())
+            .position(|(a, b)| a != b)
+            .unwrap_or_else(|| rs_rgba.len().min(cpp_rgba.len()));
+        mismatches.push(format!("decoded_rgba8: differs at byte {first_diff}"));
+    }
+
     println!("tim: {}", path.display());
     println!("abi_version: {abi}");
     println!("mode: {}", tim_cpp.mode);
     println!("has_clut: {}", tim_cpp.has_clut != 0);
     println!("pixels: {}x{}", tim_cpp.pixel_width, tim_cpp.pixel_height);
+    println!("rgba_bytes: {}", cpp_rgba.len());
     Ok(finish_check(&mismatches))
+}
+
+fn decode_tim_rgba8_rust(tim: &TimFile, clut_row: usize) -> (u32, u32, Vec<u8>) {
+    let height = u32::from(tim.image.height);
+    let (width, rgba) = match tim.mode {
+        TimMode::Four | TimMode::Eight => {
+            let bits = if tim.mode == TimMode::Four { 4 } else { 8 };
+            let pixels_per_word = 16 / bits;
+            let mask = (1u16 << bits) - 1;
+            let clut = tim.clut.as_ref().expect("indexed TIM has CLUT");
+            let row_start = clut_row * usize::from(clut.width);
+            let width = u32::from(tim.image.width) * pixels_per_word as u32;
+            let mut out = Vec::with_capacity((width * height * 4) as usize);
+            for &word in &tim.image.words {
+                for lane in 0..pixels_per_word {
+                    let idx = usize::from((word >> (lane * bits)) & mask);
+                    out.extend_from_slice(&word_to_view(clut.words[row_start + idx]));
+                }
+            }
+            (width, out)
+        }
+        TimMode::Fifteen => {
+            let width = u32::from(tim.image.width);
+            let mut out = Vec::with_capacity((width * height * 4) as usize);
+            for &word in &tim.image.words {
+                out.extend_from_slice(&word_to_view(word));
+            }
+            (width, out)
+        }
+    };
+    (width, height, rgba)
+}
+
+fn decode_vab_sample_pcm16_rust(vb: &[u8], offset: u64, size: u32) -> Vec<i16> {
+    let start = offset as usize;
+    let end = start + size as usize;
+    let blocks = vb[start..end].len() / ADPCM_BLOCK_BYTES;
+    let mut state = AdpcmState::default();
+    let mut pcm = Vec::with_capacity(blocks * ADPCM_BLOCK_SAMPLES);
+    for b in 0..blocks {
+        let block_at = start + b * ADPCM_BLOCK_BYTES;
+        let block: &[u8; ADPCM_BLOCK_BYTES] = vb[block_at..block_at + ADPCM_BLOCK_BYTES]
+            .try_into()
+            .expect("16-byte ADPCM block");
+        let mut out = [0i16; ADPCM_BLOCK_SAMPLES];
+        adpcm_decode_block(block, &mut out, &mut state);
+        pcm.extend_from_slice(&out);
+    }
+    pcm
 }
 
 fn verify_vab(vh_path: &Path, vb_path: &Path) -> Result<i32, String> {
@@ -351,6 +440,60 @@ fn verify_vab(vh_path: &Path, vb_path: &Path) -> Result<i32, String> {
         vab_cpp.adpcm_frames,
     );
 
+    let shared_samples = u32::from(bank_rs.vag_count).min(vab_cpp.sample_count);
+    let mut total_pcm_samples = 0usize;
+    for sample_index in 1..=shared_samples {
+        let vag = &bank_rs.vags[sample_index as usize];
+        let (cpp_offset, cpp_size) = vab_sample_info(&vh_bytes, &vb_bytes, sample_index)
+            .map_err(|status| {
+                format!(
+                    "{}, {}: openbof_vab_sample_info({sample_index}) failed: {status:?}",
+                    vh_path.display(),
+                    vb_path.display()
+                )
+            })?;
+        check_eq(
+            &mut mismatches,
+            &format!("sample[{sample_index}].offset"),
+            u64::from(vag.offset),
+            cpp_offset,
+        );
+        check_eq(
+            &mut mismatches,
+            &format!("sample[{sample_index}].size"),
+            vag.size,
+            cpp_size,
+        );
+
+        let cpp_pcm = vab_decode_sample_pcm16(&vh_bytes, &vb_bytes, sample_index).map_err(
+            |status| {
+                format!(
+                    "{}, {}: openbof_vab_decode_sample_pcm16({sample_index}) failed: {status:?}",
+                    vh_path.display(),
+                    vb_path.display()
+                )
+            },
+        )?;
+        let rs_pcm = decode_vab_sample_pcm16_rust(&vb_bytes, u64::from(vag.offset), vag.size);
+        total_pcm_samples += cpp_pcm.len();
+        check_eq(
+            &mut mismatches,
+            &format!("sample[{sample_index}].pcm_len"),
+            rs_pcm.len(),
+            cpp_pcm.len(),
+        );
+        if rs_pcm != cpp_pcm {
+            let first_diff = rs_pcm
+                .iter()
+                .zip(cpp_pcm.iter())
+                .position(|(a, b)| a != b)
+                .unwrap_or_else(|| rs_pcm.len().min(cpp_pcm.len()));
+            mismatches.push(format!(
+                "sample[{sample_index}].pcm16: differs at sample {first_diff}"
+            ));
+        }
+    }
+
     println!("vab: {} + {}", vh_path.display(), vb_path.display());
     println!("abi_version: {abi}");
     println!("version: {}", vab_cpp.version);
@@ -358,5 +501,6 @@ fn verify_vab(vh_path: &Path, vb_path: &Path) -> Result<i32, String> {
     println!("tones: {}", vab_cpp.tone_count);
     println!("samples: {}", vab_cpp.sample_count);
     println!("adpcm_frames: {}", vab_cpp.adpcm_frames);
+    println!("pcm_samples: {total_pcm_samples}");
     Ok(finish_check(&mismatches))
 }
