@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0-rc.3] - 2026-12-22
+
+### Added
+
+- Added the `bof3 migrate` CLI subcommand to convert legacy schema v1 packs and loose override
+  folders into deterministic schema v2 `.pk4` archives or unpacked `dev/` workspaces, with
+  `pack.toml` canonicalization, strict `data.luau` and `.sprite.json` stub generation, ZIP CRC32
+  and path traversal validation, check mode, diff dry runs, and atomic in-place replacement (#21).
+- Added optional additive `editor_host` C11 live-edit symbol resolution (5 symbols alongside the
+  16 required v1 symbols) in `crates/bof3-openbof-ffi`, wired behind the `editor-ffi` feature for
+  `EngineHost` (`set_component_json`, `reload_asset`, `trigger_feedback_cue`,
+  `list_subsystems_json`, and `select_subsystem`) with graceful fallback when older shared
+  libraries are loaded (#22).
+- Added live-edit REST endpoints (`/api/engine/component`, `/api/engine/reload-asset`,
+  `/api/engine/feedback-cue`, `/api/engine/subsystems`, `/api/engine/subsystem`) and Studio
+  Panel 10 controls for Component Patch, Subsystem Switcher, Asset Reload, and Feedback Cue
+  preview (#22).
+
 ## [1.4.0-rc.2] - 2026-12-22
 
 ### Added
@@ -117,7 +135,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Replaced `emi ...` (binary) with `bof3 emi ...`.
 - Replaced `assets ...` (binary) with `bof3 assets ...`.
 
-[unreleased]: https://github.com/raulcorreia7/bof3-tools/compare/v1.4.0-rc.2...HEAD
+[unreleased]: https://github.com/raulcorreia7/bof3-tools/compare/v1.4.0-rc.3...HEAD
+[1.4.0-rc.3]: https://github.com/raulcorreia7/bof3-tools/compare/v1.4.0-rc.2...v1.4.0-rc.3
 [1.4.0-rc.2]: https://github.com/raulcorreia7/bof3-tools/compare/v1.4.0-rc.1...v1.4.0-rc.2
 [1.4.0-rc.1]: https://github.com/raulcorreia7/bof3-tools/compare/v1.3.0...v1.4.0-rc.1
 [1.3.0]: https://github.com/raulcorreia7/bof3-tools/compare/v1.2.0...v1.3.0
