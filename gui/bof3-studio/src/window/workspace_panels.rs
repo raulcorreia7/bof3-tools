@@ -84,6 +84,7 @@ impl Editor {
         }));
         let body = match active {
             StudioToolTab::Editors => self.studio_editors_panel(cx),
+            StudioToolTab::Modern => self.studio_modern_panel(cx),
             StudioToolTab::Pbr => self.studio_pbr_panel(cx),
             StudioToolTab::Save => self.studio_save_panel(cx),
             StudioToolTab::Media => self.studio_media_panel(cx),
@@ -161,6 +162,41 @@ impl Editor {
                 let (file, _src, summary) = luau_template(self.studio.luau_kind, &self.studio.scaffold_slug);
                 col = col.child(mono(file)).child(muted(summary));
             }
+        }
+        col
+    }
+
+    fn studio_modern_panel(&self, cx: &mut Context<Self>) -> Div {
+        let mode = self.project.as_ref().map_or("unopened", |p| p.mode_label());
+        let cache = self.studio.asset_cache.metrics();
+        let mut col = div()
+            .flex()
+            .flex_col()
+            .gap(px(GAP_SMALL))
+            .child(strong("Modern Replacements & .pk4 v2"))
+            .child(mono(format!("mode: {mode}  subs: {}", self.studio.substitutions.entries.len())))
+            .child(mono(format!("cache: {} B / {} B  hit={:.0}%", cache.used_bytes, cache.max_bytes, cache.hit_rate() * 100.0)))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(GAP_SMALL))
+                    .child(button("mod-sync-dev", "Sync dev/", true).on_click(cx.listener(|editor, _, _, cx| {
+                        editor.sync_dev_overlay_action();
+                        cx.notify();
+                    })))
+                    .child(button("mod-export-v2", "Export .pk4 v2", true).on_click(cx.listener(|editor, _, _, cx| {
+                        editor.export_pk4_v2_action();
+                        cx.notify();
+                    })))
+                    .child(button("mod-save-v2", "Demo Save v2", true).on_click(cx.listener(|editor, _, _, cx| {
+                        editor.status = editor.inspect_save_v2_bytes(crate::save_v2::demo_save_v2());
+                        cx.notify();
+                    }))),
+            )
+            .child(muted(self.studio.dev_sync_status.clone()));
+        if let Some(rep) = &self.studio.save_v2_report {
+            col = col.child(mono(format!("Save v2: {} rec, {} mods, sha={}", rep.record_count, rep.mods.len(), rep.valid_sha256)));
         }
         col
     }

@@ -89,6 +89,31 @@ impl Editor {
                 self.studio.dock_open = true;
                 self.scaffold_current_item(kind);
             }
+            PaletteAction::OpenStandaloneWorkspace => {
+                self.open_standalone();
+            }
+            PaletteAction::RegisterModernReplacement => {
+                self.studio.dock_open = true;
+                self.unity.layout.right = RightPaneTab::Substitutions;
+                self.studio.tool_tab = StudioToolTab::Modern;
+                self.status = "Opened Modern Replacements panel.".into();
+            }
+            PaletteAction::SyncDevOverlay => {
+                self.studio.dock_open = true;
+                self.studio.tool_tab = StudioToolTab::Modern;
+                self.sync_dev_overlay_action();
+            }
+            PaletteAction::ExportPackPk4V2 => {
+                self.studio.dock_open = true;
+                self.studio.tool_tab = StudioToolTab::Modern;
+                self.export_pk4_v2_action();
+            }
+            PaletteAction::InspectSaveV2 => {
+                self.studio.dock_open = true;
+                self.studio.tool_tab = StudioToolTab::Modern;
+                let msg = self.inspect_save_v2_bytes(crate::save_v2::demo_save_v2());
+                self.status = msg;
+            }
         }
     }
 

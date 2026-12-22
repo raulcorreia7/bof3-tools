@@ -2,7 +2,7 @@
 
 use std::net::TcpStream;
 
-use super::{HttpRequest, ServerState, api_assets, api_editors, api_engine, api_media, ui, write_error, write_response};
+use super::{HttpRequest, ServerState, api_assets, api_editors, api_engine, api_media, api_substitutions, ui, write_error, write_response};
 
 pub(crate) fn dispatch(stream: &mut TcpStream, state: &ServerState, req: &HttpRequest) -> Result<(), String> {
     match (req.method.as_str(), req.path.as_str()) {
@@ -69,6 +69,19 @@ pub(crate) fn dispatch(stream: &mut TcpStream, state: &ServerState, req: &HttpRe
         ("POST", "/api/engine/subsystem") => api_engine::select_subsystem(stream, state, &req.body),
         ("POST", "/api/engine/command") => api_engine::exec_command(stream, state, &req.body),
         ("GET", "/api/engine/logs") => api_engine::drain_logs(stream, state),
+
+        // Modern replacements, standalone workspace mode, dev/ live sync, .pk4 v2, RML, Save v2.
+        ("GET", "/api/workspace/mode") => api_substitutions::workspace_mode(stream, state),
+        ("GET", "/api/substitutions") => api_substitutions::list_substitutions(stream, state, &req.query),
+        ("POST", "/api/substitutions/register") => api_substitutions::register_substitution(stream, state, &req.body),
+        ("POST", "/api/substitutions/remove") => api_substitutions::remove_substitution(stream, state, &req.body),
+        ("POST", "/api/dev/sync") => api_substitutions::dev_sync(stream, state),
+        ("POST", "/api/pack/v2") => api_substitutions::export_pk4_v2_route(stream, state, &req.body),
+        ("POST", "/api/rml/validate") => api_substitutions::rml_validate_route(stream, &req.body),
+        ("POST", "/api/save-v2/inspect") => api_substitutions::save_v2_inspect_route(stream, &req.body),
+        ("POST", "/api/save-v2/patch") => api_substitutions::save_v2_patch_route(stream, &req.body),
+        ("GET", "/api/luau/modern-template") => api_substitutions::luau_modern_template_route(stream, &req.query),
+        ("GET", "/api/placeholder/texture") => api_substitutions::placeholder_texture_route(stream, &req.query),
 
         _ => write_error(stream, "404 Not Found", &format!("no route for {} {}", req.method, req.path)),
     }

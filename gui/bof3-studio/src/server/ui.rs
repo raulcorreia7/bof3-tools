@@ -95,6 +95,7 @@ label.chk{display:inline-flex;align-items:center;gap:4px;font-size:11px;color:va
     <button data-tab="save">8. Save / MemCard</button>
     <button data-tab="script">9. Luau &amp; Hex</button>
     <button data-tab="engine">10. Live Engine</button>
+    <button data-tab="modern">11. Modern &amp; .pk4 v2</button>
   </nav>
   <main>
     <section class="pane active" id="pane-catalog">
@@ -414,6 +415,79 @@ label.chk{display:inline-flex;align-items:center;gap:4px;font-size:11px;color:va
             <input id="eng-cue-int" type="number" min="0" max="1" step="0.05" value="0.75" style="width:72px" title="intensity" />
             <button id="eng-cue-send" class="primary">Trigger Cue</button>
           </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="pane" id="pane-modern">
+      <div class="grid2">
+        <div class="card">
+          <h2><span>Modern Replacements &amp; Substitutions</span><span id="mod-ws-mode" class="badge">standalone</span></h2>
+          <div class="grid2" style="margin-bottom:6px">
+            <input id="sub-id" placeholder="id (e.g. tex.hero)" />
+            <select id="sub-kind">
+              <option value="texture">texture</option>
+              <option value="sprite">sprite</option>
+              <option value="rig2d">rig2d</option>
+              <option value="mesh3d">mesh3d</option>
+              <option value="particle">particle</option>
+              <option value="audio">audio</option>
+              <option value="video">video</option>
+              <option value="ui_screen">ui_screen (.rml)</option>
+              <option value="ui_theme">ui_theme (.rcss)</option>
+              <option value="luau_prototype">luau_prototype</option>
+            </select>
+            <input id="sub-path" placeholder="path (e.g. ui/hud.rml)" />
+            <input id="sub-replaces" placeholder="replaces legacy id (optional)" />
+          </div>
+          <textarea id="sub-content" rows="3" placeholder="Inline text/JSON/RML/Luau content (optional if path exists)"></textarea>
+          <div class="row" style="margin-top:6px">
+            <button id="sub-register" class="primary">Register</button>
+            <button id="sub-refresh">Refresh</button>
+            <button id="dev-sync-btn" class="cyan">Sync to dev/ Overlay</button>
+          </div>
+          <div id="sub-list" class="list" style="max-height:140px;margin-top:6px"></div>
+        </div>
+        <div class="card">
+          <h2><span>Export .pk4 v2 (schema = 2)</span><button id="pk4v2-export" class="primary">Export .pk4 v2</button></h2>
+          <div class="grid2" style="margin-bottom:6px">
+            <input id="pk4v2-id" value="modern-pack" placeholder="pack id" />
+            <input id="pk4v2-name" value="Modern BOF3 Pack" placeholder="pack name" />
+            <input id="pk4v2-ver" value="1.0.0" placeholder="version" />
+            <input id="pk4v2-compat" value=">=0.8.0" placeholder="engine_compat" />
+            <input id="pk4v2-deps" placeholder="dependencies (comma-sep)" />
+            <input id="pk4v2-caps" value="assets,modern_ui" placeholder="capabilities (comma-sep)" />
+          </div>
+          <pre id="pk4v2-out" style="max-height:150px">Click Export .pk4 v2 or Sync to dev/ Overlay.</pre>
+        </div>
+      </div>
+      <div class="grid2">
+        <div class="card">
+          <h2><span>RML/RCSS Validator &amp; Modern Luau Prototypes</span></h2>
+          <div class="row" style="margin-bottom:6px">
+            <select id="mlua-kind">
+              <option value="affix">AffixPrototype</option>
+              <option value="spell">SpellPrototype</option>
+              <option value="boss_phase">BossPhaseGraph</option>
+              <option value="run_mode">RunMode</option>
+              <option value="character">CustomCharacter</option>
+              <option value="item">CustomItem</option>
+              <option value="area">CustomArea</option>
+            </select>
+            <input id="mlua-id" value="storm" placeholder="proto id" style="width:96px" />
+            <button id="mlua-load">Load Luau</button>
+            <button id="rml-val" class="cyan">Validate RML</button>
+          </div>
+          <textarea id="rml-src" rows="5">&lt;rml&gt;&lt;body id="root"&gt;&lt;button id="ok" nav-down="cancel"&gt;OK&lt;/button&gt;&lt;button id="cancel" nav-up="ok"/&gt;&lt;/body&gt;&lt;/rml&gt;</textarea>
+          <pre id="rml-out" style="margin-top:6px;max-height:90px"></pre>
+        </div>
+        <div class="card">
+          <h2><span>Save Schema v2 Inspector &amp; Editor</span><div class="row"><button id="sv2-demo" class="cyan">Load Demo v2</button><button id="sv2-patch" class="primary">Patch Record</button></div></h2>
+          <div class="row" style="margin-bottom:6px">
+            <input id="sv2-key" value="party.zenny" placeholder="record key" style="flex:1" />
+            <input id="sv2-val" value="50000" placeholder="value" style="width:110px" />
+          </div>
+          <pre id="sv2-out" style="max-height:175px">Click Load Demo v2 to inspect Save Schema v2 envelope and SHA-256.</pre>
         </div>
       </div>
     </section>

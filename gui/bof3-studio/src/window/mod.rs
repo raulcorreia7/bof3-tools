@@ -114,6 +114,10 @@ impl Editor {
                         editor.open();
                         cx.notify();
                     })))
+                    .child(button("open-standalone", "Open Standalone", true).on_click(cx.listener(|editor, _, _, cx| {
+                        editor.open_standalone();
+                        cx.notify();
+                    })))
                     .child(button("open-studio-dock", "Toggle Studio Dock", true).on_click(cx.listener(|editor, _, _, cx| {
                         editor.studio.dock_open = !editor.studio.dock_open;
                         cx.notify();

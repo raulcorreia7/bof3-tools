@@ -19,9 +19,10 @@ use crate::engine_host::{EngineHost, EngineHostFactory, EngineHostKind};
 use crate::media::{MediaEntry, MediaKind};
 use crate::project::{ArchivePath, Loaded, Project};
 use crate::save::{Bof3SaveSummary, MemoryCardReport};
+use crate::save_v2::SaveV2InspectReport;
 use crate::studio::{
-    CommandHistory, CommandPalette, DataTablePatch, EnemyScaleSpec, LayerStack, LocalizationDoc, LuauTemplateKind, PbrGenParams, RenderOverridesDoc, StructuredEditorKind, StudioWorker,
-    UnityWorkspaceState, WorkspacePreset, WorkspaceStateMachine,
+    CommandHistory, CommandPalette, DataTablePatch, EnemyScaleSpec, LayerStack, LocalizationDoc, LuauTemplateKind, PbrGenParams, RenderOverridesDoc, StructuredEditorKind, StudioAssetCache,
+    StudioWorker, SubstitutionRegistry, UnityWorkspaceState, WorkspacePreset, WorkspaceStateMachine,
 };
 use crate::view::{self, Entry, Tab, Views};
 use crate::workspace::Workspace;
@@ -60,17 +61,19 @@ pub enum Menu {
 pub enum StudioToolTab {
     #[default]
     Editors,
+    Modern,
     Pbr,
     Save,
     Media,
 }
 
 impl StudioToolTab {
-    pub const ALL: [Self; 4] = [Self::Editors, Self::Pbr, Self::Save, Self::Media];
+    pub const ALL: [Self; 5] = [Self::Editors, Self::Modern, Self::Pbr, Self::Save, Self::Media];
 
     pub const fn label(self) -> &'static str {
         match self {
             Self::Editors => "Editors",
+            Self::Modern => "Modern",
             Self::Pbr => "PBR",
             Self::Save => "Save",
             Self::Media => "Media",
@@ -106,6 +109,11 @@ pub struct StudioPanelState {
     pub selected_save_block: usize,
     pub media_entries: Vec<MediaEntry>,
     pub media_selected: Option<(String, MediaKind, String)>,
+    pub substitutions: SubstitutionRegistry,
+    pub asset_cache: StudioAssetCache,
+    pub dev_sync_status: String,
+    pub save_v2_bytes: Option<Vec<u8>>,
+    pub save_v2_report: Option<SaveV2InspectReport>,
 }
 
 impl Default for StudioPanelState {
@@ -131,6 +139,11 @@ impl Default for StudioPanelState {
             selected_save_block: 1,
             media_entries: Vec::new(),
             media_selected: None,
+            substitutions: SubstitutionRegistry::default(),
+            asset_cache: StudioAssetCache::default(),
+            dev_sync_status: "Ready to sync to dev/ overlay or export .pk4 v2.".into(),
+            save_v2_bytes: None,
+            save_v2_report: None,
         }
     }
 }
@@ -190,7 +203,7 @@ impl Editor {
             entry: None,
             tab: Tab::Info,
             views: Views::default(),
-            status: format!("Open an extracted disc folder (the one that holds BIN/). Host: {}.", engine_host_kind.label()),
+            status: format!("Open a standalone workspace or extracted disc folder (BIN/). Host: {}.", engine_host_kind.label()),
             editing: None,
             menu: None,
             open_folders: HashSet::new(),

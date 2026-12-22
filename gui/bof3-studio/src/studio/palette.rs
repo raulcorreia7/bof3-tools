@@ -37,6 +37,11 @@ pub enum PaletteAction {
     ScanDiscMedia,
     ToggleStudioDock,
     ScaffoldItem(ScaffoldKind),
+    OpenStandaloneWorkspace,
+    RegisterModernReplacement,
+    SyncDevOverlay,
+    ExportPackPk4V2,
+    InspectSaveV2,
 }
 
 /// One searchable entry in the Command Palette.
@@ -132,6 +137,11 @@ impl CommandPalette {
             PaletteEntry { title: "Studio: Toggle Dock Panels", category: "Workspace", shortcut: "", action: PaletteAction::ToggleStudioDock },
             PaletteEntry { title: "Scaffold: New Mod Pack", category: "Scaffold", shortcut: "", action: PaletteAction::ScaffoldItem(ScaffoldKind::NewModPack) },
             PaletteEntry { title: "Scaffold: New Lighting Preset", category: "Scaffold", shortcut: "", action: PaletteAction::ScaffoldItem(ScaffoldKind::NewLightingPreset) },
+            PaletteEntry { title: "Open Standalone Workspace", category: "Workspace", shortcut: "", action: PaletteAction::OpenStandaloneWorkspace },
+            PaletteEntry { title: "Register Modern Replacement", category: "Modern", shortcut: "", action: PaletteAction::RegisterModernReplacement },
+            PaletteEntry { title: "Sync to dev/ Overlay", category: "Modern", shortcut: "", action: PaletteAction::SyncDevOverlay },
+            PaletteEntry { title: "Export .pk4 v2", category: "Export", shortcut: "", action: PaletteAction::ExportPackPk4V2 },
+            PaletteEntry { title: "Inspect Save v2", category: "Save", shortcut: "", action: PaletteAction::InspectSaveV2 },
         ];
         Self { entries }
     }

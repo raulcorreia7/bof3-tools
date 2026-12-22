@@ -6,8 +6,10 @@ use std::path::PathBuf;
 use super::Editor;
 use crate::engine_host::{EngineHostFactory, PlayMode};
 use crate::media::{self, MediaKind};
+use crate::pack::{PackOptionsV2, export_pk4_v2};
 use crate::save;
-use crate::studio::{AtmosphereProfile, JobState, ScaffoldKind, StudioCommand, generate_and_store_pbr_set, generate_pbr_from_albedo_png, scaffold_item};
+use crate::save_v2;
+use crate::studio::{AtmosphereProfile, JobState, ScaffoldKind, StudioCommand, generate_and_store_pbr_set, generate_pbr_from_albedo_png, scaffold_item, sync_to_dev_overlay};
 
 impl Editor {
     pub fn reconnect_engine_host(&mut self) {
@@ -263,12 +265,16 @@ impl Editor {
     }
 
     pub fn scan_disc_media(&mut self) {
-        let Some(project) = self.project.as_ref() else {
+        let Some(disc) = self.project.as_ref().and_then(|p| p.disc.as_deref()) else {
             self.studio.media_entries.clear();
-            self.status = "Open a project to scan disc media.".into();
+            if self.project.is_some() {
+                self.status = "Standalone workspace active (no retail disc media attached).".into();
+            } else {
+                self.status = "Open a project to scan disc media.".into();
+            }
             return;
         };
-        match media::enumerate_media_dir(&project.disc) {
+        match media::enumerate_media_dir(disc) {
             Ok(entries) => {
                 let count = entries.len();
                 self.studio.media_entries = entries;
@@ -279,8 +285,8 @@ impl Editor {
     }
 
     pub fn inspect_media_entry(&mut self, rel_path: &str, kind: MediaKind) {
-        let Some(project) = self.project.as_ref() else { return };
-        let full = project.disc.join(rel_path);
+        let Some(disc) = self.project.as_ref().and_then(|p| p.disc.as_deref()) else { return };
+        let full = disc.join(rel_path);
         match std::fs::read(&full) {
             Ok(bytes) => {
                 let summary = match media::inspect_media_metadata_json(rel_path, kind, &bytes) {
@@ -291,6 +297,57 @@ impl Editor {
                 self.status = format!("Inspected media: {rel_path}");
             }
             Err(err) => self.status = format!("Read {rel_path}: {err}"),
+        }
+    }
+
+    pub fn sync_dev_overlay_action(&mut self) {
+        let Some(ws) = self.studio.workspace.as_ref() else {
+            self.studio.dev_sync_status = "Open a standalone or disc workspace first.".into();
+            self.status = self.studio.dev_sync_status.clone();
+            return;
+        };
+        match sync_to_dev_overlay(ws, &self.studio.layers, &self.studio.substitutions, self.engine_host.as_mut()) {
+            Ok(rep) => {
+                for p in &rep.reloaded_paths {
+                    self.studio.asset_cache.invalidate_path(p);
+                }
+                self.unity.mark_dirty();
+                let _ = self.unity.sync_from_host(self.engine_host.as_mut());
+                self.studio.dev_sync_status = format!("Synced {} files to dev/ ({} stale removed, {} reloaded)", rep.written_files, rep.removed_stale_files, rep.reloaded_paths.len());
+            }
+            Err(err) => self.studio.dev_sync_status = format!("dev/ sync failed: {err}"),
+        }
+        self.status = self.studio.dev_sync_status.clone();
+    }
+
+    pub fn export_pk4_v2_action(&mut self) {
+        let Some(ws) = self.studio.workspace.as_ref() else {
+            self.studio.dev_sync_status = "Open a standalone or disc workspace first.".into();
+            self.status = self.studio.dev_sync_status.clone();
+            return;
+        };
+        let slug = self.studio.scaffold_slug.trim();
+        let id = if slug.is_empty() { "custom-modern" } else { slug };
+        let opts = PackOptionsV2::default_for(id, id, "1.0.0");
+        let out = ws.root.join("dist").join(format!("{id}-v2.pk4"));
+        match export_pk4_v2(ws, &self.studio.layers, &self.studio.substitutions, &out, &opts) {
+            Ok(rep) => {
+                self.studio.dev_sync_status = format!("Exported .pk4 v2 ({} files, sha256={}...)", rep.file_count, &rep.archive_sha256[..12]);
+            }
+            Err(err) => self.studio.dev_sync_status = format!(".pk4 v2 export failed: {err}"),
+        }
+        self.status = self.studio.dev_sync_status.clone();
+    }
+
+    pub fn inspect_save_v2_bytes(&mut self, bytes: Vec<u8>) -> String {
+        match save_v2::inspect_save_v2(&bytes, &[]) {
+            Ok(report) => {
+                let msg = format!("Save v2: {} records, {} mods, sha256_ok={}", report.record_count, report.mods.len(), report.valid_sha256);
+                self.studio.save_v2_report = Some(report);
+                self.studio.save_v2_bytes = Some(bytes);
+                msg
+            }
+            Err(err) => format!("Save v2 error: {err}"),
         }
     }
 }

@@ -33,6 +33,7 @@ pub(crate) fn set_mode(stream: &mut TcpStream, state: &ServerState, body: &[u8])
     if let Err(err) = res {
         return write_error(stream, "400 Bad Request", &err);
     }
+    state.invalidate_frame_cache();
     write_json(stream, "200 OK", &json!({ "mode": host.mode(), "metrics": host.poll_metrics() }))
 }
 
@@ -43,6 +44,7 @@ pub(crate) fn set_input(stream: &mut TcpStream, state: &ServerState, body: &[u8]
     };
     let mut host = state.engine_host.lock().map_err(|_| "engine host lock poisoned".to_string())?;
     host.set_input(input);
+    state.invalidate_frame_cache();
     write_json(stream, "200 OK", &json!({ "ok": true }))
 }
 
@@ -53,14 +55,26 @@ pub(crate) fn frame_png(stream: &mut TcpStream, state: &ServerState, query: &str
     if host.mode() == PlayMode::Playing {
         let _ = host.tick(1.0 / 30.0);
     }
-    let mut rgba = vec![0u8; (w as usize) * (h as usize) * 4];
-    if let Err(err) = host.render_rgba(w, h, &mut rgba) {
+    let m = host.poll_metrics();
+    let mut fc = state.frame_cache.lock().map_err(|_| "frame cache lock poisoned".to_string())?;
+    let sig = (host.mode() as u8, m.frame_index, m.hot_reload_count, m.entity_count, w, h, fc.revision);
+    if fc.last_sig == Some(sig) && !fc.png_bytes.is_empty() {
+        return write_response(stream, "200 OK", "image/png", &fc.png_bytes);
+    }
+    let needed = (w as usize) * (h as usize) * 4;
+    if fc.rgba_buf.len() != needed {
+        fc.rgba_buf.resize(needed, 0);
+    }
+    if let Err(err) = host.render_rgba(w, h, &mut fc.rgba_buf) {
         return write_error(stream, "500 Internal Server Error", &err);
     }
-    let buf: ImageBuffer<Rgba<u8>, _> = ImageBuffer::from_raw(w, h, rgba).ok_or_else(|| "invalid framebuffer size".to_string())?;
-    let mut png = Cursor::new(Vec::new());
+    let cache = &mut *fc;
+    let buf: ImageBuffer<Rgba<u8>, &[u8]> = ImageBuffer::from_raw(w, h, cache.rgba_buf.as_slice()).ok_or_else(|| "invalid framebuffer size".to_string())?;
+    cache.png_bytes.clear();
+    let mut png = Cursor::new(&mut cache.png_bytes);
     buf.write_to(&mut png, ImageFormat::Png).map_err(|e| format!("encode frame PNG: {e}"))?;
-    write_response(stream, "200 OK", "image/png", &png.into_inner())
+    cache.last_sig = Some(sig);
+    write_response(stream, "200 OK", "image/png", &cache.png_bytes)
 }
 
 pub(crate) fn list_entities(stream: &mut TcpStream, state: &ServerState) -> Result<(), String> {
@@ -89,7 +103,10 @@ pub(crate) fn set_entity(stream: &mut TcpStream, state: &ServerState, body: &[u8
     let json_text = if let Some(s) = req["json"].as_str() { s.to_string() } else { req["data"].to_string() };
     let mut host = state.engine_host.lock().map_err(|_| "engine host lock poisoned".to_string())?;
     match host.set_entity_json(id, &json_text) {
-        Ok(()) => write_json(stream, "200 OK", &json!({ "ok": true, "id": id })),
+        Ok(()) => {
+            state.invalidate_frame_cache();
+            write_json(stream, "200 OK", &json!({ "ok": true, "id": id }))
+        }
         Err(err) => write_error(stream, "400 Bad Request", &err),
     }
 }
@@ -104,7 +121,10 @@ pub(crate) fn set_component(stream: &mut TcpStream, state: &ServerState, body: &
     let json_text = if let Some(s) = req["json"].as_str() { s.to_string() } else { req["data"].to_string() };
     let mut host = state.engine_host.lock().map_err(|_| "engine host lock poisoned".to_string())?;
     match host.set_component_json(id, component, &json_text) {
-        Ok(()) => write_json(stream, "200 OK", &json!({ "ok": true, "id": id, "component": component })),
+        Ok(()) => {
+            state.invalidate_frame_cache();
+            write_json(stream, "200 OK", &json!({ "ok": true, "id": id, "component": component }))
+        }
         Err(err) => write_error(stream, "400 Bad Request", &err),
     }
 }
@@ -117,7 +137,10 @@ pub(crate) fn reload_asset(stream: &mut TcpStream, state: &ServerState, body: &[
     let path = req["path"].as_str().unwrap_or("");
     let mut host = state.engine_host.lock().map_err(|_| "engine host lock poisoned".to_string())?;
     match host.reload_asset(path) {
-        Ok(()) => write_json(stream, "200 OK", &json!({ "ok": true, "path": path })),
+        Ok(()) => {
+            state.invalidate_frame_cache();
+            write_json(stream, "200 OK", &json!({ "ok": true, "path": path }))
+        }
         Err(err) => write_error(stream, "400 Bad Request", &err),
     }
 }
@@ -154,7 +177,10 @@ pub(crate) fn select_subsystem(stream: &mut TcpStream, state: &ServerState, body
     let backend = req["backend"].as_str().unwrap_or("");
     let mut host = state.engine_host.lock().map_err(|_| "engine host lock poisoned".to_string())?;
     match host.select_subsystem(kind, backend) {
-        Ok(()) => write_json(stream, "200 OK", &json!({ "ok": true, "kind": kind, "backend": backend })),
+        Ok(()) => {
+            state.invalidate_frame_cache();
+            write_json(stream, "200 OK", &json!({ "ok": true, "kind": kind, "backend": backend }))
+        }
         Err(err) => write_error(stream, "400 Bad Request", &err),
     }
 }
@@ -167,7 +193,10 @@ pub(crate) fn exec_command(stream: &mut TcpStream, state: &ServerState, body: &[
     let cmd = req["command"].as_str().unwrap_or("");
     let mut host = state.engine_host.lock().map_err(|_| "engine host lock poisoned".to_string())?;
     match host.exec_command(cmd) {
-        Ok(reply) => write_json(stream, "200 OK", &json!({ "ok": true, "reply": reply })),
+        Ok(reply) => {
+            state.invalidate_frame_cache();
+            write_json(stream, "200 OK", &json!({ "ok": true, "reply": reply }))
+        }
         Err(err) => write_error(stream, "400 Bad Request", &err),
     }
 }
