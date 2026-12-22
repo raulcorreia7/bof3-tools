@@ -11,6 +11,7 @@ pub mod pack;
 pub mod preview;
 pub mod project;
 pub mod save;
+pub mod save_v2;
 pub mod server;
 pub mod spritesheet;
 pub mod studio;

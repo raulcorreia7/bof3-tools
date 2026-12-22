@@ -11,11 +11,13 @@ pub use bof3_catalog::archive::{ArchivePath, Key, Loaded};
 pub use bof3_catalog::edits::Edits;
 
 pub struct Project {
-    pub disc: PathBuf,
+    pub disc: Option<PathBuf>,
     pub folder: PathBuf,
     pub archives: Vec<ArchivePath>,
+    archives_indexed: bool,
     edits: Edits,
     cache: BTreeMap<ArchivePath, Arc<Loaded>>,
+    cached_substitutions: Option<crate::studio::substitutions::SubstitutionRegistry>,
 }
 
 impl Deref for Project {
@@ -36,21 +38,94 @@ impl Project {
     /// Opens a disc folder (the one that holds `BIN/`) with a project folder for the edits. The two
     /// folders must not contain each other, so nothing the project writes can land on a disc file.
     pub fn open(disc: &Path, folder: &Path) -> Result<Self, String> {
+        Self::open_optional(Some(disc), folder)
+    }
+
+    /// Opens a standalone disc-free Studio project folder with zero PS1 `.EMI` disc required.
+    pub fn open_standalone(folder: &Path) -> Result<Self, String> {
+        Self::open_optional(None, folder)
+    }
+
+    /// Opens a project either in standalone mode (`disc = None`) or with an optional retail disc
+    /// overlay (`disc = Some(path)`). Disc indexing is skipped completely in standalone mode.
+    pub fn open_optional(disc: Option<&Path>, folder: &Path) -> Result<Self, String> {
+        fs::create_dir_all(folder).map_err(|error| format!("project folder {}: {error}", folder.display()))?;
+        let folder = folder.canonicalize().map_err(|error| format!("project folder: {error}"))?;
+        let (disc, archives, archives_indexed) = match disc {
+            Some(disc_path) => {
+                let disc = disc_path.canonicalize().map_err(|error| format!("disc folder {}: {error}", disc_path.display()))?;
+                if folder.starts_with(&disc) || disc.starts_with(&folder) {
+                    return Err("the project folder must be outside the disc folder, and the other way round".into());
+                }
+                let mut archives = Vec::new();
+                collect_archives(&disc, &disc, &mut archives);
+                if archives.is_empty() {
+                    return Err(format!("no .EMI archives under {}", disc.display()));
+                }
+                archives.sort();
+                (Some(disc), archives, true)
+            }
+            None => (None, Vec::new(), true),
+        };
+        let mut project = Self { disc, folder, archives, archives_indexed, edits: Edits::default(), cache: BTreeMap::new(), cached_substitutions: None };
+        project.load_edits();
+        Ok(project)
+    }
+
+    /// Opens a disc-backed project with lazy archive indexing (zero upfront directory walk).
+    pub fn open_lazy(disc: &Path, folder: &Path) -> Result<Self, String> {
         let disc = disc.canonicalize().map_err(|error| format!("disc folder {}: {error}", disc.display()))?;
         fs::create_dir_all(folder).map_err(|error| format!("project folder {}: {error}", folder.display()))?;
         let folder = folder.canonicalize().map_err(|error| format!("project folder: {error}"))?;
         if folder.starts_with(&disc) || disc.starts_with(&folder) {
             return Err("the project folder must be outside the disc folder, and the other way round".into());
         }
-        let mut archives = Vec::new();
-        collect_archives(&disc, &disc, &mut archives);
-        if archives.is_empty() {
-            return Err(format!("no .EMI archives under {}", disc.display()));
+        Ok(Self { disc: Some(disc), folder, archives: Vec::new(), archives_indexed: false, edits: Edits::default(), cache: BTreeMap::new(), cached_substitutions: None })
+    }
+
+    /// Lazily indexes `.EMI` archives once when a retail disc is attached.
+    pub fn ensure_archives_indexed(&mut self) -> Result<&[ArchivePath], String> {
+        if !self.archives_indexed {
+            if let Some(disc) = &self.disc {
+                let mut archives = Vec::new();
+                collect_archives(disc, disc, &mut archives);
+                archives.sort();
+                self.archives = archives;
+                self.load_edits();
+            }
+            self.archives_indexed = true;
         }
-        archives.sort();
-        let mut project = Self { disc, folder, archives, edits: Edits::default(), cache: BTreeMap::new() };
-        project.load_edits();
-        Ok(project)
+        Ok(&self.archives)
+    }
+
+    /// Returns `true` when opened without a retail PS1 disc folder.
+    pub fn is_standalone(&self) -> bool {
+        self.disc.is_none()
+    }
+
+    /// Returns `"standalone"` or `"retail_disc"`.
+    pub fn mode_label(&self) -> &'static str {
+        if self.is_standalone() { "standalone" } else { "retail_disc" }
+    }
+
+    /// Returns the cached modern substitution registry, loading from disk once if needed.
+    pub fn substitutions(&mut self) -> Result<&crate::studio::substitutions::SubstitutionRegistry, String> {
+        if self.cached_substitutions.is_none() {
+            let ws_dir = self.folder.join("studio-workspace");
+            let reg = if ws_dir.join(crate::studio::substitutions::SUBSTITUTIONS_FILE).exists() {
+                let ws = crate::workspace::Workspace::open_or_create(&ws_dir)?;
+                crate::studio::substitutions::SubstitutionRegistry::load_from_workspace(&ws)?
+            } else {
+                crate::studio::substitutions::SubstitutionRegistry::default()
+            };
+            self.cached_substitutions = Some(reg);
+        }
+        Ok(self.cached_substitutions.as_ref().expect("populated"))
+    }
+
+    /// Clears the cached substitution manifest so the next read reloads from disk.
+    pub fn invalidate_substitutions_cache(&mut self) {
+        self.cached_substitutions = None;
     }
 
     /// Reads an archive from the disc, once.
@@ -58,7 +133,8 @@ impl Project {
         if let Some(loaded) = self.cache.get(path) {
             return Ok(loaded.clone());
         }
-        let bytes = fs::read(self.disc.join(&path.0)).map_err(|error| format!("{}: {error}", path.0))?;
+        let disc = self.disc.as_ref().ok_or_else(|| "standalone workspace has no retail PS1 disc attached".to_string())?;
+        let bytes = fs::read(disc.join(&path.0)).map_err(|error| format!("{}: {error}", path.0))?;
         let loaded = Arc::new(Loaded::parse(path.clone(), bytes).map_err(|error| format!("{}: {error}", path.0))?);
         self.cache.insert(path.clone(), loaded.clone());
         Ok(loaded)
@@ -251,5 +327,21 @@ mod tests {
 
         project.redo();
         assert_eq!((project.payload(&loaded, 0), project.payload(&loaded, 1)), (&b"FIRST"[..], &b"SECOND"[..]));
+    }
+
+    #[test]
+    fn standalone_project_opens_without_disc_and_caches_substitutions() {
+        let dir = std::env::temp_dir().join(format!("bof3-studio-standalone-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let mut project = Project::open_standalone(&dir).expect("standalone opens");
+        assert!(project.is_standalone());
+        assert_eq!(project.mode_label(), "standalone");
+        assert!(project.archives.is_empty());
+        assert!(project.load(&ArchivePath(ARCHIVE.into())).is_err());
+        assert_eq!(project.substitutions().expect("cached subs").entries.len(), 0);
+        let opt = Project::open_optional(None, &dir).expect("open optional none");
+        assert!(opt.is_standalone());
+        assert_eq!(project.export().expect("no disc export"), Vec::<PathBuf>::new());
+        let _ = fs::remove_dir_all(&dir);
     }
 }

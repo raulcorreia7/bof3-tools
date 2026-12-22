@@ -5,16 +5,26 @@
 //! spritesheet round-tripping, structured mod editors with retail diffing, a background job worker,
 //! and a fuzzy-filtered command palette.
 
+pub mod cache;
+pub mod dev_sync;
 pub mod dock;
 pub mod editors;
 pub mod history;
 pub mod layers;
+pub mod modern_luau;
+pub mod modern_validators;
 pub mod palette;
 pub mod pbr;
+pub mod placeholder;
+pub mod rml_validator;
 pub mod scaffold;
 pub mod state;
+pub mod substitution_kinds;
+pub mod substitutions;
 pub mod worker;
 
+pub use cache::{CacheBucket, CacheKey, CacheMetrics, DEFAULT_CACHE_BUDGET_BYTES, StudioAssetCache};
+pub use dev_sync::{DevSyncReport, sync_to_dev_overlay};
 pub use dock::{BottomPaneTab, CenterPaneTab, ConsoleLogBuffer, DockLayout, EntitySummary, InspectorHistory, LeftPaneTab, RightPaneTab, UnityWorkspaceState};
 pub use editors::{
     AtmosphereProfile, DataTablePatch, EnemyScaleDiff, EnemyScaleSpec, L10nDiffEntry, L10nDiffKind, LocalizationDoc, LuauTemplateKind, PointLightDef, RenderOverridesDoc, SpellLightRule,
@@ -22,11 +32,18 @@ pub use editors::{
 };
 pub use history::{CommandHistory, StudioCommand};
 pub use layers::{LayerAsset, LayerDiffEntry, LayerDiffKind, LayerOp, LayerStack, OverlayLayer, ResolvedAsset};
+pub use modern_validators::{ModernLuauKind, RmlValidationReport, modern_luau_template, validate_rml};
 pub use palette::{CommandPalette, PaletteAction, PaletteEntry, SearchHit, StructuredEditorKind, fuzzy_score};
 pub use pbr::{
     GeneratedPbrSet, PbrChannel, PbrGenParams, PbrImportReport, SpriteBundleReport, detect_pbr_channel, export_spritesheet_bundle, generate_and_store_pbr_set, generate_pbr_from_albedo_png,
     import_pbr_set, import_spritesheet_bundle,
 };
+pub use placeholder::{
+    ERROR_BLACK, ERROR_MAGENTA, FLAT_NORMAL_RGBA, PLACEHOLDER_CELL_SIZE, PLACEHOLDER_SIZE, flat_normal_png, flat_normal_rgba, missing_texture_png, missing_texture_rgba, resolve_texture_or_placeholder,
+};
 pub use scaffold::{ScaffoldKind, scaffold_item};
 pub use state::{JobState, PresetPanels, WorkspacePreset, WorkspaceStateMachine};
+pub use substitutions::{
+    FallbackChain, PbrCompanions, SUBSTITUTIONS_FILE, SUBSTITUTIONS_SCHEMA, SubstitutionEntry, SubstitutionKind, SubstitutionRegistry, detect_companion_channel, validate_format_for_kind,
+};
 pub use worker::{JobEvent, JobKind, JobRecord, StudioWorker};

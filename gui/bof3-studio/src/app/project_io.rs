@@ -8,33 +8,55 @@ use super::{BrowserRow, DISCARD_ANSWER, Editor, Field, PROJECT_FOLDER, SAVE_ANSW
 use crate::catalog::{self, Catalog, Mode};
 use crate::project::{ArchivePath, Project};
 use crate::schema;
-use crate::studio::LayerStack;
+use crate::studio::{LayerStack, SubstitutionRegistry};
 use crate::view::{self, Tab};
 use crate::workspace::Workspace;
 
 impl Editor {
     pub fn open(&mut self) {
-        match Project::open(self.disc_field.trim().as_ref(), self.folder_field.trim().as_ref()) {
+        let disc_trimmed = self.disc_field.trim();
+        let disc = if disc_trimmed.is_empty() { None } else { Some(PathBuf::from(disc_trimmed)) };
+        self.open_optional_project(disc.as_deref());
+    }
+
+    pub fn open_standalone(&mut self) {
+        let folder_trimmed = self.folder_field.trim();
+        if folder_trimmed.is_empty() {
+            self.folder_field = PROJECT_FOLDER.into();
+        }
+        self.open_optional_project(None);
+    }
+
+    fn open_optional_project(&mut self, disc: Option<&std::path::Path>) {
+        match Project::open_optional(disc, self.folder_field.trim().as_ref()) {
             Ok(mut project) => {
-                self.status = format!("{} archives, {} saved edits. Disc files are read only; edits go to {}.", project.archives.len(), project.edit_count(), project.folder.display());
-                // The tables' reference columns read item and ability names from the game tables.
-                let _ = project.load(&ArchivePath(schema::GAME.into()));
-                self.mode = Mode::read(&project.folder);
-                self.catalog = match catalog::scan(&project.disc, &project.archives) {
-                    Ok(scanned) => Some(Catalog::build(&scanned)),
-                    Err(error) => {
-                        self.status = format!("The game catalog is not available: {error}");
-                        None
-                    }
-                };
+                if let Some(disc_dir) = project.disc.clone() {
+                    self.status = format!("{} archives, {} saved edits. Disc files are read only; edits go to {}.", project.archives.len(), project.edit_count(), project.folder.display());
+                    let _ = project.load(&ArchivePath(schema::GAME.into()));
+                    self.mode = Mode::read(&project.folder);
+                    self.catalog = match catalog::scan(&disc_dir, &project.archives) {
+                        Ok(scanned) => Some(Catalog::build(&scanned)),
+                        Err(error) => {
+                            self.status = format!("The game catalog is not available: {error}");
+                            None
+                        }
+                    };
+                } else {
+                    self.catalog = None;
+                    self.status = format!("Standalone workspace ready at {} (no PS1 disc required).", project.folder.display());
+                }
                 self.catalog_open.clear();
                 let ws_dir = project.folder.join("studio-workspace");
                 if let Ok(ws) = Workspace::open_or_create(&ws_dir) {
                     if let Ok(stack) = LayerStack::load_from_workspace(&ws) {
                         self.studio.layers = stack;
                     }
+                    if let Ok(subs) = SubstitutionRegistry::load_from_workspace(&ws) {
+                        self.studio.substitutions = subs;
+                    }
                     self.studio.workspace = Some(ws);
                 }
+                self.studio.asset_cache.clear();
                 self.project = Some(project);
                 self.archive = None;
                 self.entry = None;

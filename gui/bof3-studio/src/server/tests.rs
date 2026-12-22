@@ -179,5 +179,63 @@ fn http_api_serves_all_ten_studios_and_guards_traversal() {
     let (h, _) = send_http(&state, "POST", "/api/history/undo", None);
     assert!(h.contains("200 OK"));
 
+    // 11. Modern replacements, standalone mode, dev/ sync, .pk4 v2, RML validation, modern Luau, Save v2.
+    let (h, b) = send_http(&state, "GET", "/api/workspace/mode", None);
+    assert!(h.contains("200 OK"));
+    assert!(String::from_utf8_lossy(&b).contains("\"standalone\""));
+
+    let rml_req = json!({ "source": "<rml><body id=\"r\"><button id=\"ok\" nav-down=\"ok\">OK</button></body></rml>" }).to_string();
+    let (h, b) = send_http(&state, "POST", "/api/rml/validate", Some(rml_req.as_bytes()));
+    assert!(h.contains("200 OK"));
+    assert!(String::from_utf8_lossy(&b).contains("\"valid\":true"));
+
+    let (h, b) = send_http(&state, "GET", "/api/luau/modern-template?kind=boss_phase&id=dragon", None);
+    assert!(h.contains("200 OK"));
+    assert!(String::from_utf8_lossy(&b).contains("BossPhaseGraph"));
+
+    let reg_req = json!({
+        "id": "ui.hud",
+        "kind": "ui_screen",
+        "path": "ui/hud.rml",
+        "replaces": "legacy.hud",
+        "content": "<rml><body id=\"r\"/></rml>"
+    })
+    .to_string();
+    let (h, b) = send_http(&state, "POST", "/api/substitutions/register", Some(reg_req.as_bytes()));
+    assert!(h.contains("200 OK"), "{}", String::from_utf8_lossy(&b));
+
+    let (h, b) = send_http(&state, "GET", "/api/substitutions", None);
+    assert!(h.contains("200 OK"));
+    assert!(String::from_utf8_lossy(&b).contains("ui.hud"));
+
+    let (h, b) = send_http(&state, "POST", "/api/dev/sync", None);
+    assert!(h.contains("200 OK"));
+    assert!(String::from_utf8_lossy(&b).contains("reloaded_paths"));
+
+    let pk4v2_req = json!({ "id": "modern-smoke", "name": "Modern Smoke", "version": "1.0.0", "engine_compat": ">=0.8.0", "capabilities": ["assets", "modern_ui"] }).to_string();
+    let (h, b) = send_http(&state, "POST", "/api/pack/v2", Some(pk4v2_req.as_bytes()));
+    assert!(h.contains("200 OK"), "{}", String::from_utf8_lossy(&b));
+    assert!(String::from_utf8_lossy(&b).contains("archive_sha256"));
+
+    let (h, b) = send_http(&state, "POST", "/api/save-v2/inspect", Some(br#"{"demo":true}"#));
+    assert!(h.contains("200 OK"));
+    let sv2: Value = serde_json::from_slice(&b).expect("sv2 json");
+    assert_eq!(sv2["report"]["valid_sha256"], true);
+    let patch_v2 = json!({ "data_base64": sv2["data_base64"], "upserts": { "party.zenny": "42000" } }).to_string();
+    let (h, b) = send_http(&state, "POST", "/api/save-v2/patch", Some(patch_v2.as_bytes()));
+    assert!(h.contains("200 OK"));
+    assert!(String::from_utf8_lossy(&b).contains("42000"));
+
+    let (h, b) = send_http(&state, "POST", "/api/substitutions/remove", Some(br#"{"id":"ui.hud"}"#));
+    assert!(h.contains("200 OK"));
+    assert!(String::from_utf8_lossy(&b).contains("\"removed\":true"));
+
+    // Verify dirty-revision frame cache returns identical PNG bytes without error.
+    let (h, png1) = send_http(&state, "GET", "/api/engine/frame?w=64&h=64", None);
+    assert!(h.contains("200 OK"));
+    let (h, png2) = send_http(&state, "GET", "/api/engine/frame?w=64&h=64", None);
+    assert!(h.contains("200 OK"));
+    assert_eq!(png1, png2);
+
     let _ = std::fs::remove_dir_all(&dir);
 }

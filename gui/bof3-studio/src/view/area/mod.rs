@@ -220,7 +220,7 @@ pub fn read_area(project: &mut Project, archive: &ArchivePath, index: usize, cac
     if let Some(replayed) = &replayed {
         cache.replay = Some((Rc::clone(replayed), project.revision()));
     }
-    let exe = cache.exe.get_or_insert_with(|| read_exe(&project.disc)).clone();
+    let exe = cache.exe.get_or_insert_with(|| project.disc.as_deref().and_then(read_exe)).clone();
     let game = project.load(&ArchivePath(schema::GAME.into())).ok();
     let loaded = project.load(archive)?;
 

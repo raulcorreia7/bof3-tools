@@ -114,7 +114,7 @@ pub(super) fn transport(state: &State, entry: &Entry<'_>, cx: &mut Context<Edito
     let zoom = slider("sprite-zoom", state.zoom, ZOOM_MIN..=ZOOM_MAX, &state.zoom_slider, cx, |editor, zoom| {
         editor.views.sprite.zoom = zoom;
     });
-    let exe = entry.project.disc.join(EXECUTABLE);
+    let exe_label = entry.project.disc.as_ref().map_or_else(|| EXECUTABLE.to_string(), |d| d.join(EXECUTABLE).display().to_string());
     let can_export = state.sizes().is_some() && matches!(state.colours(), Colours::Palette(_));
     row.child(separator(true))
         .child(checkbox("mirror", "Mirror", state.mirror).on_click(cx.listener(|editor, _, _, cx| {
@@ -136,7 +136,7 @@ pub(super) fn transport(state: &State, entry: &Entry<'_>, cx: &mut Context<Edito
         )
         .child(
             button("import-sheet", "Import sheet…", state.sizes().is_some())
-                .tooltip(tip(format!("Read an edited sheet back into its section; needs {}.", exe.display())))
+                .tooltip(tip(format!("Read an edited sheet back into its section; needs {exe_label}.")))
                 .on_click(cx.listener(|editor, _, _, cx| import_sheet(editor, cx))),
         )
 }

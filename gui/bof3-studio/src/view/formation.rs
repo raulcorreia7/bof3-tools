@@ -116,7 +116,9 @@ pub fn prepare(editor: &mut Editor) {
     });
 
     let state = &mut editor.views.formation;
-    if state.sizes.is_none() {
+    if state.sizes.is_none()
+        && let Some(disc) = disc.as_deref()
+    {
         state.sizes =
             Some(std::fs::read(disc.join(EXECUTABLE)).map_err(|error| format!("{EXECUTABLE}: {error}")).and_then(|exe| SpriteSizes::from_executable(&exe).map_err(|error| error.to_string())));
     }

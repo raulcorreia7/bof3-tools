@@ -3,15 +3,24 @@
 //! Writes valid archives directly with zero extra dependencies and explicitly rejects bundled
 //! 60fps opening movie files so packs comply with release asset policy.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::Path;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use crate::studio::layers::LayerStack;
-use crate::workspace::{WORKSPACE_SCHEMA, Workspace};
+use crate::studio::substitutions::SubstitutionRegistry;
+use crate::workspace::{WORKSPACE_SCHEMA, Workspace, sha256_hex};
+
+/// Canonical `.pk4` v2 manifest schema version.
+pub const PACK_SCHEMA_V2: u32 = 2;
+/// Fixed ZIP DOS modification time (00:00:00) for reproducible archive builds.
+pub const FIXED_DOS_TIME: u16 = 0x0000;
+/// Fixed ZIP DOS modification date (1980-01-01) for reproducible archive builds.
+pub const FIXED_DOS_DATE: u16 = 0x0021;
 
 /// Metadata options emitted into `mod.toml` (`schema = 1`) for layered pack exports.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -68,6 +77,175 @@ impl PackOptions {
 pub struct PackReport {
     pub file_count: usize,
     pub total_bytes: u64,
+}
+
+/// Metadata options emitted into `pack.toml` (`schema = 2`) for modern `.pk4` v2 exports.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct PackOptionsV2 {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub engine_compat: String,
+    #[serde(default)]
+    pub author: String,
+    #[serde(default)]
+    pub dependencies: Vec<String>,
+    #[serde(default)]
+    pub conflicts: Vec<String>,
+    #[serde(default)]
+    pub replaces: Vec<String>,
+    #[serde(default)]
+    pub capabilities: Vec<String>,
+}
+
+impl PackOptionsV2 {
+    pub fn default_for(id: impl Into<String>, name: impl Into<String>, version: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            name: name.into(),
+            version: version.into(),
+            engine_compat: ">=0.8.0".into(),
+            author: String::new(),
+            dependencies: Vec::new(),
+            conflicts: Vec::new(),
+            replaces: Vec::new(),
+            capabilities: vec!["assets".into()],
+        }
+    }
+
+    pub fn render_manifest(&self, content_digest: &str, replaces_all: &[String]) -> Result<String, String> {
+        #[derive(Serialize)]
+        struct PackManifestV2<'a> {
+            schema: u32,
+            id: &'a str,
+            name: &'a str,
+            version: &'a str,
+            engine_compat: &'a str,
+            #[serde(skip_serializing_if = "str::is_empty")]
+            author: &'a str,
+            dependencies: Vec<&'a str>,
+            conflicts: Vec<&'a str>,
+            replaces: &'a [String],
+            capabilities: Vec<&'a str>,
+            digest: &'a str,
+        }
+        let manifest = PackManifestV2 {
+            schema: PACK_SCHEMA_V2,
+            id: &self.id,
+            name: &self.name,
+            version: &self.version,
+            engine_compat: &self.engine_compat,
+            author: &self.author,
+            dependencies: sorted_unique_refs(&self.dependencies),
+            conflicts: sorted_unique_refs(&self.conflicts),
+            replaces: replaces_all,
+            capabilities: sorted_unique_refs(&self.capabilities),
+            digest: content_digest,
+        };
+        toml::to_string_pretty(&manifest).map_err(|e| format!("serialize pack.toml: {e}"))
+    }
+}
+
+/// Report returned by [`export_pk4_v2`].
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct PackReportV2 {
+    pub schema: u32,
+    pub file_count: usize,
+    pub total_bytes: u64,
+    pub content_digest: String,
+    pub archive_sha256: String,
+}
+
+fn sorted_unique_refs(items: &[String]) -> Vec<&str> {
+    let set: BTreeSet<&str> = items.iter().map(String::as_str).filter(|s| !s.is_empty()).collect();
+    set.into_iter().collect()
+}
+
+fn sorted_unique_owned(a: &[String], b: &[String]) -> Vec<String> {
+    let set: BTreeSet<String> = a.iter().chain(b.iter()).filter(|s| !s.is_empty()).cloned().collect();
+    set.into_iter().collect()
+}
+
+/// Exports the resolved workspace, overlay stack, and modern substitutions as a deterministic
+/// `schema = 2` `.pk4` stored PKZIP archive with `pack.toml`, SHA-256 digest, fixed DOS epoch
+/// timestamps, and release asset policy enforcement.
+pub fn export_pk4_v2(ws: &Workspace, stack: &LayerStack, subs: &SubstitutionRegistry, out_path: &Path, opts: &PackOptionsV2) -> Result<PackReportV2, String> {
+    if opts.id.trim().is_empty() || opts.id.contains('/') || opts.id.contains('\\') || opts.id.contains("..") {
+        return Err(format!("invalid pack v2 id: {:?}", opts.id));
+    }
+    let mut map: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    for path in stack.effective_assets(ws).keys() {
+        check_pack_entry_policy(path)?;
+        map.insert(path.clone(), stack.read_effective_bytes(ws, path)?);
+    }
+    for (doc_path, (_, content)) in stack.effective_docs() {
+        check_pack_entry_policy(&doc_path)?;
+        map.insert(doc_path, content.into_bytes());
+    }
+    for entry in subs.entries.values() {
+        check_pack_entry_policy(&entry.path)?;
+        if !map.contains_key(&entry.path) {
+            if let Ok(bytes) = stack.read_effective_bytes(ws, &entry.path) {
+                map.insert(entry.path.clone(), bytes);
+            } else if ws.root.join("assets").join(&entry.path).is_file() {
+                let bytes = fs::read(ws.root.join("assets").join(&entry.path)).map_err(|e| format!("read {}: {e}", entry.path))?;
+                map.insert(entry.path.clone(), bytes);
+            }
+        }
+        for comp in entry.companions.iter_paths() {
+            check_pack_entry_policy(comp)?;
+            if !map.contains_key(comp)
+                && let Ok(bytes) = stack.read_effective_bytes(ws, comp)
+            {
+                map.insert(comp.to_string(), bytes);
+            }
+        }
+    }
+    if !subs.entries.is_empty() {
+        let manifest_json = serde_json::to_vec_pretty(subs).map_err(|e| format!("serialize substitutions: {e}"))?;
+        map.insert(crate::studio::substitutions::SUBSTITUTIONS_FILE.into(), manifest_json);
+    }
+
+    let mut hasher = Sha256::new();
+    for (path, data) in &map {
+        hasher.update(path.as_bytes());
+        hasher.update(b"\0");
+        hasher.update((data.len() as u64).to_le_bytes());
+        hasher.update(Sha256::digest(data));
+    }
+    let content_digest = hex_digest(&hasher.finalize());
+    let replaces_all = sorted_unique_owned(&opts.replaces, &subs.replaces_list());
+    let manifest_toml = opts.render_manifest(&content_digest, &replaces_all)?;
+
+    let mut entries: Vec<(String, Vec<u8>)> = Vec::with_capacity(map.len() + 1);
+    entries.push(("pack.toml".into(), manifest_toml.into_bytes()));
+    entries.extend(map);
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+
+    let total_bytes = entries.iter().fold(0u64, |acc, (_, b)| acc.saturating_add(b.len() as u64));
+    write_stored_zip(out_path, &entries)?;
+    let archive_bytes = fs::read(out_path).map_err(|e| format!("read {}: {e}", out_path.display()))?;
+    let archive_sha256 = sha256_hex(&archive_bytes);
+    Ok(PackReportV2 { schema: PACK_SCHEMA_V2, file_count: entries.len(), total_bytes, content_digest, archive_sha256 })
+}
+
+fn check_pack_entry_policy(path: &str) -> Result<(), String> {
+    if path.is_empty() || path.contains('\\') || path.starts_with('/') || path.split('/').any(|s| s == "..") {
+        return Err(format!("unsafe pack entry path: {path}"));
+    }
+    if is_forbidden_release_entry(path) {
+        return Err(format!("refusing to pack forbidden opening movie asset: {path}"));
+    }
+    Ok(())
+}
+
+fn hex_digest(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        use std::fmt::Write;
+        let _ = write!(&mut out, "{byte:02x}");
+    }
+    out
 }
 
 /// Summary returned by one-click Dev-Mode hot-reload sync.
@@ -215,8 +393,8 @@ fn write_stored_zip(out_path: &Path, entries: &[(String, Vec<u8>)]) -> Result<()
         file.write_all(&20u16.to_le_bytes()).map_err(|e| e.to_string())?;
         file.write_all(&0u16.to_le_bytes()).map_err(|e| e.to_string())?;
         file.write_all(&0u16.to_le_bytes()).map_err(|e| e.to_string())?;
-        file.write_all(&0u16.to_le_bytes()).map_err(|e| e.to_string())?;
-        file.write_all(&0u16.to_le_bytes()).map_err(|e| e.to_string())?;
+        file.write_all(&FIXED_DOS_TIME.to_le_bytes()).map_err(|e| e.to_string())?;
+        file.write_all(&FIXED_DOS_DATE.to_le_bytes()).map_err(|e| e.to_string())?;
         file.write_all(&sum.to_le_bytes()).map_err(|e| e.to_string())?;
         file.write_all(&len.to_le_bytes()).map_err(|e| e.to_string())?;
         file.write_all(&len.to_le_bytes()).map_err(|e| e.to_string())?;
@@ -231,8 +409,8 @@ fn write_stored_zip(out_path: &Path, entries: &[(String, Vec<u8>)]) -> Result<()
         central.extend_from_slice(&20u16.to_le_bytes());
         central.extend_from_slice(&0u16.to_le_bytes());
         central.extend_from_slice(&0u16.to_le_bytes());
-        central.extend_from_slice(&0u16.to_le_bytes());
-        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&FIXED_DOS_TIME.to_le_bytes());
+        central.extend_from_slice(&FIXED_DOS_DATE.to_le_bytes());
         central.extend_from_slice(&sum.to_le_bytes());
         central.extend_from_slice(&len.to_le_bytes());
         central.extend_from_slice(&len.to_le_bytes());
@@ -330,6 +508,51 @@ mod tests {
         assert_eq!(sync2.written_files, 3);
         assert_eq!(sync2.removed_stale_files, 1);
         assert!(!mods_root.join("demo.hd/textures/b.png").exists());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn exports_pk4_v2_deterministically_with_pack_toml_and_dos_epoch() {
+        let base = std::env::temp_dir().join(format!("bof3-studio-pack-v2-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let mut ws = Workspace::open_or_create(&base.join("ws")).expect("ws");
+        ws.put_asset("textures/hero.png", "texture", b"HERO-BYTES", None, None, BTreeMap::new()).expect("put");
+        ws.put_asset("ui/hud.rml", "ui_screen", b"<rml><body/></rml>", None, None, BTreeMap::new()).expect("put rml");
+        let stack = LayerStack::default();
+        let mut subs = SubstitutionRegistry::default();
+        subs.register(
+            crate::studio::substitutions::SubstitutionEntry::from_bytes(
+                "tex.hero",
+                crate::studio::substitutions::SubstitutionKind::Texture,
+                "textures/hero.png",
+                Some("legacy.hero".into()),
+                b"HERO-BYTES",
+            )
+            .expect("entry"),
+        )
+        .expect("reg");
+
+        let mut opts = PackOptionsV2::default_for("demo.modern", "Demo Modern", "2.0.0");
+        opts.dependencies.push("core.base".into());
+        opts.capabilities.push("modern_ui".into());
+        let out_a = base.join("a.pk4");
+        let out_b = base.join("b.pk4");
+        let rep_a = export_pk4_v2(&ws, &stack, &subs, &out_a, &opts).expect("export a");
+        let rep_b = export_pk4_v2(&ws, &stack, &subs, &out_b, &opts).expect("export b");
+        assert_eq!(rep_a.schema, PACK_SCHEMA_V2);
+        assert_eq!(rep_a.archive_sha256, rep_b.archive_sha256);
+        assert_eq!(rep_a.content_digest, rep_b.content_digest);
+        let bytes_a = fs::read(&out_a).expect("read a");
+        let bytes_b = fs::read(&out_b).expect("read b");
+        assert_eq!(bytes_a, bytes_b);
+        // Verify fixed DOS epoch time/date in first local header (offsets 10..14).
+        assert_eq!(u16::from_le_bytes([bytes_a[10], bytes_a[11]]), FIXED_DOS_TIME);
+        assert_eq!(u16::from_le_bytes([bytes_a[12], bytes_a[13]]), FIXED_DOS_DATE);
+        let text = String::from_utf8_lossy(&bytes_a);
+        assert!(text.contains("pack.toml"));
+        assert!(text.contains("schema = 2"));
+        assert!(text.contains("legacy.hero"));
+        assert!(text.contains("core.base"));
         let _ = fs::remove_dir_all(&base);
     }
 }

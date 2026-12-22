@@ -185,7 +185,8 @@ pub(super) fn look_up(editor: &Editor, cx: &mut Context<Editor>) {
         return;
     }
     *state.looked_up.borrow_mut() = Some(project.folder.clone());
-    let (disc, root) = (project.disc.clone(), project.folder.clone());
+    let Some(disc) = project.disc.clone() else { return };
+    let root = project.folder.clone();
     let task = cx.background_executor().spawn(async move {
         let image = bof3_observe::find_image(&disc, std::env::var_os(bof3_observe::IMAGE_VARIABLE)).map_err(|error| error.to_string())?;
         let sha = bof3_observe::disc_sha(&image).map_err(|error| error.to_string())?;

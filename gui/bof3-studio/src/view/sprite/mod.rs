@@ -169,7 +169,9 @@ pub fn prepare(editor: &mut Editor) {
         state.loaded = Some(fresh);
         state.staged = None;
     }
-    if state.sizes.as_ref().is_none_or(|(folder, _)| *folder != disc) {
+    if let Some(disc) = disc
+        && state.sizes.as_ref().is_none_or(|(folder, _)| *folder != disc)
+    {
         let sizes = std::fs::read(disc.join(EXECUTABLE)).map_err(|error| format!("{EXECUTABLE}: {error}")).and_then(|exe| sprites::sprite_sizes(&exe).map_err(|error| error.to_string()));
         state.sizes = Some((disc, sizes));
     }

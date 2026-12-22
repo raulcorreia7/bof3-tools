@@ -9,6 +9,7 @@ mod api_assets;
 mod api_editors;
 mod api_engine;
 mod api_media;
+mod api_substitutions;
 mod routes;
 #[cfg(test)]
 mod tests;
@@ -26,41 +27,79 @@ use serde::Serialize;
 use serde_json::json;
 
 use crate::engine_host::{EngineHost, EngineHostFactory, EngineHostKind};
+use crate::studio::cache::StudioAssetCache;
 use crate::studio::history::CommandHistory;
 use crate::studio::layers::LayerStack;
+use crate::studio::substitutions::SubstitutionRegistry;
 use crate::workspace::Workspace;
 
 /// Maximum accepted HTTP request body size (16 MiB).
 pub const MAX_BODY_BYTES: usize = 16 * 1024 * 1024;
 const MAX_HEADER_BYTES: usize = 64 * 1024;
 
-/// Shared server state protecting the open workspace, layer stack, undo history, media, and host.
+/// Preallocated RGBA scratch buffer plus dirty-revision cached PNG frame for zero-churn viewport serving.
+#[derive(Default)]
+pub struct FrameRenderCache {
+    pub rgba_buf: Vec<u8>,
+    pub png_bytes: Vec<u8>,
+    pub revision: u64,
+    pub last_sig: Option<(u8, u64, u32, u32, u32, u32, u64)>,
+}
+
+/// Shared server state protecting the open workspace, layer stack, substitutions, cache, and host.
 pub struct ServerState {
     pub workspace: Mutex<Workspace>,
     pub layers: Mutex<LayerStack>,
+    pub substitutions: Mutex<SubstitutionRegistry>,
+    pub asset_cache: Mutex<StudioAssetCache>,
+    pub frame_cache: Mutex<FrameRenderCache>,
     pub history: Mutex<CommandHistory>,
     pub engine_host: Mutex<Box<dyn EngineHost + Send>>,
     pub engine_host_kind: EngineHostKind,
     pub memcard: Mutex<Option<(String, Vec<u8>)>>,
     pub media_dir: Option<PathBuf>,
+    pub disc_dir: Option<PathBuf>,
     pub bind_addr: String,
 }
 
 impl ServerState {
-    /// Builds server state from an open workspace, loading `layers.json` and auto-connecting host.
+    /// Builds server state from an open workspace, loading `layers.json`, `substitutions.json`,
+    /// and auto-connecting the engine host. Works standalone with zero PS1 disc required.
     pub fn from_workspace(workspace: Workspace, bind_addr: String, media_dir: Option<PathBuf>) -> Self {
+        Self::from_workspace_with_disc(workspace, bind_addr, media_dir, None)
+    }
+
+    /// Builds server state with an optional retail disc directory attached for overlay inspection.
+    pub fn from_workspace_with_disc(workspace: Workspace, bind_addr: String, media_dir: Option<PathBuf>, disc_dir: Option<PathBuf>) -> Self {
         let layers = LayerStack::load_from_workspace(&workspace).unwrap_or_default();
+        let substitutions = SubstitutionRegistry::load_from_workspace(&workspace).unwrap_or_default();
         let mods_root = workspace.root.join("mods");
         let (engine_host_kind, engine_host) = EngineHostFactory::auto_connect(Some(workspace.root.clone()), Some(mods_root));
         Self {
             workspace: Mutex::new(workspace),
             layers: Mutex::new(layers),
+            substitutions: Mutex::new(substitutions),
+            asset_cache: Mutex::new(StudioAssetCache::default()),
+            frame_cache: Mutex::new(FrameRenderCache::default()),
             history: Mutex::new(CommandHistory::default()),
             engine_host: Mutex::new(engine_host),
             engine_host_kind,
             memcard: Mutex::new(None),
             media_dir,
+            disc_dir,
             bind_addr,
+        }
+    }
+
+    /// Returns `"retail_disc"` when a disc overlay is attached or imported assets exist; else `"standalone"`.
+    pub(crate) fn workspace_mode_unlocked(&self, ws: &Workspace) -> &'static str {
+        if self.disc_dir.is_some() || ws.index.assets.values().any(|a| a.source_archive.is_some()) { "retail_disc" } else { "standalone" }
+    }
+
+    /// Marks the cached live viewport PNG dirty so the next frame request re-renders and re-encodes.
+    pub(crate) fn invalidate_frame_cache(&self) {
+        if let Ok(mut fc) = self.frame_cache.lock() {
+            fc.revision = fc.revision.saturating_add(1);
         }
     }
 }
@@ -75,14 +114,20 @@ pub struct HttpRequest {
 
 /// Serves the Studio web UI and JSON API on `bind` (for example `127.0.0.1:0`).
 pub fn serve(workspace: Workspace, bind: &str, open_browser: bool) -> Result<(), String> {
+    serve_with_disc(workspace, bind, open_browser, None)
+}
+
+/// Serves the Studio web UI and JSON API with an optional retail disc overlay directory.
+pub fn serve_with_disc(workspace: Workspace, bind: &str, open_browser: bool, disc_dir: Option<PathBuf>) -> Result<(), String> {
     let listener = TcpListener::bind(bind).map_err(|e| format!("bind {bind}: {e}"))?;
     let local_addr = listener.local_addr().map_err(|e| format!("local_addr: {e}"))?;
     let url = format!("http://{local_addr}");
-    println!("BOF3 Studio running at {url} (workspace: {})", workspace.root.display());
+    let mode = if disc_dir.is_some() { "retail_disc" } else { "standalone" };
+    println!("BOF3 Studio running at {url} (mode: {mode}, workspace: {})", workspace.root.display());
     if open_browser {
         open_url(&url);
     }
-    let state = Arc::new(ServerState::from_workspace(workspace, local_addr.to_string(), None));
+    let state = Arc::new(ServerState::from_workspace_with_disc(workspace, local_addr.to_string(), None, disc_dir));
     for stream in listener.incoming().flatten() {
         let st = Arc::clone(&state);
         thread::spawn(move || {

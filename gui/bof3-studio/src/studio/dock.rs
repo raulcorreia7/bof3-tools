@@ -33,6 +33,7 @@ pub enum RightPaneTab {
     Inspector,
     Diff,
     StructuredEditors,
+    Substitutions,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
@@ -232,6 +233,12 @@ pub struct UnityWorkspaceState {
     pub viewport_width: u32,
     pub viewport_height: u32,
     pub viewport_rgba: Vec<u8>,
+    pub frame_revision: u64,
+    pub entity_revision: u64,
+    pub skipped_frame_syncs: u64,
+    pub skipped_entity_syncs: u64,
+    last_frame_sig: Option<(u8, u64, u32, u32, u32, u32, u64)>,
+    last_entity_sig: Option<(u32, u32, u64)>,
     drain_scratch: Vec<LogEntry>,
 }
 
@@ -255,26 +262,50 @@ impl UnityWorkspaceState {
             viewport_width: width,
             viewport_height: height,
             viewport_rgba: vec![0u8; size],
+            frame_revision: 0,
+            entity_revision: 0,
+            skipped_frame_syncs: 0,
+            skipped_entity_syncs: 0,
+            last_frame_sig: None,
+            last_entity_sig: None,
             drain_scratch: Vec::with_capacity(32),
         }
     }
 
-    /// Synchronizes cached metrics, console logs, and reusable viewport buffer without per-frame reallocs.
-    pub fn sync_from_host(&mut self, host: &mut dyn EngineHost) -> Result<(), String> {
+    /// Marks the live viewport and ECS hierarchy dirty so the next sync re-renders and refreshes.
+    pub fn mark_dirty(&mut self) {
+        self.frame_revision = self.frame_revision.saturating_add(1);
+        self.entity_revision = self.entity_revision.saturating_add(1);
+    }
+
+    /// Synchronizes cached metrics and console logs, re-rendering RGBA only when revision changed.
+    pub fn sync_from_host(&mut self, host: &mut dyn EngineHost) -> Result<bool, String> {
         self.metrics = host.poll_metrics();
         self.drain_scratch.clear();
         host.drain_logs(&mut self.drain_scratch);
         self.console.extend_bounded(self.drain_scratch.drain(..));
+        let sig = (host.mode() as u8, self.metrics.frame_index, self.metrics.hot_reload_count, self.metrics.entity_count, self.viewport_width, self.viewport_height, self.frame_revision);
+        if self.last_frame_sig == Some(sig) {
+            self.skipped_frame_syncs = self.skipped_frame_syncs.saturating_add(1);
+            return Ok(false);
+        }
         let required = (self.viewport_width as usize) * (self.viewport_height as usize) * 4;
         if self.viewport_rgba.len() != required {
             self.viewport_rgba.resize(required, 0);
         }
         let _ = host.render_rgba(self.viewport_width, self.viewport_height, &mut self.viewport_rgba);
-        Ok(())
+        self.last_frame_sig = Some(sig);
+        Ok(true)
     }
 
-    /// Refreshes the cached Scene Hierarchy from `EngineHost::list_entities_json`.
-    pub fn refresh_hierarchy(&mut self, host: &dyn EngineHost) -> Result<(), String> {
+    /// Refreshes the cached Scene Hierarchy only when entity count, reloads, or manual revision changed.
+    pub fn refresh_hierarchy(&mut self, host: &dyn EngineHost) -> Result<bool, String> {
+        let m = host.poll_metrics();
+        let sig = (m.hot_reload_count, m.entity_count, self.entity_revision);
+        if self.last_entity_sig == Some(sig) {
+            self.skipped_entity_syncs = self.skipped_entity_syncs.saturating_add(1);
+            return Ok(false);
+        }
         let raw = host.list_entities_json()?;
         let parsed: Vec<Value> = serde_json::from_str(&raw).map_err(|e| format!("parse hierarchy JSON: {e}"))?;
         self.entities.clear();
@@ -287,7 +318,8 @@ impl UnityWorkspaceState {
         if let Some(sel) = self.selected_entity {
             self.selected_entity_json = host.get_entity_json(sel).unwrap_or_default();
         }
-        Ok(())
+        self.last_entity_sig = Some(sig);
+        Ok(true)
     }
 }
 
@@ -322,12 +354,18 @@ mod tests {
         assert!(unity.inspector_history.redo(&mut host).expect("redo"));
         assert!(host.get_entity_json(2).expect("get").contains("777"));
 
-        // Reusable viewport buffer stays at fixed allocation across ticks.
+        // Reusable viewport buffer stays at fixed allocation across ticks, skipping unchanged revisions.
         let buf_ptr = unity.viewport_rgba.as_ptr();
-        unity.sync_from_host(&mut host).expect("sync1");
+        assert!(unity.sync_from_host(&mut host).expect("sync1"));
+        assert!(!unity.sync_from_host(&mut host).expect("sync skip"));
+        assert_eq!(unity.skipped_frame_syncs, 1);
         host.tick(1.0 / 60.0).expect("tick");
-        unity.sync_from_host(&mut host).expect("sync2");
+        assert!(unity.sync_from_host(&mut host).expect("sync2"));
         assert_eq!(unity.viewport_rgba.as_ptr(), buf_ptr);
+        assert!(!unity.refresh_hierarchy(&host).expect("hier skip"));
+        assert_eq!(unity.skipped_entity_syncs, 1);
+        unity.mark_dirty();
+        assert!(unity.refresh_hierarchy(&host).expect("hier dirty"));
 
         // Bounded console never exceeds capacity.
         let mut ring = ConsoleLogBuffer::new(3);

@@ -11,6 +11,7 @@ function setTab(t){
   document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('active',p.id==='pane-'+t));
   if(t==='area')drawArea();
   if(t==='engine')refreshEngine(true);
+  if(t==='modern')refreshModern();
 }
 document.querySelectorAll('#studio-nav button').forEach(b=>b.onclick=()=>setTab(b.dataset.tab));
 
@@ -286,6 +287,34 @@ window.addEventListener('keydown',e=>{
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();openPalette();}
   if(e.key==='Escape')$('palette-bg').classList.remove('open');
 });
+
+async function refreshModern(){
+  const m=await api('/api/workspace/mode');
+  $('mod-ws-mode').textContent=m.mode;
+  const s=await api('/api/substitutions');const el=$('sub-list');el.innerHTML='';
+  (s.entries||[]).forEach(e=>{
+    const d=document.createElement('div');d.className='item';
+    d.innerHTML=`<span class="mono">${e.id} (${e.kind}) -> ${e.path}</span><button class="danger" data-id="${e.id}">Del</button>`;
+    d.querySelector('button').onclick=async()=>{await api('/api/substitutions/remove',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:e.id})});refreshModern();};
+    el.appendChild(d);
+  });
+}
+$('sub-refresh').onclick=refreshModern;
+$('sub-register').onclick=async()=>{
+  const r=await api('/api/substitutions/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:$('sub-id').value,kind:$('sub-kind').value,path:$('sub-path').value,replaces:$('sub-replaces').value||null,content:$('sub-content').value})});
+  $('pk4v2-out').textContent=JSON.stringify(r,null,2);refreshModern();refreshGlobal();
+};
+$('dev-sync-btn').onclick=async()=>{const r=await api('/api/dev/sync',{method:'POST'});$('pk4v2-out').textContent=JSON.stringify(r,null,2);};
+$('pk4v2-export').onclick=async()=>{
+  const split=s=>(s||'').split(',').map(x=>x.trim()).filter(Boolean);
+  const body={id:$('pk4v2-id').value||'modern-pack',name:$('pk4v2-name').value||'Modern Pack',version:$('pk4v2-ver').value||'1.0.0',engine_compat:$('pk4v2-compat').value||'>=0.8.0',dependencies:split($('pk4v2-deps').value),conflicts:[],replaces:[],capabilities:split($('pk4v2-caps').value)};
+  const r=await api('/api/pack/v2',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  $('pk4v2-out').textContent=JSON.stringify(r,null,2);
+};
+$('rml-val').onclick=async()=>{const r=await api('/api/rml/validate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({source:$('rml-src').value})});$('rml-out').textContent=JSON.stringify(r,null,2);};
+$('mlua-load').onclick=async()=>{const r=await api(`/api/luau/modern-template?kind=${encodeURIComponent($('mlua-kind').value)}&id=${encodeURIComponent($('mlua-id').value||'custom')}`);$('sub-kind').value='luau_prototype';$('sub-path').value=r.path;$('sub-content').value=r.source;$('rml-out').textContent=r.summary+'\n\n'+r.source;};
+$('sv2-demo').onclick=async()=>{const r=await api('/api/save-v2/inspect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({demo:true})});S.sv2B64=r.data_base64;$('sv2-out').textContent=JSON.stringify(r.report,null,2);};
+$('sv2-patch').onclick=async()=>{const up={};up[$('sv2-key').value]=$('sv2-val').value;const r=await api('/api/save-v2/patch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({data_base64:S.sv2B64,upserts:up})});if(r.data_base64)S.sv2B64=r.data_base64;$('sv2-out').textContent=JSON.stringify(r.report||r,null,2);};
 
 initClut();drawSprite();refreshGlobal();refreshCatalog();loadTables();loadL10n();loadRender();refreshMedia();
 "##;

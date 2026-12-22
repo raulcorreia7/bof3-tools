@@ -30,7 +30,7 @@ mod retail_support;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-pub use bof3_studio::{catalog, engine_host, media, pack, project, save, schema, server, spritesheet, studio, workflow, workspace};
+pub use bof3_studio::{catalog, engine_host, media, pack, project, save, save_v2, schema, server, spritesheet, studio, workflow, workspace};
 
 fn usage() {
     eprintln!(
@@ -75,13 +75,16 @@ fn main() -> ExitCode {
                     return ExitCode::FAILURE;
                 }
             };
-            if let Some(disc_dir) = disc.filter(|p| p.is_dir())
-                && ws.index.assets.is_empty()
-                && let Err(e) = ws.import_legacy_disc(&disc_dir, Some(32))
-            {
-                eprintln!("bof3-edit: import warning: {e}");
+            if let Some(disc_dir) = disc.clone().filter(|p| p.is_dir()) {
+                if ws.index.assets.is_empty()
+                    && let Err(e) = ws.import_legacy_disc(&disc_dir, Some(32))
+                {
+                    eprintln!("bof3-edit: import warning: {e}");
+                }
+                server::serve_with_disc(ws, "127.0.0.1:0", false, Some(disc_dir))
+            } else {
+                server::serve(ws, "127.0.0.1:0", false)
             }
-            server::serve(ws, "127.0.0.1:0", false)
         }
     };
     if let Err(err) = result {
@@ -124,8 +127,10 @@ fn cmd_serve(args: &[String]) -> Result<(), String> {
     if let Some(disc_dir) = disc {
         let stats = ws.import_legacy_disc(&disc_dir, None)?;
         println!("Imported {} assets ({} unique blobs, {} bytes saved)", stats.logical_assets, stats.unique_blobs, stats.saved_bytes);
+        server::serve_with_disc(ws, &bind, open_browser, Some(disc_dir))
+    } else {
+        server::serve(ws, &bind, open_browser)
     }
-    server::serve(ws, &bind, open_browser)
 }
 
 fn cmd_export(args: &[String]) -> Result<(), String> {
