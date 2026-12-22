@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! The R3000A core: the MIPS I instruction set with its branch and load delay slots, coprocessor 0
 //! (status, cause, exception PC) and the exceptions the PlayStation uses. Behaviour follows psx-spx
-//! "CPU Specifications" and the MIPS I architecture; see `docs/PROVENANCE.md`.
+//! "CPU Specifications" and the MIPS I architecture.
 
 use crate::Halt;
 use crate::bus::Bus;

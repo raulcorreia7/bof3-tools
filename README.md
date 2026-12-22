@@ -19,7 +19,7 @@ Capcom's trademark.
 
 ## Modders
 
-1. Download the Linux archive (x86-64 or AArch64) from
+1. Download the Linux archive (x86-64) from
    [Releases](https://github.com/raulcorreia7/bof3-tools/releases) and verify it with
    `sha256sum --check --ignore-missing SHA256SUMS.txt` or the adjacent `.sha256` file, or
    [build from source](docs/build.md).

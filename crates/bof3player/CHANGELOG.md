@@ -39,7 +39,7 @@ not through a package registry.
 
 ## [0.1.0]
 
-First release of `bof3player`. The [SPU model evidence](../docs/spu-model.md#evidence) records its
+First release of `bof3player`. The SPU model evidence records its
 hardware sources.
 
 - `bof3player` binary: `doctor`, `list`, `search`, `info`, `play`, `render`,

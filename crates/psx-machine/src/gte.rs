@@ -55,7 +55,7 @@ type Matrix = [i16; 9];
 struct Fields {
     /// `sf`: shift products right by 12.
     shift: u32,
-    /// `lm`: saturate `IR1`–`IR3` to 0 instead of -8000h.
+    /// `lm`: saturate `IR1`-`IR3` to 0 instead of -8000h.
     lm: bool,
 }
 
@@ -243,8 +243,8 @@ impl Gte {
         Ok(())
     }
 
-    /// Adds `terms` the way the 44-bit accumulator of `MAC1`–`MAC3` does: each partial sum sets
-    /// the overflow flags of accumulator `index` (0–2) and wraps to 44 bits.
+    /// Adds `terms` the way the 44-bit accumulator of `MAC1`-`MAC3` does: each partial sum sets
+    /// the overflow flags of accumulator `index` (0-2) and wraps to 44 bits.
     fn accumulate(&mut self, index: usize, terms: &[i64]) -> i64 {
         let mut sum = 0i64;
         for term in terms {
@@ -268,7 +268,7 @@ impl Gte {
         self.mac[0] = value as i32;
     }
 
-    /// Saturates `value` into `IR1`–`IR3` (`index` 0–2) and flags it when it did not fit.
+    /// Saturates `value` into `IR1`-`IR3` (`index` 0-2) and flags it when it did not fit.
     fn saturate_ir(&mut self, index: usize, value: i64, lm: bool) -> i16 {
         let min = if lm { 0 } else { -0x8000 };
         if value < min || value > 0x7FFF {
@@ -277,8 +277,8 @@ impl Gte {
         value.clamp(min, 0x7FFF) as i16
     }
 
-    /// Stores the three accumulator `sums` shifted by `sf` into `MAC1`–`MAC3`, and from there,
-    /// saturated, into `IR1`–`IR3`.
+    /// Stores the three accumulator `sums` shifted by `sf` into `MAC1`-`MAC3`, and from there,
+    /// saturated, into `IR1`-`IR3`.
     fn store(&mut self, sums: [i64; 3], fields: Fields) {
         for (index, sum) in sums.into_iter().enumerate() {
             self.mac[index + 1] = (sum >> fields.shift) as i32;
@@ -286,7 +286,7 @@ impl Gte {
         }
     }
 
-    /// `matrix × vector + translation × 1000h`, into `MAC1`–`MAC3` and `IR1`–`IR3`.
+    /// `matrix × vector + translation × 1000h`, into `MAC1`-`MAC3` and `IR1`-`IR3`.
     fn transform(&mut self, matrix: &Matrix, vector: [i16; 3], translation: [i32; 3], fields: Fields) {
         let mut sums = [0; 3];
         for (row, sum) in sums.iter_mut().enumerate() {
@@ -318,7 +318,7 @@ impl Gte {
         self.sz = [self.sz[1], self.sz[2], self.sz[3], value.clamp(0, 0xFFFF) as u16];
     }
 
-    /// Pushes `MAC1`–`MAC3` / 16 and the code byte of `RGBC` onto the colour FIFO.
+    /// Pushes `MAC1`-`MAC3` / 16 and the code byte of `RGBC` onto the colour FIFO.
     fn push_colour(&mut self) {
         let mut colour = self.rgbc;
         for (channel, value) in colour.iter_mut().take(3).enumerate() {

@@ -104,8 +104,3 @@ make check   # cargo fmt --all --check, cargo clippy (--locked), cargo deny, lay
 - `dprint.json` is not configured here; Rust formatting uses [`rustfmt.toml`](rustfmt.toml).
 - `psx-render` GLES parity tests skip when no EGL display is available; software rasterization is
   the reference backend.
-- `bof3-openbof-ffi` defines `ABI_VERSION = 2` in code, while [docs/crates.md](docs/crates.md#bof3-openbof-ffi)
-  still states `ABI_VERSION = 1`.
-- Several pre-existing crate READMEs under `crates/` and `data/README.md` contain outdated relative
-  links to docs that are missing or one directory deeper; treat [docs/README.md](docs/README.md) as
-  the current index.

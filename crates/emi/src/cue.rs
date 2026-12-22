@@ -3,8 +3,8 @@
 //!
 //! A payload is a whole number of 4-byte records; the loader copies it into one
 //! 124-byte chunk (`0x801486A0 + 124 * bank`, 31 records) and the cue
-//! dispatcher `0x8015DF18` turns record `index` of bank `bank` — cue id
-//! `(bank << 8) | index` — into linked `SsUtKeyOnV`/`SsUtSetDetVVol` calls.
+//! dispatcher `0x8015DF18` turns record `index` of bank `bank` (cue id
+//! `(bank << 8) | index`) into linked `SsUtKeyOnV`/`SsUtSetDetVVol` calls.
 //! [`CueTable::decode`] reads the records and rejects the shapes the loader and
 //! the dispatcher cannot handle: a partial record, more records than the chunk
 //! holds, and the bits the format reserves. [`CueTable::encode`] writes the

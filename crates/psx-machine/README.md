@@ -8,8 +8,8 @@ draws the frames the game draws. It knows no game and needs no BIOS image.
 cargo test -p psx-machine
 ```
 
-Guide: [psx-machine](../docs/crates.md#psx-machine). The hardware sources are in
-[PROVENANCE.md](../docs/PROVENANCE.md#psx-machine).
+Guide: [psx-machine](../../docs/crates.md#psx-machine). Hardware behavior follows psx-spx and the
+verification sources listed below.
 
 ## What it models
 

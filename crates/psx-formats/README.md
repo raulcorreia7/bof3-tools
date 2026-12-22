@@ -7,6 +7,6 @@ Decoders, encoders and validators for PlayStation file formats: SPU and XA ADPCM
 cargo test -p psx-formats --all-features
 ```
 
-Guide: [psx-formats](../docs/crates.md#psx-formats).
+Guide: [psx-formats](../../docs/crates.md#psx-formats).
 
 > A fan project, not affiliated with or endorsed by Capcom. *Breath of Fire* is Capcom's trademark. No game data is included; bring your own disc.

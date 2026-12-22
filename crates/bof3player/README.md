@@ -7,6 +7,6 @@ The Rust library behind the player. It has the catalog, sources, playback and WA
 cargo test -p bof3player --all-features
 ```
 
-The command and the window are the `bof3player-app` crate in `app/`. Guides: [Rust API](../docs/rust-api.md), [the command](../docs/player.md).
+The command and the window are the `bof3player-app` crate in `cli/bof3-player`. Guide: [crates overview](../../docs/crates.md#bof3player).
 
 > A fan project, not affiliated with or endorsed by Capcom. *Breath of Fire* is Capcom's trademark. No game data is included; bring your own disc.

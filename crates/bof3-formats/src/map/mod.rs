@@ -38,8 +38,8 @@
 //! exactly onto the next region's start, which is why [`MapBundle::encode`]
 //! derives the offsets from the sections rather than storing them.
 //!
-//! `height_off4` equals the payload end in 187 payloads — the engine builds the
-//! height table in RAM right after the bundle — and holds the last `W*H` bytes
+//! `height_off4` equals the payload end in 187 payloads (the engine builds the
+//! height table in RAM right after the bundle) and holds the last `W*H` bytes
 //! in the other 13, so [`MapBundle::heights`] is `Some` exactly there.
 
 use bof3_emi::Entry;

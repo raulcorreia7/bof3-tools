@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! The names file: titles and labels for the catalog, read from one JSON file.
 //!
-//! The library ships no game text. A names file supplies it. The schema is in `docs/player.md`.
+//! The library ships no game text. A names file supplies it.
 
 use std::collections::BTreeMap;
 use std::path::Path;
