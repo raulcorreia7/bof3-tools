@@ -1,0 +1,150 @@
+//! Round trips over a whole extracted disc: every edit path the editor offers must write back exactly the
+//! bytes it read. Point `BOF3_DISC_DIR` at an extracted disc (the folder that holds `BIN/`); without it the
+//! tests skip, and `BOF3_REQUIRE_RETAIL=1` makes a skip a failure.
+
+mod support;
+
+use std::path::PathBuf;
+
+use bof3_emi::text::codec::{self, Encoding};
+use bof3_formats::Format;
+use bof3_formats::map::MapBundle;
+use bof3_formats::text::discover::{self, FoundType};
+use bof3_formats::vram::texture_words;
+use bof3_studio::project::{ArchivePath, Project};
+use bof3_studio::schema::{self, Field};
+use psx_formats::gfx::vram;
+
+fn disc() -> Option<PathBuf> {
+    support::retail_disc()
+}
+
+fn scratch(name: &str) -> PathBuf {
+    support::scratch("test", name)
+}
+
+#[test]
+fn a_project_folder_inside_the_disc_is_refused() {
+    let Some(disc) = disc() else { return };
+
+    assert!(Project::open(&disc, &disc.join("edits")).is_err());
+}
+
+#[test]
+fn an_edit_saves_reloads_and_exports_verified() {
+    let Some(disc) = disc() else { return };
+    let folder = scratch("export");
+    let game = ArchivePath("BIN/ETC/GAME.EMI".into());
+
+    let mut project = Project::open(&disc, &folder).expect("project opens");
+    let loaded = project.load(&game).expect("GAME.EMI loads");
+    let mut payload = loaded.original(0).to_vec();
+    payload[0] ^= 0xFF;
+    project.set(&loaded, 0, payload.clone());
+    assert_eq!(project.save(), Ok(1));
+
+    let mut reopened = Project::open(&disc, &folder).expect("project reopens");
+    let loaded = reopened.load(&game).expect("GAME.EMI loads");
+    assert_eq!(reopened.payload(&loaded, 0), payload.as_slice());
+
+    let files = reopened.export().expect("export verifies");
+    assert_eq!(files.len(), 1);
+    let rebuilt = bof3_emi::Archive::parse(&std::fs::read(&files[0]).expect("rebuilt file")).expect("parses");
+    assert_eq!(rebuilt.entries().len(), loaded.entries().len());
+
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn every_entry_round_trips_through_its_editor() {
+    let Some(disc) = disc() else { return };
+    let folder = scratch("round-trip");
+    let mut project = Project::open(&disc, &folder).expect("project opens");
+
+    let mut textures = (0, Vec::new());
+    let mut strings = (0, Vec::new());
+    let mut maps = (0, Vec::new());
+    for path in project.archives.clone() {
+        let loaded = project.load(&path).expect("archive loads");
+        for index in 0..loaded.entries().len() {
+            let payload = loaded.original(index);
+            let load_arg = loaded.entries()[index].ram_ptr;
+
+            if loaded.formats[index] == Format::VramUpload {
+                textures.0 += 1;
+                let exact = texture_words(load_arg, payload).ok().and_then(|words| vram::payload_from_grid(words.width, words.height, &words.words).ok()).is_some_and(|bytes| bytes == payload);
+                if !exact {
+                    textures.1.push(format!("{}#{index}", path.0));
+                }
+            }
+
+            if loaded.formats[index] == Format::AreaMapBundle {
+                maps.0 += 1;
+                if MapBundle::decode(payload).map(|bundle| bundle.encode()).ok().as_deref() != Some(payload) {
+                    maps.1.push(format!("{}#{index}", path.0));
+                }
+            }
+
+            let found = discover::table_records(payload).unwrap_or_else(|| discover::strings(payload, Some(load_arg)));
+            for string in found {
+                strings.0 += 1;
+                let encoding = if matches!(string.string_type, FoundType::Field { .. }) { Encoding::Name } else { Encoding::Message };
+                let raw = &payload[string.start..string.end];
+                let text = codec::decode(encoding, raw);
+                if codec::encode(encoding, &text).ok().as_deref() != Some(raw) {
+                    strings.1.push(format!("{}#{index}@{:#X}", path.0, string.start));
+                }
+            }
+        }
+    }
+
+    eprintln!("textures: {} of {} do not round-trip", textures.1.len(), textures.0);
+    eprintln!("strings: {} of {} do not round-trip; first: {:?}", strings.1.len(), strings.0, strings.1.iter().take(8).collect::<Vec<_>>());
+    eprintln!("maps: {} of {} do not round-trip", maps.1.len(), maps.0);
+    assert!(maps.1.is_empty(), "maps: {:?}", maps.1.iter().take(8).collect::<Vec<_>>());
+    assert!(textures.1.is_empty(), "textures: {:?}", textures.1.iter().take(8).collect::<Vec<_>>());
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn every_sheet_fits_its_entries_and_rewrites_their_bytes() {
+    let Some(disc) = disc() else { return };
+    let folder = scratch("sheets");
+    let mut project = Project::open(&disc, &folder).expect("project opens");
+
+    let mut sheets = 0;
+    let mut problems = Vec::new();
+    for path in project.archives.clone() {
+        let loaded = project.load(&path).expect("archive loads");
+        for index in 0..loaded.entries().len() {
+            let payload = loaded.original(index);
+            for sheet in schema::sheets_for(&path.0, index, loaded.formats[index]) {
+                sheets += 1;
+                if payload.len() < sheet.end(payload) {
+                    problems.push(format!("{}#{index} {}: ends at {:#x}", path.0, sheet.name, payload.len()));
+                    continue;
+                }
+                let mut copy = payload.to_vec();
+                for row in 0..sheet.rows(payload) {
+                    let record = &mut copy[sheet.range(row)];
+                    for column in &sheet.columns {
+                        if let Field::Name(_) = column.field {
+                            let bytes = schema::name_bytes(&schema::name_text(record, column), column).expect("a stored name encodes again");
+                            record[column.offset..column.offset + bytes.len()].copy_from_slice(&bytes);
+                        } else {
+                            let value = schema::read(record, column);
+                            schema::write(record, column, value);
+                        }
+                    }
+                }
+                if copy != payload {
+                    problems.push(format!("{}#{index} {}: a rewrite changes bytes", path.0, sheet.name));
+                }
+            }
+        }
+    }
+
+    eprintln!("sheets: {} of {sheets} do not fit or round-trip", problems.len());
+    assert!(problems.is_empty(), "{:?}", problems.iter().take(8).collect::<Vec<_>>());
+    let _ = std::fs::remove_dir_all(&folder);
+}

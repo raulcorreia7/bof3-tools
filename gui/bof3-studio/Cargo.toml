@@ -1,0 +1,40 @@
+[package]
+name = "bof3-studio"
+description = "Asset editor for the EMI archives of Breath of Fire III: browse, view and edit every entry without touching the disc files."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "bof3-edit"
+path = "src/main.rs"
+
+[dependencies]
+bof3-catalog.workspace = true
+bof3-emi = { workspace = true, features = ["std"] }
+bof3-formats.workspace = true
+bof3-assets.workspace = true
+bof3-observe.workspace = true
+bof3player = { workspace = true, features = ["std"] }
+psx-formats = { workspace = true, features = ["std"] }
+serde_json.workspace = true
+gpui.workspace = true
+psx-render.workspace = true
+# The frame type gpui paints a rendered image from.
+image.workspace = true
+cpal.workspace = true
+rubato.workspace = true
+
+[features]
+default = ["gles"]
+# Draws the area view through offscreen OpenGL ES when a context opens; the software path always builds.
+gles = ["psx-render/gles"]
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }

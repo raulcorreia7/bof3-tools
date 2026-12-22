@@ -1,0 +1,36 @@
+[package]
+name = "psx-audio"
+description = "PlayStation audio: an SPU voice engine, XA and CD-DA playback, file sources and WAV/FLAC/Ogg export"
+version = "0.1.6"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["playstation", "audio", "psx", "spu", "adpcm"]
+categories = ["multimedia::audio", "game-development", "no-std"]
+include = ["src/**", "tests/**", "README.md", "LICENSE", "CHANGELOG.md"]
+publish = false
+
+[features]
+default = ["std", "ogg"]
+# File, folder and disc-image access.
+std = ["dep:psx-cd"]
+# Ogg Vorbis export through the bundled libvorbis; adds a C compiler at build time.
+ogg = ["std", "dep:vorbis_rs"]
+
+[dependencies]
+flacenc = { version = "0.5.1", default-features = false, features = ["par"] }
+psx-cd = { workspace = true, optional = true }
+psx-formats.workspace = true
+vorbis_rs = { version = "0.5.6", optional = true }
+
+[dev-dependencies]
+psx-cd.workspace = true
+psx-formats = { workspace = true, features = ["fixtures"] }
+
+[lints]
+workspace = true
+
+[package.metadata.docs.rs]
+all-features = true

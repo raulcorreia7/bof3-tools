@@ -1,0 +1,24 @@
+[package]
+name = "psx-cd"
+version = "0.1.6"
+edition.workspace = true
+rust-version.workspace = true
+description = "PlayStation disc images: ISO9660, CD-XA and Mode 2 sectors, CUE sheets, extraction and patching"
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["playstation", "psx", "iso9660", "cdrom", "disc-image"]
+categories = ["parser-implementations", "filesystem", "multimedia"]
+include = ["src/**", "tests/**", "README.md", "LICENSE", "CHANGELOG.md"]
+publish = false
+
+[dependencies]
+md-5 = "0.11.0"
+psx-formats.workspace = true
+quick-xml = "0.42.0"
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+
+[lints]
+workspace = true

@@ -28,8 +28,6 @@ unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 
-allow-git = ["https://github.com/raulcorreia7/bof3-player.git"]
-
 [advisories]
 # Crates that gpui (the editor's toolkit) pulls in and that are flagged unmaintained, not vulnerable.
 # Remove an entry when gpui drops the crate; docs/adr/0001-one-workspace-and-gpui.md has the list.

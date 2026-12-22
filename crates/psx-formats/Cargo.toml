@@ -1,0 +1,31 @@
+[package]
+name = "psx-formats"
+version = "0.1.6"
+edition.workspace = true
+rust-version.workspace = true
+description = "PlayStation formats: SPU and XA ADPCM, VAB sound banks, SEP sequences, Mode 2 sectors, WAVE, VRAM uploads, CLUTs and TIM images"
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["playstation", "psx", "adpcm", "vab", "tim"]
+categories = ["multimedia::audio", "multimedia::images", "parser-implementations", "no-std"]
+include = ["src/**", "tests/**", "README.md", "LICENSE", "CHANGELOG.md"]
+publish = false
+
+[features]
+default = ["std"]
+# VRAM uploads, CLUT palettes and PNG output (files, JSON). Without it the crate is `no_std + alloc`.
+std = ["dep:png", "dep:serde", "dep:serde_json"]
+# Test banks, sequences and sectors for the crates that build on this one.
+fixtures = []
+
+[dependencies]
+png = { version = "0.18.1", optional = true }
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+
+[package.metadata.docs.rs]
+all-features = true
+
+[lints]
+workspace = true

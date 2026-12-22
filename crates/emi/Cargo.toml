@@ -1,0 +1,27 @@
+[package]
+name = "emi"
+description = "EMI archive container: table of contents, entry extraction and type-8 cue records"
+version = "0.1.6"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["playstation", "archive", "container", "cue"]
+categories = ["parser-implementations", "no-std"]
+include = ["src/**", "README.md", "LICENSE"]
+publish = false
+
+[features]
+default = ["std"]
+# Table, payload and cue parsing from bytes alone (`no_std + alloc`); `std` adds
+# files, folders and entry extraction.
+std = ["psx-formats/std", "dep:serde", "dep:serde_json"]
+
+[dependencies]
+psx-formats.workspace = true
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+
+[lints]
+workspace = true

@@ -1,0 +1,35 @@
+[package]
+name = "bof3player"
+description = "Breath of Fire III player and audio library: soundbanks, sequences, XA and CD-DA through an SPU-accurate voice engine"
+version = "0.1.6"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["playstation", "audio", "psx", "spu", "vab"]
+categories = ["multimedia::audio", "game-development", "no-std"]
+include = ["src/**", "README.md", "LICENSE", "CHANGELOG.md"]
+publish = false
+
+[features]
+default = ["std", "ogg"]
+# File, folder and disc-image access through psx-audio, and extraction through emi.
+std = ["psx-audio/std", "emi/std"]
+# Ogg Vorbis export through psx-audio.
+ogg = ["std", "psx-audio/ogg"]
+# The names file reader (JSON through `serde`).
+names = ["std", "dep:serde", "dep:serde_json"]
+# The shipped names file embedded in the library: `names::game_names()`.
+bundled-names = ["names"]
+
+[dependencies]
+psx-audio = { workspace = true, default-features = false }
+emi.workspace = true
+psx-formats.workspace = true
+sha2.workspace = true
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+
+[lints]
+workspace = true
