@@ -15,7 +15,7 @@ pub struct Global {
     /// (default: $BOF3_GAME_DIR, then the working and executable directories)
     #[arg(short = 'i', long = "input", alias = "dir", global = true, value_name = "PATH")]
     pub dir: Option<PathBuf>,
-    /// Names file (JSON, see docs/player.md); overrides $BOF3_NAMES and the default
+    /// Names file (JSON); overrides $BOF3_NAMES and the default
     /// bof3-names.json in the working and executable directories
     #[arg(long, global = true, value_name = "FILE")]
     pub names: Option<PathBuf>,

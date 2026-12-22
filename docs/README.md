@@ -49,13 +49,5 @@ rewriting old decisions.
 
 ## Known documentation gaps
 
-- [crates.md](crates.md#bof3-openbof-ffi) states `ABI_VERSION = 1`, while
-  `crates/bof3-openbof-ffi/src/lib.rs` defines `ABI_VERSION = 2`.
-- [data/README.md](../data/README.md) and several crate READMEs (`crates/bof3player/README.md`,
-  `crates/emi/README.md`, `crates/psx-audio/README.md`, `crates/psx-cd/README.md`,
-  `crates/psx-formats/README.md`, `crates/psx-machine/README.md`) contain broken relative links to
-  missing docs or single-level `../docs/crates.md` paths.
 - `bof3player` CLI (`cli/bof3-player`) has no dedicated guide under `docs/`; inspect `--help` or
   `cli/bof3-player/src/cli/mod.rs`.
-- `README.md` mentions AArch64 release archives, while [ci.md](ci.md) and
-  `.github/workflows/release.yml` release `linux-x86_64` only.

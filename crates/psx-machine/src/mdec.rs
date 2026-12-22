@@ -14,7 +14,7 @@ const ZAGZIG: [usize; 64] = [
 /// The halfword that ends a block, and pads the stream between blocks.
 const END_OF_BLOCK: u16 = 0xFE00;
 
-/// Pixel format of a decode command, bits 27–28.
+/// Pixel format of a decode command, bits 27-28.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Depth {
     /// 4-bit monochrome.
@@ -68,7 +68,7 @@ impl Mdec {
         status | (self.remaining.wrapping_sub(1) & 0xFFFF)
     }
 
-    /// A write to the control register at 0x1F801824: bit 31 resets, bits 29–30 enable the DMA
+    /// A write to the control register at 0x1F801824: bit 31 resets, bits 29-30 enable the DMA
     /// requests.
     pub fn write_control(&mut self, value: u32) {
         if value & (1 << 31) != 0 {

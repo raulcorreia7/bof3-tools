@@ -1,7 +1,7 @@
 # bof3-names.json
 
-The names `bof3player` shows for the US disc (SLUS_004.22). One file; the schema is in
-[docs/player.md](../docs/player.md#names-file). The players find it without a flag: next to the
+The names `bof3player` shows for the US disc (SLUS_004.22). One file; the schema is parsed in
+[`crates/bof3player/src/names.rs`](../crates/bof3player/src/names.rs). The players find it without a flag: next to the
 executable, in the working directory, or in `data/` of this repository. `--names FILE` or
 `$BOF3_NAMES` picks another file.
 

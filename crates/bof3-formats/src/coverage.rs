@@ -6,7 +6,7 @@
 //! observed. The `coverage` verb prints the scoreboard and writes the
 //! `coverage.jsonl` table; the `retail_coverage` test asserts the pinned totals.
 //!
-//! Format selection reads the entry header — file type plus load address —
+//! Format selection reads the entry header (file type plus load address)
 //! plus one payload property, an all-zero body, which is the reserved-slot
 //! shape the asset census counts on its own. Names and addresses come from
 //! `wiki: formats/area`, `wiki: formats/audio`,
