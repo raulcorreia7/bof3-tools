@@ -94,6 +94,71 @@ pub(crate) fn set_entity(stream: &mut TcpStream, state: &ServerState, body: &[u8
     }
 }
 
+pub(crate) fn set_component(stream: &mut TcpStream, state: &ServerState, body: &[u8]) -> Result<(), String> {
+    let req: Value = match serde_json::from_slice(body) {
+        Ok(v) => v,
+        Err(e) => return write_error(stream, "400 Bad Request", &format!("invalid JSON: {e}")),
+    };
+    let id = req["id"].as_u64().unwrap_or(0);
+    let component = req["component"].as_str().unwrap_or("");
+    let json_text = if let Some(s) = req["json"].as_str() { s.to_string() } else { req["data"].to_string() };
+    let mut host = state.engine_host.lock().map_err(|_| "engine host lock poisoned".to_string())?;
+    match host.set_component_json(id, component, &json_text) {
+        Ok(()) => write_json(stream, "200 OK", &json!({ "ok": true, "id": id, "component": component })),
+        Err(err) => write_error(stream, "400 Bad Request", &err),
+    }
+}
+
+pub(crate) fn reload_asset(stream: &mut TcpStream, state: &ServerState, body: &[u8]) -> Result<(), String> {
+    let req: Value = match serde_json::from_slice(body) {
+        Ok(v) => v,
+        Err(e) => return write_error(stream, "400 Bad Request", &format!("invalid JSON: {e}")),
+    };
+    let path = req["path"].as_str().unwrap_or("");
+    let mut host = state.engine_host.lock().map_err(|_| "engine host lock poisoned".to_string())?;
+    match host.reload_asset(path) {
+        Ok(()) => write_json(stream, "200 OK", &json!({ "ok": true, "path": path })),
+        Err(err) => write_error(stream, "400 Bad Request", &err),
+    }
+}
+
+pub(crate) fn trigger_feedback_cue(stream: &mut TcpStream, state: &ServerState, body: &[u8]) -> Result<(), String> {
+    let req: Value = match serde_json::from_slice(body) {
+        Ok(v) => v,
+        Err(e) => return write_error(stream, "400 Bad Request", &format!("invalid JSON: {e}")),
+    };
+    let cue = req["cue"].as_str().unwrap_or("");
+    let intensity = req["intensity"].as_f64().unwrap_or(0.5) as f32;
+    let duration_ms = req["duration_ms"].as_u64().unwrap_or(100).min(u32::MAX as u64) as u32;
+    let mut host = state.engine_host.lock().map_err(|_| "engine host lock poisoned".to_string())?;
+    match host.trigger_feedback_cue(cue, intensity, duration_ms) {
+        Ok(()) => write_json(stream, "200 OK", &json!({ "ok": true, "cue": cue, "intensity": intensity, "duration_ms": duration_ms })),
+        Err(err) => write_error(stream, "400 Bad Request", &err),
+    }
+}
+
+pub(crate) fn list_subsystems(stream: &mut TcpStream, state: &ServerState) -> Result<(), String> {
+    let host = state.engine_host.lock().map_err(|_| "engine host lock poisoned".to_string())?;
+    match host.list_subsystems_json() {
+        Ok(text) => write_response(stream, "200 OK", "application/json", text.as_bytes()),
+        Err(err) => write_error(stream, "400 Bad Request", &err),
+    }
+}
+
+pub(crate) fn select_subsystem(stream: &mut TcpStream, state: &ServerState, body: &[u8]) -> Result<(), String> {
+    let req: Value = match serde_json::from_slice(body) {
+        Ok(v) => v,
+        Err(e) => return write_error(stream, "400 Bad Request", &format!("invalid JSON: {e}")),
+    };
+    let kind = req["kind"].as_str().unwrap_or("");
+    let backend = req["backend"].as_str().unwrap_or("");
+    let mut host = state.engine_host.lock().map_err(|_| "engine host lock poisoned".to_string())?;
+    match host.select_subsystem(kind, backend) {
+        Ok(()) => write_json(stream, "200 OK", &json!({ "ok": true, "kind": kind, "backend": backend })),
+        Err(err) => write_error(stream, "400 Bad Request", &err),
+    }
+}
+
 pub(crate) fn exec_command(stream: &mut TcpStream, state: &ServerState, body: &[u8]) -> Result<(), String> {
     let req: Value = match serde_json::from_slice(body) {
         Ok(v) => v,

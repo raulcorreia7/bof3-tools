@@ -382,8 +382,38 @@ label.chk{display:inline-flex;align-items:center;gap:4px;font-size:11px;color:va
         <div class="card">
           <h2><span>ECS Hierarchy &amp; JSON Inspector</span><button id="eng-ent-refresh">Refresh</button></h2>
           <div id="eng-ents" class="list" style="max-height:130px;margin-bottom:6px"></div>
-          <textarea id="eng-ent-json" rows="9">{}</textarea>
+          <textarea id="eng-ent-json" rows="7">{}</textarea>
           <button id="eng-ent-save" class="primary" style="margin-top:6px">Apply Entity JSON</button>
+          <div class="row" style="margin-top:8px">
+            <input id="eng-comp-name" value="Transform" placeholder="Component" style="width:120px" />
+            <input id="eng-comp-json" value='{"position":[0,0,0]}' placeholder='{"field":value}' style="flex:1" />
+            <button id="eng-comp-patch" class="cyan">Patch Component</button>
+          </div>
+        </div>
+      </div>
+      <div class="grid3">
+        <div class="card">
+          <h3><span>Subsystem Switcher</span><button id="eng-sub-refresh">Refresh</button></h3>
+          <div id="eng-subsystems" style="display:flex;flex-direction:column;gap:5px"></div>
+        </div>
+        <div class="card">
+          <h3><span>Asset Reload</span></h3>
+          <div class="row">
+            <input id="eng-asset-path" value="textures/hero.png" placeholder="logical path or *" style="flex:1" />
+            <button id="eng-asset-reload" class="cyan">Reload Asset</button>
+          </div>
+          <div id="eng-live-status" class="muted" style="margin-top:6px"></div>
+        </div>
+        <div class="card">
+          <h3><span>Haptic / Feedback Cue Preview</span></h3>
+          <div class="row" style="margin-bottom:5px">
+            <input id="eng-cue-name" value="battle.hit" placeholder="cue name" style="flex:1" />
+            <input id="eng-cue-dur" type="number" min="0" value="120" style="width:72px" title="duration ms" />
+          </div>
+          <div class="row">
+            <input id="eng-cue-int" type="number" min="0" max="1" step="0.05" value="0.75" style="width:72px" title="intensity" />
+            <button id="eng-cue-send" class="primary">Trigger Cue</button>
+          </div>
         </div>
       </div>
     </section>

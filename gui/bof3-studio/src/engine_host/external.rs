@@ -130,4 +130,26 @@ impl EngineHost for ExternalDevProcessHost {
     fn drain_logs(&mut self, out: &mut Vec<LogEntry>) {
         out.extend(self.logs.drain(..));
     }
+
+    fn set_component_json(&mut self, entity_id: u64, component_name: &str, _component_json: &str) -> Result<(), String> {
+        Err(format!("component patch ({component_name} on id {entity_id}) requires an in-process editor_host library"))
+    }
+
+    fn reload_asset(&mut self, logical_path: &str) -> Result<(), String> {
+        self.hot_reload()?;
+        self.logs.push_back(LogEntry { level: LogLevel::Info, message: format!("requested external reload for asset: {logical_path}") });
+        Ok(())
+    }
+
+    fn trigger_feedback_cue(&mut self, cue_name: &str, _intensity: f32, _duration_ms: u32) -> Result<(), String> {
+        Err(format!("feedback cue preview ({cue_name}) requires an in-process editor_host library"))
+    }
+
+    fn list_subsystems_json(&self) -> Result<String, String> {
+        Ok("[]".to_string())
+    }
+
+    fn select_subsystem(&mut self, kind: &str, backend_name: &str) -> Result<(), String> {
+        Err(format!("subsystem switching ({kind} -> {backend_name}) requires an in-process editor_host library"))
+    }
 }

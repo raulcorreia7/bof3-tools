@@ -25,6 +25,20 @@ pub const EDITOR_HOST_SYMBOLS: [&str; 16] = [
     "openbof_editor_drain_logs",
 ];
 
+/// Optional additive live-edit C11 symbols resolved via `dlsym` when present.
+pub const EDITOR_HOST_OPTIONAL_LIVE_EDIT_SYMBOLS: [&str; 5] =
+    ["openbof_editor_set_component_json", "openbof_editor_reload_asset", "openbof_editor_trigger_feedback_cue", "openbof_editor_list_subsystems", "openbof_editor_select_subsystem"];
+
+/// Availability flags for the 5 optional additive live-edit symbols.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
+pub struct LiveEditCapabilities {
+    pub set_component_json: bool,
+    pub reload_asset: bool,
+    pub trigger_feedback_cue: bool,
+    pub list_subsystems: bool,
+    pub select_subsystem: bool,
+}
+
 /// Exact C11 `openbof_editor_config_t` layout (88 bytes on 64-bit).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -216,4 +230,9 @@ pub trait EngineHost {
     fn set_entity_json(&mut self, entity_id: u64, json: &str) -> Result<(), String>;
     fn poll_metrics(&self) -> HostMetrics;
     fn drain_logs(&mut self, out: &mut Vec<LogEntry>);
+    fn set_component_json(&mut self, entity_id: u64, component_name: &str, component_json: &str) -> Result<(), String>;
+    fn reload_asset(&mut self, logical_path: &str) -> Result<(), String>;
+    fn trigger_feedback_cue(&mut self, cue_name: &str, intensity: f32, duration_ms: u32) -> Result<(), String>;
+    fn list_subsystems_json(&self) -> Result<String, String>;
+    fn select_subsystem(&mut self, kind: &str, backend_name: &str) -> Result<(), String>;
 }
