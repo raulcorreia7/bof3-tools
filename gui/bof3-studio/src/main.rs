@@ -30,7 +30,7 @@ mod retail_support;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-pub use bof3_studio::{catalog, pack, project, schema, server, spritesheet, workflow, workspace};
+pub use bof3_studio::{catalog, engine_host, pack, project, schema, server, spritesheet, studio, workflow, workspace};
 
 fn usage() {
     eprintln!(
@@ -42,6 +42,8 @@ fn usage() {
            bof3-edit spritesheet new <DIR> <ID> <FRAME_W> <FRAME_H> <FPS> <FRAME_COUNT>\n\
            bof3-edit workflow <comfyui|chainner> <upscale|pbr_maps|frame_interpolate|portrait_redraw> [INPUT] [MODEL]\n\
            bof3-edit pack <WORKSPACE_DIR> <OUT.pk4> <MOD_ID> <MOD_NAME> [VERSION]\n\
+           bof3-edit pack-dir <WORKSPACE_DIR> <OUT_DIR> <MOD_ID> <MOD_NAME> [VERSION]\n\
+           bof3-edit sync <WORKSPACE_DIR> <MODS_ROOT> <MOD_ID> <MOD_NAME> [VERSION]\n\
            bof3-edit gui [DISC_DIR [PROJECT_DIR]]   (requires --features gpui)\n\
            bof3-edit [DISC_DIR [WORKSPACE_DIR]]     (serves modern Studio UI)"
     );
@@ -60,6 +62,8 @@ fn main() -> ExitCode {
         Some("spritesheet") => cmd_spritesheet(&args[1..]),
         Some("workflow") => cmd_workflow(&args[1..]),
         Some("pack") => cmd_pack(&args[1..]),
+        Some("pack-dir") => cmd_pack_dir(&args[1..]),
+        Some("sync") => cmd_sync(&args[1..]),
         Some("gui") => cmd_gui(&args[1..]),
         _ => {
             let disc = args.first().map(PathBuf::from);
@@ -201,6 +205,32 @@ fn cmd_pack(args: &[String]) -> Result<(), String> {
     let version = args.get(4).map(String::as_str).unwrap_or("1.0.0");
     let entries = pack::export_pk4(&ws, &out, id, name, version)?;
     println!("Exported {entries} entries to {}", out.display());
+    Ok(())
+}
+
+fn cmd_pack_dir(args: &[String]) -> Result<(), String> {
+    if args.len() < 4 {
+        return Err("usage: bof3-edit pack-dir <WORKSPACE_DIR> <OUT_DIR> <MOD_ID> <MOD_NAME> [VERSION]".into());
+    }
+    let ws = workspace::Workspace::open_or_create(&PathBuf::from(&args[0]))?;
+    let stack = studio::LayerStack::load_from_workspace(&ws)?;
+    let out = PathBuf::from(&args[1]);
+    let opts = pack::PackOptions::assets_default(&args[2], &args[3], args.get(4).map(String::as_str).unwrap_or("1.0.0"));
+    let report = pack::export_layered_pack_dir(&ws, &stack, &out, &opts)?;
+    println!("Exported {} files ({} bytes) to {}", report.file_count, report.total_bytes, out.display());
+    Ok(())
+}
+
+fn cmd_sync(args: &[String]) -> Result<(), String> {
+    if args.len() < 4 {
+        return Err("usage: bof3-edit sync <WORKSPACE_DIR> <MODS_ROOT> <MOD_ID> <MOD_NAME> [VERSION]".into());
+    }
+    let ws = workspace::Workspace::open_or_create(&PathBuf::from(&args[0]))?;
+    let stack = studio::LayerStack::load_from_workspace(&ws)?;
+    let mods_root = PathBuf::from(&args[1]);
+    let opts = pack::PackOptions::assets_default(&args[2], &args[3], args.get(4).map(String::as_str).unwrap_or("1.0.0"));
+    let report = pack::sync_to_dev_mods_dir(&ws, &stack, &mods_root, &opts)?;
+    println!("Synced {} files ({} stale removed) to {}", report.written_files, report.removed_stale_files, report.target_dir);
     Ok(())
 }
 

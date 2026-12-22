@@ -10,8 +10,10 @@ use gpui::{Context, FocusHandle, KeyDownEvent, Keystroke, PathPromptOptions, Pro
 
 use crate::catalog::{self, Catalog, Mode};
 use crate::edit::{LineEdit, Outcome};
+use crate::engine_host::{EngineHost, MockEngineHost, PlayMode};
 use crate::project::{ArchivePath, Loaded, Project};
 use crate::schema;
+use crate::studio::{CommandPalette, PaletteAction, StudioWorker, UnityWorkspaceState, WorkspacePreset, WorkspaceStateMachine};
 use crate::view::{self, Entry, Tab, Views};
 
 /// The project folder made next to the disc folder when none is named.
@@ -29,6 +31,7 @@ pub enum Field {
     Disc,
     Folder,
     ArchiveFilter,
+    ConsoleInput,
     View(view::Field),
 }
 
@@ -72,6 +75,16 @@ pub struct Editor {
     pub archive_scroll: UniformListScrollHandle,
     pub catalog_scroll: UniformListScrollHandle,
     pub entry_scroll: UniformListScrollHandle,
+    pub preset_fsm: WorkspaceStateMachine,
+    pub palette: CommandPalette,
+    pub palette_open: bool,
+    pub palette_query: LineEdit,
+    pub palette_selected: usize,
+    pub worker: StudioWorker,
+    pub recent_job_status: String,
+    pub engine_host: Box<dyn EngineHost>,
+    pub unity: UnityWorkspaceState,
+    pub console_input: String,
 }
 
 impl Editor {
@@ -97,7 +110,18 @@ impl Editor {
             archive_scroll: UniformListScrollHandle::new(),
             catalog_scroll: UniformListScrollHandle::new(),
             entry_scroll: UniformListScrollHandle::new(),
+            preset_fsm: WorkspaceStateMachine::default(),
+            palette: CommandPalette::new(),
+            palette_open: false,
+            palette_query: LineEdit::default(),
+            palette_selected: 0,
+            worker: StudioWorker::spawn(),
+            recent_job_status: String::new(),
+            engine_host: Box::new(MockEngineHost::new()),
+            unity: UnityWorkspaceState::default(),
+            console_input: String::new(),
         };
+        let _ = editor.unity.refresh_hierarchy(editor.engine_host.as_ref());
         if disc.is_some() {
             editor.open();
         }
@@ -106,7 +130,23 @@ impl Editor {
             loop {
                 cx.background_executor().timer(TICK).await;
                 let Ok(()) = this.update(cx, |editor, cx| {
-                    if editor.views.tick() {
+                    let mut changed = editor.views.tick();
+                    if editor.engine_host.mode() == PlayMode::Playing {
+                        let _ = editor.engine_host.tick(TICK.as_secs_f64());
+                        let _ = editor.unity.sync_from_host(editor.engine_host.as_mut());
+                        changed = true;
+                    }
+                    for evt in editor.worker.poll() {
+                        editor.recent_job_status = match evt.state {
+                            crate::studio::JobState::Succeeded => evt.output.unwrap_or_else(|| "Job succeeded".into()),
+                            crate::studio::JobState::Failed { error } => format!("Job failed: {error}"),
+                            crate::studio::JobState::Cancelled => "Job cancelled".into(),
+                            crate::studio::JobState::Running { progress_pct } => format!("Job running ({progress_pct}%)"),
+                            crate::studio::JobState::Queued => "Job queued".into(),
+                        };
+                        changed = true;
+                    }
+                    if changed {
                         cx.notify();
                     }
                 }) else {
@@ -462,21 +502,171 @@ impl Editor {
         .detach();
     }
 
-    /// The key map: the shortcuts, then the field that has the keyboard, then the shown view.
+    pub fn set_preset(&mut self, preset: WorkspacePreset) {
+        self.preset_fsm.transition_to(preset);
+        self.unity.layout.apply_preset(preset);
+        self.status = format!("Workspace: {} ({})", preset.label(), preset.description());
+    }
+
+    pub fn play(&mut self) {
+        match self.engine_host.set_mode(PlayMode::Playing) {
+            Ok(_) => {
+                let _ = self.unity.sync_from_host(self.engine_host.as_mut());
+                self.status = "Host mode: Playing".into();
+            }
+            Err(err) => self.status = format!("Play failed: {err}"),
+        }
+    }
+
+    pub fn pause(&mut self) {
+        match self.engine_host.set_mode(PlayMode::Paused) {
+            Ok(_) => {
+                let _ = self.unity.sync_from_host(self.engine_host.as_mut());
+                self.status = "Host mode: Paused".into();
+            }
+            Err(err) => self.status = format!("Pause failed: {err}"),
+        }
+    }
+
+    pub fn step_frame(&mut self) {
+        match self.engine_host.step_frame() {
+            Ok(()) => {
+                let _ = self.unity.sync_from_host(self.engine_host.as_mut());
+                let _ = self.unity.refresh_hierarchy(self.engine_host.as_ref());
+                self.status = format!("Stepped to frame {}", self.unity.metrics.frame_index);
+            }
+            Err(err) => self.status = format!("Step failed: {err}"),
+        }
+    }
+
+    pub fn stop_play(&mut self) {
+        match self.engine_host.set_mode(PlayMode::Stopped) {
+            Ok(_) => {
+                let _ = self.unity.sync_from_host(self.engine_host.as_mut());
+                self.status = "Host mode: Stopped".into();
+            }
+            Err(err) => self.status = format!("Stop failed: {err}"),
+        }
+    }
+
+    pub fn hot_reload_host(&mut self) {
+        match self.engine_host.hot_reload() {
+            Ok(()) => {
+                let _ = self.unity.sync_from_host(self.engine_host.as_mut());
+                self.status = format!("Hot reload #{} complete", self.unity.metrics.hot_reload_count);
+            }
+            Err(err) => self.status = format!("Hot reload failed: {err}"),
+        }
+    }
+
+    pub fn run_console_command(&mut self, command: &str) {
+        match self.engine_host.exec_command(command) {
+            Ok(reply) => {
+                let _ = self.unity.sync_from_host(self.engine_host.as_mut());
+                let _ = self.unity.refresh_hierarchy(self.engine_host.as_ref());
+                self.status = if reply.is_empty() { "Command executed".into() } else { reply };
+            }
+            Err(err) => {
+                let _ = self.unity.sync_from_host(self.engine_host.as_mut());
+                self.status = err;
+            }
+        }
+    }
+
+    pub fn toggle_palette(&mut self) {
+        self.palette_open = !self.palette_open;
+        if self.palette_open {
+            self.stop_editing();
+            self.menu = None;
+            self.palette_query = LineEdit::default();
+            self.palette_selected = 0;
+        }
+    }
+
+    pub fn execute_palette_action(&mut self, action: PaletteAction) {
+        self.palette_open = false;
+        match action {
+            PaletteAction::SwitchPreset(preset) => self.set_preset(preset),
+            PaletteAction::Undo => self.undo(),
+            PaletteAction::Redo => self.redo(),
+            PaletteAction::SaveEdits => self.save(),
+            PaletteAction::ExportPackPk4 => self.export(),
+            PaletteAction::ExportPackDir => {
+                self.status = "Use `bof3-edit pack-dir <WS> <OUT> <ID> <NAME>` to export unpacked schema=1 packs.".into();
+            }
+            PaletteAction::DevHotReloadSync => {
+                self.status = "Use `bof3-edit sync <WS> <MODS_ROOT> <ID> <NAME>` for hot-reload sync.".into();
+            }
+            PaletteAction::OpenEditor(kind) => {
+                self.set_preset(WorkspacePreset::DataL10n);
+                self.status = format!("Opened structured editor: {kind:?}");
+            }
+            PaletteAction::RunComfyWorkflow(task) => {
+                self.set_preset(WorkspacePreset::PipelineExport);
+                self.status = format!("Prepared ComfyUI workflow preset: {task:?}");
+            }
+            PaletteAction::RunChainnerTemplate(task) => {
+                self.set_preset(WorkspacePreset::PipelineExport);
+                self.status = format!("Prepared chaiNNer workflow preset: {task:?}");
+            }
+        }
+    }
+
+    fn palette_key(&mut self, keystroke: &Keystroke, cx: &mut Context<Self>) -> bool {
+        if !self.palette_open {
+            return false;
+        }
+        let filtered_len = self.palette.filter(&self.palette_query.text).len();
+        match keystroke.key.as_str() {
+            "escape" => {
+                self.palette_open = false;
+            }
+            "up" if filtered_len > 0 => {
+                self.palette_selected = self.palette_selected.saturating_sub(1);
+            }
+            "down" if filtered_len > 0 => {
+                self.palette_selected = (self.palette_selected + 1).min(filtered_len - 1);
+            }
+            "enter" => {
+                let action = self.palette.filter(&self.palette_query.text).get(self.palette_selected).map(|e| e.action);
+                if let Some(action) = action {
+                    self.execute_palette_action(action);
+                } else {
+                    self.palette_open = false;
+                }
+            }
+            _ => {
+                let pasted = cx.read_from_clipboard().and_then(|item| item.text());
+                if self.palette_query.key(keystroke, false, pasted) == Outcome::Changed {
+                    self.palette_selected = 0;
+                }
+            }
+        }
+        true
+    }
+
+    /// The key map: palette, shortcuts, then the field that has the keyboard, then the shown view.
     pub fn on_key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         let keystroke = &event.keystroke;
-        if self.shortcut(keystroke) || self.edit_key(keystroke, cx) || self.view_key(keystroke) {
+        if self.shortcut(keystroke) || self.palette_key(keystroke, cx) || self.edit_key(keystroke, cx) || self.view_key(keystroke) {
             cx.stop_propagation();
             cx.notify();
         }
     }
 
     fn shortcut(&mut self, keystroke: &Keystroke) -> bool {
+        if keystroke.modifiers.alt
+            && let Some(preset) = WorkspacePreset::from_shortcut(keystroke.key.as_str())
+        {
+            self.set_preset(preset);
+            return true;
+        }
         let command = keystroke.modifiers.control || keystroke.modifiers.platform;
         if !command {
             return false;
         }
         match keystroke.key.as_str() {
+            "k" => self.toggle_palette(),
             "s" => self.save(),
             "e" => self.export(),
             "z" => self.undo(),
@@ -518,6 +708,7 @@ impl Editor {
             Field::Disc => self.disc_field = text,
             Field::Folder => self.folder_field = text,
             Field::ArchiveFilter => self.filter = text,
+            Field::ConsoleInput => self.console_input = text,
             Field::View(field) => {
                 if let Some(message) = view::field_changed(self, field, &text) {
                     self.status = message;
@@ -530,6 +721,11 @@ impl Editor {
         match field {
             Field::Disc | Field::Folder => self.open(),
             Field::ArchiveFilter => {}
+            Field::ConsoleInput => {
+                let cmd = text.to_string();
+                self.console_input.clear();
+                self.run_console_command(&cmd);
+            }
             Field::View(field) => {
                 if let Some(message) = view::field_submitted(self, field, text) {
                     self.status = message;
@@ -603,5 +799,34 @@ mod tests {
 
         type_keys(&editor, "5 enter", cx);
         assert!(!editor.update_in(cx, |editor, window, cx| editor.should_close(window, cx)));
+    }
+
+    #[gpui::test]
+    fn command_palette_filters_and_switches_workspace_presets(cx: &mut TestAppContext) {
+        let (_disc, editor, cx) = editing("palette", cx);
+        editor.update(cx, |editor, cx| {
+            let mut k = Keystroke::parse("ctrl-k").expect("ctrl-k");
+            k.modifiers.control = true;
+            k.key = "k".into();
+            assert!(editor.shortcut(&k));
+            assert!(editor.palette_open);
+            let mut q = Keystroke::parse("s").expect("s");
+            q.key_char = Some("sprite".into());
+            editor.palette_key(&q, cx);
+            let enter = Keystroke::parse("enter").expect("enter");
+            editor.palette_key(&enter, cx);
+            assert!(!editor.palette_open);
+            assert_eq!(editor.preset_fsm.current(), WorkspacePreset::SpriteAnim);
+
+            editor.play();
+            assert_eq!(editor.engine_host.mode(), PlayMode::Playing);
+            editor.step_frame();
+            assert_eq!(editor.engine_host.mode(), PlayMode::Paused);
+            assert!(editor.unity.metrics.frame_index >= 1);
+            editor.run_console_command("spawn Boss");
+            assert!(editor.unity.entities.len() >= 4);
+            editor.stop_play();
+            assert_eq!(editor.engine_host.mode(), PlayMode::Stopped);
+        });
     }
 }

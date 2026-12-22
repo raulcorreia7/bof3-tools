@@ -36,6 +36,8 @@ default = []
 gles = ["dep:psx-render", "psx-render/gles"]
 # Optional native GPUI desktop window (requires Vulkan).
 gpui = ["dep:gpui", "dep:psx-render", "dep:cpal", "dep:rubato"]
+# Optional dynamic C11 editor host ABI v1 loader (zero mandatory C++ dependency).
+editor-ffi = []
 
 [lints]
 workspace = true
