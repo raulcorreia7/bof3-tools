@@ -119,7 +119,7 @@ Thin Rust consumer over the coarse OpenBOF C11 ABI (`openbof/ffi.h`, `libopenbof
 are in [`crates/bof3-openbof-ffi/README.md`](../crates/bof3-openbof-ffi/README.md). The crate has
 zero runtime `[dependencies]` and mirrors only the flat `#[repr(C)]` structs (`MemCardSlotInfo`,
 `EmiInfo`, `EmiEntryInfo`, `TimInfo`, `VabInfo`), `Status` codes and ABI constants
-(`ABI_VERSION = 1`, memory card sizes and slot count).
+(`ABI_VERSION = 2`, memory card sizes and slot count).
 
 All `unsafe extern "C"` linkage is gated behind the opt-in `live-ffi` feature and reads the library
 directory from `OPENBOF_FFI_DIR`. `psx-formats`, `emi` and `bof3-formats` appear only in
