@@ -1,0 +1,115 @@
+//! Live `EngineHost` viewport, ECS hierarchy/inspector, metrics, and DevConsole API routes.
+
+use std::io::Cursor;
+use std::net::TcpStream;
+
+use image::{ImageBuffer, ImageFormat, Rgba};
+use serde_json::{Value, json};
+
+use crate::engine_host::{HostInputState, LogEntry, PlayMode};
+
+use super::{ServerState, query_param, write_error, write_json, write_response};
+
+pub(crate) fn status(stream: &mut TcpStream, state: &ServerState) -> Result<(), String> {
+    let host = state.engine_host.lock().map_err(|_| "engine host lock poisoned".to_string())?;
+    write_json(stream, "200 OK", &json!({ "backend": state.engine_host_kind.label(), "mode": host.mode(), "metrics": host.poll_metrics() }))
+}
+
+pub(crate) fn set_mode(stream: &mut TcpStream, state: &ServerState, body: &[u8]) -> Result<(), String> {
+    let req: Value = match serde_json::from_slice(body) {
+        Ok(v) => v,
+        Err(e) => return write_error(stream, "400 Bad Request", &format!("invalid JSON: {e}")),
+    };
+    let mut host = state.engine_host.lock().map_err(|_| "engine host lock poisoned".to_string())?;
+    let res = match req["action"].as_str().unwrap_or("") {
+        "play" => host.set_mode(PlayMode::Playing).map(|_| ()),
+        "pause" => host.set_mode(PlayMode::Paused).map(|_| ()),
+        "stop" => host.set_mode(PlayMode::Stopped).map(|_| ()),
+        "step" => host.step_frame(),
+        "hot_reload" => host.hot_reload(),
+        "tick" => host.tick(req["dt"].as_f64().unwrap_or(1.0 / 60.0)),
+        other => Err(format!("unknown engine action: {other}")),
+    };
+    if let Err(err) = res {
+        return write_error(stream, "400 Bad Request", &err);
+    }
+    write_json(stream, "200 OK", &json!({ "mode": host.mode(), "metrics": host.poll_metrics() }))
+}
+
+pub(crate) fn set_input(stream: &mut TcpStream, state: &ServerState, body: &[u8]) -> Result<(), String> {
+    let input: HostInputState = match serde_json::from_slice(body) {
+        Ok(i) => i,
+        Err(e) => return write_error(stream, "400 Bad Request", &format!("invalid input state: {e}")),
+    };
+    let mut host = state.engine_host.lock().map_err(|_| "engine host lock poisoned".to_string())?;
+    host.set_input(input);
+    write_json(stream, "200 OK", &json!({ "ok": true }))
+}
+
+pub(crate) fn frame_png(stream: &mut TcpStream, state: &ServerState, query: &str) -> Result<(), String> {
+    let w = query_param(query, "w").and_then(|s| s.parse::<u32>().ok()).unwrap_or(320).clamp(32, 640);
+    let h = query_param(query, "h").and_then(|s| s.parse::<u32>().ok()).unwrap_or(180).clamp(32, 360);
+    let mut host = state.engine_host.lock().map_err(|_| "engine host lock poisoned".to_string())?;
+    if host.mode() == PlayMode::Playing {
+        let _ = host.tick(1.0 / 30.0);
+    }
+    let mut rgba = vec![0u8; (w as usize) * (h as usize) * 4];
+    if let Err(err) = host.render_rgba(w, h, &mut rgba) {
+        return write_error(stream, "500 Internal Server Error", &err);
+    }
+    let buf: ImageBuffer<Rgba<u8>, _> = ImageBuffer::from_raw(w, h, rgba).ok_or_else(|| "invalid framebuffer size".to_string())?;
+    let mut png = Cursor::new(Vec::new());
+    buf.write_to(&mut png, ImageFormat::Png).map_err(|e| format!("encode frame PNG: {e}"))?;
+    write_response(stream, "200 OK", "image/png", &png.into_inner())
+}
+
+pub(crate) fn list_entities(stream: &mut TcpStream, state: &ServerState) -> Result<(), String> {
+    let host = state.engine_host.lock().map_err(|_| "engine host lock poisoned".to_string())?;
+    match host.list_entities_json() {
+        Ok(text) => write_response(stream, "200 OK", "application/json", text.as_bytes()),
+        Err(err) => write_error(stream, "400 Bad Request", &err),
+    }
+}
+
+pub(crate) fn get_entity(stream: &mut TcpStream, state: &ServerState, query: &str) -> Result<(), String> {
+    let id = query_param(query, "id").and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
+    let host = state.engine_host.lock().map_err(|_| "engine host lock poisoned".to_string())?;
+    match host.get_entity_json(id) {
+        Ok(text) => write_response(stream, "200 OK", "application/json", text.as_bytes()),
+        Err(err) => write_error(stream, "404 Not Found", &err),
+    }
+}
+
+pub(crate) fn set_entity(stream: &mut TcpStream, state: &ServerState, body: &[u8]) -> Result<(), String> {
+    let req: Value = match serde_json::from_slice(body) {
+        Ok(v) => v,
+        Err(e) => return write_error(stream, "400 Bad Request", &format!("invalid JSON: {e}")),
+    };
+    let id = req["id"].as_u64().unwrap_or(0);
+    let json_text = if let Some(s) = req["json"].as_str() { s.to_string() } else { req["data"].to_string() };
+    let mut host = state.engine_host.lock().map_err(|_| "engine host lock poisoned".to_string())?;
+    match host.set_entity_json(id, &json_text) {
+        Ok(()) => write_json(stream, "200 OK", &json!({ "ok": true, "id": id })),
+        Err(err) => write_error(stream, "400 Bad Request", &err),
+    }
+}
+
+pub(crate) fn exec_command(stream: &mut TcpStream, state: &ServerState, body: &[u8]) -> Result<(), String> {
+    let req: Value = match serde_json::from_slice(body) {
+        Ok(v) => v,
+        Err(e) => return write_error(stream, "400 Bad Request", &format!("invalid JSON: {e}")),
+    };
+    let cmd = req["command"].as_str().unwrap_or("");
+    let mut host = state.engine_host.lock().map_err(|_| "engine host lock poisoned".to_string())?;
+    match host.exec_command(cmd) {
+        Ok(reply) => write_json(stream, "200 OK", &json!({ "ok": true, "reply": reply })),
+        Err(err) => write_error(stream, "400 Bad Request", &err),
+    }
+}
+
+pub(crate) fn drain_logs(stream: &mut TcpStream, state: &ServerState) -> Result<(), String> {
+    let mut host = state.engine_host.lock().map_err(|_| "engine host lock poisoned".to_string())?;
+    let mut entries: Vec<LogEntry> = Vec::new();
+    host.drain_logs(&mut entries);
+    write_json(stream, "200 OK", &entries)
+}

@@ -1,0 +1,133 @@
+//! External Dev-Mode process host adapter syncing layered mod outputs on hot reload.
+
+use std::collections::VecDeque;
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+
+use crate::pack::{PackOptions, SyncReport, sync_to_dev_mods_dir};
+use crate::studio::layers::LayerStack;
+use crate::workspace::Workspace;
+
+use super::abi::{EngineHost, HostInputState, HostMetrics, LogEntry, LogLevel, PlayMode};
+
+/// Launches an external Dev-Mode executable and hot-reloads by syncing layered mod outputs.
+pub struct ExternalDevProcessHost {
+    executable: PathBuf,
+    extra_args: Vec<String>,
+    workspace_root: PathBuf,
+    mods_root: PathBuf,
+    options: PackOptions,
+    child: Option<Child>,
+    mode: PlayMode,
+    metrics: HostMetrics,
+    logs: VecDeque<LogEntry>,
+}
+
+impl ExternalDevProcessHost {
+    pub fn new(executable: PathBuf, extra_args: Vec<String>, workspace_root: PathBuf, mods_root: PathBuf, options: PackOptions) -> Self {
+        Self { executable, extra_args, workspace_root, mods_root, options, child: None, mode: PlayMode::Stopped, metrics: HostMetrics::new(), logs: VecDeque::with_capacity(64) }
+    }
+
+    pub fn sync_layers(&mut self, ws: &Workspace, stack: &LayerStack) -> Result<SyncReport, String> {
+        let report = sync_to_dev_mods_dir(ws, stack, &self.mods_root, &self.options)?;
+        self.metrics.hot_reload_count = self.metrics.hot_reload_count.saturating_add(1);
+        self.logs.push_back(LogEntry { level: LogLevel::Info, message: format!("synced {} files ({} stale removed) to {}", report.written_files, report.removed_stale_files, report.target_dir) });
+        Ok(report)
+    }
+
+    fn stop_child(&mut self) {
+        if let Some(mut child) = self.child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+impl Drop for ExternalDevProcessHost {
+    fn drop(&mut self) {
+        self.stop_child();
+    }
+}
+
+impl EngineHost for ExternalDevProcessHost {
+    fn mode(&self) -> PlayMode {
+        self.mode
+    }
+
+    fn set_mode(&mut self, mode: PlayMode) -> Result<PlayMode, String> {
+        let next = self.mode.transition_to(mode)?;
+        match next {
+            PlayMode::Playing if self.child.is_none() => {
+                let child =
+                    Command::new(&self.executable).args(&self.extra_args).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|e| format!("spawn {}: {e}", self.executable.display()))?;
+                self.child = Some(child);
+                self.logs.push_back(LogEntry { level: LogLevel::Info, message: format!("started external dev host: {}", self.executable.display()) });
+            }
+            PlayMode::Stopped => {
+                self.stop_child();
+            }
+            _ => {}
+        }
+        Ok(next)
+    }
+
+    fn tick(&mut self, dt_seconds: f64) -> Result<(), String> {
+        if let Some(child) = self.child.as_mut()
+            && let Ok(Some(status)) = child.try_wait()
+        {
+            self.child = None;
+            self.mode = PlayMode::Stopped;
+            self.logs.push_back(LogEntry { level: LogLevel::Warn, message: format!("external dev host exited: {status}") });
+        }
+        if self.mode == PlayMode::Playing {
+            self.metrics.frame_index = self.metrics.frame_index.saturating_add(1);
+            self.metrics.frame_time_ms = (dt_seconds as f32) * 1000.0;
+        }
+        Ok(())
+    }
+
+    fn step_frame(&mut self) -> Result<(), String> {
+        Err("single-frame stepping requires an in-process editor_host library".to_string())
+    }
+
+    fn hot_reload(&mut self) -> Result<(), String> {
+        let ws = Workspace::open_or_create(&self.workspace_root)?;
+        let stack = LayerStack::load_from_workspace(&ws)?;
+        let _ = self.sync_layers(&ws, &stack)?;
+        Ok(())
+    }
+
+    fn render_rgba(&mut self, _width: u32, _height: u32, _out_rgba: &mut [u8]) -> Result<(), String> {
+        Err("external dev process renders in its own OS window".to_string())
+    }
+
+    fn set_input(&mut self, _input: HostInputState) {}
+
+    fn exec_command(&mut self, command: &str) -> Result<String, String> {
+        if command.trim() == "reload" {
+            self.hot_reload()?;
+            return Ok(format!("hot-reload sync #{}", self.metrics.hot_reload_count));
+        }
+        Err("external dev process only supports 'reload' over this adapter".to_string())
+    }
+
+    fn list_entities_json(&self) -> Result<String, String> {
+        Ok("[]".to_string())
+    }
+
+    fn get_entity_json(&self, entity_id: u64) -> Result<String, String> {
+        Err(format!("entity inspection unavailable for external process (id {entity_id})"))
+    }
+
+    fn set_entity_json(&mut self, entity_id: u64, _json: &str) -> Result<(), String> {
+        Err(format!("entity mutation unavailable for external process (id {entity_id})"))
+    }
+
+    fn poll_metrics(&self) -> HostMetrics {
+        self.metrics
+    }
+
+    fn drain_logs(&mut self, out: &mut Vec<LogEntry>) {
+        out.extend(self.logs.drain(..));
+    }
+}

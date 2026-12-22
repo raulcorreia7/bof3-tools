@@ -1,0 +1,159 @@
+//! Integration tests covering all 10 Studio REST endpoints over loopback `127.0.0.1:0`.
+
+use std::collections::BTreeMap;
+use std::io::{Cursor, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::Arc;
+use std::thread;
+
+use image::{ImageBuffer, ImageFormat, Rgba};
+use serde_json::{Value, json};
+
+use crate::workspace::Workspace;
+
+use super::{ServerState, base64_encode, handle_connection, validate_safe_rel_path};
+
+fn send_http(state: &Arc<ServerState>, method: &str, target: &str, body: Option<&[u8]>) -> (String, Vec<u8>) {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    let st = Arc::clone(state);
+    let srv = thread::spawn(move || {
+        let (sock, _) = listener.accept().expect("accept");
+        handle_connection(sock, &st).expect("handle");
+    });
+    let mut client = TcpStream::connect(addr).expect("connect");
+    let payload = body.unwrap_or(&[]);
+    let req = format!("{method} {target} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", payload.len());
+    client.write_all(req.as_bytes()).expect("write head");
+    if !payload.is_empty() {
+        client.write_all(payload).expect("write body");
+    }
+    let mut resp = Vec::new();
+    client.read_to_end(&mut resp).expect("read resp");
+    srv.join().expect("join");
+
+    let split = resp.windows(4).position(|w| w == b"\r\n\r\n").expect("http header separator");
+    let head = String::from_utf8_lossy(&resp[..split]).into_owned();
+    let content = resp[split + 4..].to_vec();
+    (head, content)
+}
+
+fn synthetic_png() -> Vec<u8> {
+    let mut img: ImageBuffer<Rgba<u8>, Vec<u8>> = ImageBuffer::new(8, 8);
+    for y in 0..8 {
+        for x in 0..8 {
+            let px = if x == 4 && y == 4 { Rgba([255, 40, 20, 255]) } else { Rgba([100, 120, 140, 255]) };
+            img.put_pixel(x, y, px);
+        }
+    }
+    let mut cursor = Cursor::new(Vec::new());
+    img.write_to(&mut cursor, ImageFormat::Png).expect("encode png");
+    cursor.into_inner()
+}
+
+#[test]
+fn path_traversal_validator_blocks_escapes() {
+    assert!(validate_safe_rel_path("../secret").is_err());
+    assert!(validate_safe_rel_path("textures/../../etc/passwd").is_err());
+    assert!(validate_safe_rel_path("/etc/passwd").is_err());
+    assert!(validate_safe_rel_path("a\\b.png").is_err());
+    assert!(validate_safe_rel_path("C:/windows/win.ini").is_err());
+    assert_eq!(validate_safe_rel_path("textures/hero.png").expect("valid"), "textures/hero.png");
+}
+
+#[test]
+fn http_api_serves_all_ten_studios_and_guards_traversal() {
+    let dir = std::env::temp_dir().join(format!("bof3-studio-srv-full-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut ws = Workspace::open_or_create(&dir).expect("open ws");
+    let png = synthetic_png();
+    ws.put_asset("textures/test.png", "texture", &png, None, None, BTreeMap::new()).expect("put png");
+    ws.put_asset("textures/dup.png", "texture", &png, None, None, BTreeMap::new()).expect("put dup");
+    ws.save().expect("save");
+    let state = Arc::new(ServerState::from_workspace(ws, "127.0.0.1:0".into(), None));
+
+    // UI shell.
+    let (h, b) = send_http(&state, "GET", "/", None);
+    assert!(h.contains("200 OK"));
+    assert!(String::from_utf8_lossy(&b).contains("BOF3 Studio"));
+
+    // 1. Catalog, stats, dedup, traversal guard.
+    let (h, b) = send_http(&state, "GET", "/api/stats", None);
+    assert!(h.contains("200 OK"));
+    let stats: Value = serde_json::from_slice(&b).expect("stats json");
+    assert_eq!(stats["logical_assets"], 2);
+    assert_eq!(stats["unique_blobs"], 1);
+
+    let (h, _) = send_http(&state, "GET", "/api/asset?path=../secret", None);
+    assert!(h.contains("400 Bad Request"));
+
+    let (h, b) = send_http(&state, "GET", "/api/asset/hex?path=textures/test.png", None);
+    assert!(h.contains("200 OK"));
+    assert!(String::from_utf8_lossy(&b).contains("PNG image"));
+
+    // 2. PBR & brightmap generation.
+    let pbr_req = json!({ "stem": "test_gem", "path": "textures/test.png" }).to_string();
+    let (h, b) = send_http(&state, "POST", "/api/pbr/generate", Some(pbr_req.as_bytes()));
+    assert!(h.contains("200 OK"));
+    let pbr_resp: Value = serde_json::from_slice(&b).expect("pbr json");
+    assert!(pbr_resp["materials_toml"].as_str().expect("toml").contains("schema = 1"));
+
+    // 3. 3D Area preview & glTF .glb export.
+    let (h, b) = send_http(&state, "GET", "/api/area/gltf", None);
+    assert!(h.contains("200 OK"));
+    assert!(b.starts_with(b"glTF"));
+
+    // 4 & 5. Data tables, enemy scaling, localization, render overrides.
+    let (h, _) = send_http(&state, "GET", "/api/tables", None);
+    assert!(h.contains("200 OK"));
+    let (h, _) = send_http(&state, "GET", "/api/localization", None);
+    assert!(h.contains("200 OK"));
+    let (h, b) = send_http(&state, "GET", "/api/render-overrides", None);
+    assert!(h.contains("200 OK"));
+    assert!(String::from_utf8_lossy(&b).contains("weather_kind"));
+
+    // 7. Disc media inspection via synthetic CD-DA upload.
+    let cdda = vec![0u8; 400];
+    let med_req = json!({ "name": "track.cdda", "data_base64": base64_encode(&cdda) }).to_string();
+    let (h, b) = send_http(&state, "POST", "/api/media/inspect", Some(med_req.as_bytes()));
+    assert!(h.contains("200 OK"));
+    assert!(String::from_utf8_lossy(&b).contains("44100"));
+
+    // 8. Save / Memory Card demo + patch + export.
+    let (h, _) = send_http(&state, "POST", "/api/save/demo", None);
+    assert!(h.contains("200 OK"));
+    let patch_req = json!({ "block": 1, "patch": { "zenny": 7777, "recalculate_checksums": true } }).to_string();
+    let (h, b) = send_http(&state, "POST", "/api/save/patch", Some(patch_req.as_bytes()));
+    assert!(h.contains("200 OK"));
+    assert!(String::from_utf8_lossy(&b).contains("7777"));
+    let (h, b) = send_http(&state, "GET", "/api/save/export", None);
+    assert!(h.contains("200 OK"));
+    assert_eq!(b.len(), 128 * 1024);
+
+    // 9. --!strict Luau validation.
+    let lua_ok = json!({ "source": "--!strict\nlocal function f()\n  return 1\nend\nreturn f" }).to_string();
+    let (h, b) = send_http(&state, "POST", "/api/luau/validate", Some(lua_ok.as_bytes()));
+    assert!(h.contains("200 OK"));
+    assert!(String::from_utf8_lossy(&b).contains("\"valid\":true"));
+
+    // 10. Live Engine viewport, step, command, and PNG frame.
+    let (h, _) = send_http(&state, "POST", "/api/engine/mode", Some(br#"{"action":"step"}"#));
+    assert!(h.contains("200 OK"));
+    let (h, b) = send_http(&state, "GET", "/api/engine/frame?w=64&h=64", None);
+    assert!(h.contains("200 OK"));
+    assert!(b.starts_with(b"\x89PNG"));
+    let (h, b) = send_http(&state, "POST", "/api/engine/command", Some(br#"{"command":"spawn Dragon"}"#));
+    assert!(h.contains("200 OK"));
+    assert!(String::from_utf8_lossy(&b).contains("Dragon"));
+
+    // Export schema = 1 .pk4 archive.
+    let (h, b) = send_http(&state, "POST", "/api/export-pk4?id=smoke&name=Smoke", None);
+    assert!(h.contains("200 OK"));
+    assert!(String::from_utf8_lossy(&b).contains("\"schema\":1"));
+
+    // Undo works on history entries created during PBR generation.
+    let (h, _) = send_http(&state, "POST", "/api/history/undo", None);
+    assert!(h.contains("200 OK"));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

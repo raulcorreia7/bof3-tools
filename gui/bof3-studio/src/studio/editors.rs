@@ -149,11 +149,60 @@ pub struct AtmosphereProfile {
     pub ao_strength: f64,
     pub rim_strength: f64,
     pub shadow_strength: f64,
+    #[serde(default = "default_weather_kind")]
+    pub weather_kind: String,
+    #[serde(default)]
+    pub weather_intensity: f64,
+    #[serde(default = "default_wind_direction")]
+    pub wind_direction_deg: f64,
+    #[serde(default)]
+    pub planar_reflection_strength: f64,
+    #[serde(default = "default_reflection_roughness")]
+    pub planar_reflection_roughness: f64,
+    #[serde(default = "default_contact_shadow_strength")]
+    pub contact_shadow_strength: f64,
+    #[serde(default = "default_contact_shadow_radius")]
+    pub contact_shadow_radius: f64,
+}
+
+fn default_weather_kind() -> String {
+    "clear".to_string()
+}
+
+fn default_wind_direction() -> f64 {
+    45.0
+}
+
+fn default_reflection_roughness() -> f64 {
+    0.25
+}
+
+fn default_contact_shadow_strength() -> f64 {
+    0.5
+}
+
+fn default_contact_shadow_radius() -> f64 {
+    0.35
 }
 
 impl Default for AtmosphereProfile {
     fn default() -> Self {
-        Self { fog_density: 0.0, fog_color_rgb: [0.65, 0.72, 0.85], solar_azimuth_deg: 135.0, daylight_phase: 0.5, ao_strength: 1.0, rim_strength: 1.0, shadow_strength: 1.0 }
+        Self {
+            fog_density: 0.0,
+            fog_color_rgb: [0.65, 0.72, 0.85],
+            solar_azimuth_deg: 135.0,
+            daylight_phase: 0.5,
+            ao_strength: 1.0,
+            rim_strength: 1.0,
+            shadow_strength: 1.0,
+            weather_kind: default_weather_kind(),
+            weather_intensity: 0.0,
+            wind_direction_deg: default_wind_direction(),
+            planar_reflection_strength: 0.0,
+            planar_reflection_roughness: default_reflection_roughness(),
+            contact_shadow_strength: default_contact_shadow_strength(),
+            contact_shadow_radius: default_contact_shadow_radius(),
+        }
     }
 }
 
@@ -219,6 +268,18 @@ impl RenderOverridesDoc {
         if (self.atmosphere.shadow_strength - def.atmosphere.shadow_strength).abs() > f64::EPSILON {
             diffs.push(format!("atmosphere.shadow_strength: {} -> {}", def.atmosphere.shadow_strength, self.atmosphere.shadow_strength));
         }
+        if self.atmosphere.weather_kind != def.atmosphere.weather_kind {
+            diffs.push(format!("atmosphere.weather_kind: {} -> {}", def.atmosphere.weather_kind, self.atmosphere.weather_kind));
+        }
+        if (self.atmosphere.weather_intensity - def.atmosphere.weather_intensity).abs() > f64::EPSILON {
+            diffs.push(format!("atmosphere.weather_intensity: {} -> {}", def.atmosphere.weather_intensity, self.atmosphere.weather_intensity));
+        }
+        if (self.atmosphere.planar_reflection_strength - def.atmosphere.planar_reflection_strength).abs() > f64::EPSILON {
+            diffs.push(format!("atmosphere.planar_reflection_strength: {} -> {}", def.atmosphere.planar_reflection_strength, self.atmosphere.planar_reflection_strength));
+        }
+        if (self.atmosphere.contact_shadow_strength - def.atmosphere.contact_shadow_strength).abs() > f64::EPSILON {
+            diffs.push(format!("atmosphere.contact_shadow_strength: {} -> {}", def.atmosphere.contact_shadow_strength, self.atmosphere.contact_shadow_strength));
+        }
         if !self.lights.is_empty() {
             diffs.push(format!("lights: 0 -> {} point emitters", self.lights.len()));
         }
@@ -272,9 +333,179 @@ impl EnemyScaleSpec {
         pairs.into_iter().filter(|(_, r, c)| (r - c).abs() > 1e-9).map(|(f, retail, custom)| EnemyScaleDiff { field: f.into(), retail, custom }).collect()
     }
 
+    pub fn validate(&self) -> Result<(), String> {
+        if self.schema != WORKSPACE_SCHEMA {
+            return Err(format!("unsupported enemy scaling schema {}; expected {WORKSPACE_SCHEMA}", self.schema));
+        }
+        if !(-99..=99).contains(&self.band_offset) {
+            return Err(format!("band_offset {} outside -99..=99", self.band_offset));
+        }
+        let checks = [
+            ("hp_scale", self.hp_scale),
+            ("ap_scale", self.ap_scale),
+            ("power_scale", self.power_scale),
+            ("defense_scale", self.defense_scale),
+            ("agility_scale", self.agility_scale),
+            ("intelligence_scale", self.intelligence_scale),
+            ("exp_scale", self.exp_scale),
+        ];
+        for (name, val) in checks {
+            if !val.is_finite() || val <= 0.0 || val > 1000.0 {
+                return Err(format!("{name} ({val}) must be finite and within (0, 1000]"));
+            }
+        }
+        Ok(())
+    }
+
     pub fn to_toml(&self) -> Result<String, String> {
+        self.validate()?;
         toml::to_string_pretty(self).map_err(|e| format!("serialize EnemyScaleSpec: {e}"))
     }
+}
+
+/// Lightweight offline validator for `--!strict` Luau scripts.
+///
+/// Checks the `--!strict` directive, balanced block keywords (`function`/`if`/`for`/`while`/`do`
+/// vs `end`, `repeat` vs `until`), and balanced delimiters (`()`, `{}`, `[]`) outside comments and
+/// quoted strings. Returns warnings on success or a descriptive syntax error.
+pub fn validate_strict_luau(source: &str) -> Result<Vec<String>, String> {
+    let mut warnings = Vec::new();
+    let first_line = source.lines().next().unwrap_or("").trim();
+    if first_line != "--!strict" {
+        warnings.push("missing `--!strict` directive on line 1".to_string());
+    }
+
+    let mut paren = 0i32;
+    let mut brace = 0i32;
+    let mut bracket = 0i32;
+    let mut block_depth = 0i32;
+    let mut repeat_depth = 0i32;
+
+    for (line_idx, raw_line) in source.lines().enumerate() {
+        let line_no = line_idx + 1;
+        let line = strip_luau_comment(raw_line);
+        let mut in_quote: Option<char> = None;
+        let mut escaped = false;
+        let mut word = String::new();
+
+        let flush_word = |w: &mut String, bd: &mut i32, rd: &mut i32| -> Result<(), String> {
+            if w.is_empty() {
+                return Ok(());
+            }
+            match w.as_str() {
+                "function" | "if" | "do" => *bd += 1,
+                "repeat" => *rd += 1,
+                "end" => {
+                    *bd -= 1;
+                    if *bd < 0 {
+                        return Err(format!("line {line_no}: unexpected `end` with no open block"));
+                    }
+                }
+                "until" => {
+                    *rd -= 1;
+                    if *rd < 0 {
+                        return Err(format!("line {line_no}: unexpected `until` with no matching `repeat`"));
+                    }
+                }
+                _ => {}
+            }
+            w.clear();
+            Ok(())
+        };
+
+        for ch in line.chars() {
+            if let Some(q) = in_quote {
+                if escaped {
+                    escaped = false;
+                } else if ch == '\\' {
+                    escaped = true;
+                } else if ch == q {
+                    in_quote = None;
+                }
+                continue;
+            }
+            if ch == '"' || ch == '\'' {
+                flush_word(&mut word, &mut block_depth, &mut repeat_depth)?;
+                in_quote = Some(ch);
+                continue;
+            }
+            if ch.is_ascii_alphanumeric() || ch == '_' {
+                word.push(ch);
+            } else {
+                flush_word(&mut word, &mut block_depth, &mut repeat_depth)?;
+                match ch {
+                    '(' => paren += 1,
+                    ')' => {
+                        paren -= 1;
+                        if paren < 0 {
+                            return Err(format!("line {line_no}: unmatched `)`"));
+                        }
+                    }
+                    '{' => brace += 1,
+                    '}' => {
+                        brace -= 1;
+                        if brace < 0 {
+                            return Err(format!("line {line_no}: unmatched `}}`"));
+                        }
+                    }
+                    '[' => bracket += 1,
+                    ']' => {
+                        bracket -= 1;
+                        if bracket < 0 {
+                            return Err(format!("line {line_no}: unmatched `]`"));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        flush_word(&mut word, &mut block_depth, &mut repeat_depth)?;
+        if in_quote.is_some() {
+            return Err(format!("line {line_no}: unterminated string literal"));
+        }
+    }
+
+    if paren != 0 {
+        return Err(format!("unbalanced parentheses (delta {paren})"));
+    }
+    if brace != 0 {
+        return Err(format!("unbalanced braces (delta {brace})"));
+    }
+    if bracket != 0 {
+        return Err(format!("unbalanced brackets (delta {bracket})"));
+    }
+    if block_depth != 0 {
+        return Err(format!("unclosed block keyword (`end` delta {block_depth})"));
+    }
+    if repeat_depth != 0 {
+        return Err(format!("unclosed `repeat` block (`until` delta {repeat_depth})"));
+    }
+    Ok(warnings)
+}
+
+fn strip_luau_comment(line: &str) -> &str {
+    let mut in_quote: Option<u8> = None;
+    let mut escaped = false;
+    let bytes = line.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if let Some(q) = in_quote {
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == q {
+                in_quote = None;
+            }
+        } else if b == b'"' || b == b'\'' {
+            in_quote = Some(b);
+        } else if b == b'-' && i + 1 < bytes.len() && bytes[i + 1] == b'-' {
+            return &line[..i];
+        }
+        i += 1;
+    }
+    line
 }
 
 /// Built-in `--!strict` Luau template generators for rapid mod scaffolding.
@@ -358,5 +589,27 @@ mod tests {
         assert!(file.ends_with(".luau"));
         assert!(src.starts_with("--!strict"));
         assert!(!diff.is_empty());
+        assert!(validate_strict_luau(&src).expect("valid luau").is_empty());
+        assert!(validate_strict_luau("local function broken()\n  return 1\n").is_err());
+        assert!(validate_strict_luau("return { a = 1 ").is_err());
+        assert!(EnemyScaleSpec { hp_scale: -1.0, ..EnemyScaleSpec::default() }.validate().is_err());
+
+        // Backwards compatibility: older render.toml without weather/reflection fields parses cleanly.
+        let legacy_toml = r#"
+schema = 1
+
+[atmosphere]
+fog_density = 0.1
+fog_color_rgb = [0.5, 0.5, 0.5]
+solar_azimuth_deg = 120.0
+daylight_phase = 0.5
+ao_strength = 1.0
+rim_strength = 1.0
+shadow_strength = 1.0
+"#;
+        let parsed = RenderOverridesDoc::from_toml(legacy_toml).expect("legacy parse");
+        assert_eq!(parsed.atmosphere.weather_kind, "clear");
+        assert_eq!(parsed.atmosphere.planar_reflection_strength, 0.0);
+        assert!((parsed.atmosphere.contact_shadow_strength - 0.5).abs() < f64::EPSILON);
     }
 }

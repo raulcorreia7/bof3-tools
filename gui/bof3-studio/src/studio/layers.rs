@@ -251,6 +251,19 @@ impl LayerStack {
         diffs
     }
 
+    /// Returns `(total_layers, enabled_layers, total_ops)` summary counts for UI badges.
+    pub fn summary_counts(&self) -> (usize, usize, usize) {
+        let total = self.layers.len();
+        let enabled = self.layers.iter().filter(|l| l.enabled).count();
+        let ops = self.layers.iter().map(|l| l.ops.len() + l.structured_docs.len()).sum();
+        (total, enabled, ops)
+    }
+
+    /// Serializes the effective layer diff against base as JSON.
+    pub fn diff_json(&self, ws: &Workspace) -> Result<String, String> {
+        serde_json::to_string_pretty(&self.diff_against_base(ws)).map_err(|e| format!("serialize layer diff: {e}"))
+    }
+
     /// Reads the winning blob bytes for `logical_path` from the content-addressed store.
     pub fn read_effective_bytes(&self, ws: &Workspace, logical_path: &str) -> Result<Vec<u8>, String> {
         let resolved = self.resolve_asset(ws, logical_path).ok_or_else(|| format!("asset not found in active layers: {logical_path}"))?;

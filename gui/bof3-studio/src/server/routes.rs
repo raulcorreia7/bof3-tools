@@ -1,0 +1,70 @@
+//! Central HTTP route dispatcher for BOF3 Studio.
+
+use std::net::TcpStream;
+
+use super::{HttpRequest, ServerState, api_assets, api_editors, api_engine, api_media, ui, write_error, write_response};
+
+pub(crate) fn dispatch(stream: &mut TcpStream, state: &ServerState, req: &HttpRequest) -> Result<(), String> {
+    match (req.method.as_str(), req.path.as_str()) {
+        // Embedded single-page Artist & Modder Studio UI.
+        ("GET", "/") | ("GET", "/index.html") => write_response(stream, "200 OK", "text/html; charset=utf-8", ui::render_index_html().as_bytes()),
+
+        // Catalog, deduplication, layers, history, workflows, export.
+        ("GET", "/api/stats") => api_assets::stats(stream, state),
+        ("GET", "/api/assets") => api_assets::list_assets(stream, state, &req.query),
+        ("GET", "/api/asset") => api_assets::get_asset(stream, state, &req.query),
+        ("GET", "/api/asset/hex") => api_assets::get_asset_hex(stream, state, &req.query),
+        ("GET", "/api/dedup") => api_assets::dedup_groups(stream, state),
+        ("GET", "/api/layers") => api_assets::get_layers(stream, state),
+        ("POST", "/api/layers") => api_assets::mutate_layers(stream, state, &req.body),
+        ("GET", "/api/history") => api_assets::get_history(stream, state),
+        ("POST", "/api/history/undo") => api_assets::history_undo(stream, state),
+        ("POST", "/api/history/redo") => api_assets::history_redo(stream, state),
+        ("GET", "/api/search") => api_assets::search(stream, state, &req.query),
+        ("GET", "/api/palette") => api_assets::palette(stream, &req.query),
+        ("GET", "/api/workflow") => api_assets::workflow(stream, &req.query),
+        ("POST", "/api/export-pk4") => api_assets::export_pk4_route(stream, state, &req.query),
+
+        // Structured editors: PBR/brightmap, textures, 3D area + glTF, tables, l10n, render, Luau.
+        ("GET", "/api/pbr/channels") => api_editors::pbr_channels(stream, state, &req.query),
+        ("POST", "/api/pbr/generate") => api_editors::pbr_generate(stream, state, &req.body),
+        ("POST", "/api/texture") => api_editors::save_texture(stream, state, &req.body),
+        ("GET", "/api/area/preview") => api_editors::area_preview(stream, state),
+        ("GET", "/api/area/gltf") => api_editors::area_gltf(stream),
+        ("GET", "/api/render-overrides") => api_editors::get_render_overrides(stream, state),
+        ("POST", "/api/render-overrides") => api_editors::save_render_overrides(stream, state, &req.body),
+        ("GET", "/api/tables") => api_editors::get_tables(stream, state),
+        ("POST", "/api/tables") => api_editors::save_tables(stream, state, &req.body),
+        ("GET", "/api/localization") => api_editors::get_localization(stream, state),
+        ("POST", "/api/localization") => api_editors::save_localization(stream, state, &req.body),
+        ("GET", "/api/enemy-scaling") => api_editors::get_enemy_scaling(stream, state),
+        ("POST", "/api/enemy-scaling") => api_editors::save_enemy_scaling(stream, state, &req.body),
+        ("GET", "/api/luau/template") => api_editors::luau_template_route(stream, &req.query),
+        ("POST", "/api/luau/validate") => api_editors::luau_validate_route(stream, &req.body),
+        ("POST", "/api/scaffold") => api_editors::scaffold_route(stream, state, &req.body),
+
+        // Disc media (XA / STR / CD-DA / WAV) and PS1 Memory Card save studio.
+        ("GET", "/api/media/list") => api_media::list_media(stream, state),
+        ("POST", "/api/media/inspect") => api_media::inspect_media(stream, state, &req.body),
+        ("POST", "/api/media/export-wav") => api_media::export_wav(stream, state, &req.body),
+        ("GET", "/api/save/status") => api_media::save_status(stream, state),
+        ("POST", "/api/save/load") => api_media::save_load(stream, state, &req.body),
+        ("POST", "/api/save/demo") => api_media::save_demo(stream, state),
+        ("GET", "/api/save/slot") => api_media::save_slot(stream, state, &req.query),
+        ("POST", "/api/save/patch") => api_media::save_patch(stream, state, &req.body),
+        ("GET", "/api/save/export") => api_media::save_export(stream, state),
+
+        // Live EngineHost viewport, ECS hierarchy/inspector, metrics, DevConsole.
+        ("GET", "/api/engine/status") => api_engine::status(stream, state),
+        ("POST", "/api/engine/mode") => api_engine::set_mode(stream, state, &req.body),
+        ("POST", "/api/engine/input") => api_engine::set_input(stream, state, &req.body),
+        ("GET", "/api/engine/frame") => api_engine::frame_png(stream, state, &req.query),
+        ("GET", "/api/engine/entities") => api_engine::list_entities(stream, state),
+        ("GET", "/api/engine/entity") => api_engine::get_entity(stream, state, &req.query),
+        ("POST", "/api/engine/entity") => api_engine::set_entity(stream, state, &req.body),
+        ("POST", "/api/engine/command") => api_engine::exec_command(stream, state, &req.body),
+        ("GET", "/api/engine/logs") => api_engine::drain_logs(stream, state),
+
+        _ => write_error(stream, "404 Not Found", &format!("no route for {} {}", req.method, req.path)),
+    }
+}
