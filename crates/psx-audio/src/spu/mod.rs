@@ -191,11 +191,13 @@ impl Spu {
     pub fn with_reverb_model(model: ReverbModel) -> Self {
         let mut reverb = Reverb::new(REVERB_AREA_START);
         reverb.set_model(model);
+        reverb.mark_work_clean();
         Self { ram: vec![0u8; RAM_SIZE].into_boxed_slice(), voices: core::array::from_fn(|_| Voice::idle()), main_left: 0, main_right: 0, reverb }
     }
 
     /// Copy `data` into SPU RAM at byte `address` (wraps at the end of RAM).
     pub fn upload(&mut self, address: u32, data: &[u8]) {
+        self.reverb.notify_ram_write(address, data.len());
         let mut at = address as usize % RAM_SIZE;
         for &byte in data {
             self.ram[at] = byte;
@@ -211,6 +213,7 @@ impl Spu {
 
     /// Sound RAM (512 KiB), writable.
     pub fn ram_mut(&mut self) -> &mut [u8] {
+        self.reverb.mark_ram_dirty();
         &mut self.ram
     }
 
@@ -452,20 +455,11 @@ impl Spu {
         }
     }
 
-    /// Render interleaved stereo into `out`; a trailing odd sample is left untouched.
-    pub fn render(&mut self, out: &mut [i16]) {
-        for frame in out.as_chunks_mut::<2>().0 {
-            let (left, right) = self.render_cd_frame([0; 2], false);
-            frame[0] = left;
-            frame[1] = right;
-        }
-    }
-
-    /// Render one 44.1 kHz frame with a stereo CD input after CD volume.
-    /// The CD signal joins the voices before main gain and optional reverb.
-    pub fn render_cd_frame(&mut self, cd: [i16; 2], reverb: bool) -> (i16, i16) {
-        let [mut dry_left, mut dry_right] = cd.map(i32::from);
-        let (mut send_left, mut send_right) = if reverb { (dry_left, dry_right) } else { (0, 0) };
+    fn mix_voices_frame(&mut self) -> (i32, i32, i32, i32) {
+        let mut dry_left = 0i32;
+        let mut dry_right = 0i32;
+        let mut send_left = 0i32;
+        let mut send_right = 0i32;
         for index in 0..VOICE_COUNT {
             if !self.voices[index].active() {
                 continue;
@@ -494,9 +488,100 @@ impl Spu {
             let step = u32::from(v.pitch).min(PITCH_MAX);
             v.counter += step;
         }
+        (dry_left, dry_right, send_left, send_right)
+    }
+
+    /// Render interleaved stereo into `out`; a trailing odd sample is left untouched.
+    pub fn render(&mut self, out: &mut [i16]) {
+        const BLOCK_FRAMES: usize = 64;
+        // Max bytes one voice can advance in a single 64-frame block at PITCH_MAX (4 samples/frame).
+        const VOICE_LOOKAHEAD_BYTES: u32 = 256;
+        let frames = out.as_chunks_mut::<2>().0;
+        let base = self.reverb.base();
+        let guard_start = base.saturating_sub(VOICE_LOOKAHEAD_BYTES);
+        let mut dry = [(0i32, 0i32); BLOCK_FRAMES];
+        let mut send = [(0i32, 0i32); BLOCK_FRAMES];
+        let mut rev = [(0i32, 0i32); BLOCK_FRAMES];
+        let main_left = i64::from(volume_value(self.main_left));
+        let main_right = i64::from(volume_value(self.main_right));
+
+        for chunk in frames.chunks_mut(BLOCK_FRAMES) {
+            let n = chunk.len();
+            if self.reverb.enabled && self.voices.iter().any(|v| v.active() && (v.address >= guard_start || v.repeat >= base)) {
+                for frame in chunk {
+                    let (left, right) = self.render_cd_frame([0; 2], false);
+                    frame[0] = left;
+                    frame[1] = right;
+                }
+                continue;
+            }
+            if self.active_voices() == 0 {
+                dry[..n].fill((0, 0));
+                send[..n].fill((0, 0));
+            } else {
+                for i in 0..n {
+                    let (dl, dr, sl, sr) = self.mix_voices_frame();
+                    dry[i] = (dl, dr);
+                    send[i] = (sl, sr);
+                }
+            }
+            self.reverb.process_block(&mut self.ram, &send[..n], &mut rev[..n]);
+            for i in 0..n {
+                let left = (i64::from(dry[i].0 + rev[i].0) * main_left) >> FRACTION_BITS;
+                let right = (i64::from(dry[i].1 + rev[i].1) * main_right) >> FRACTION_BITS;
+                chunk[i][0] = left.clamp(-0x8000, 0x7FFF) as i16;
+                chunk[i][1] = right.clamp(-0x8000, 0x7FFF) as i16;
+            }
+        }
+    }
+
+    /// Render one 44.1 kHz frame with a stereo CD input after CD volume.
+    /// The CD signal joins the voices before main gain and optional reverb.
+    pub fn render_cd_frame(&mut self, cd: [i16; 2], reverb: bool) -> (i16, i16) {
+        let [cd_left, cd_right] = cd.map(i32::from);
+        let (vl, vr, sl, sr) = self.mix_voices_frame();
+        let dry_left = cd_left + vl;
+        let dry_right = cd_right + vr;
+        let (send_left, send_right) = if reverb { (cd_left + sl, cd_right + sr) } else { (sl, sr) };
         let (rev_left, rev_right) = self.reverb.process(&mut self.ram, send_left, send_right);
         let left = (i64::from(dry_left + rev_left) * i64::from(volume_value(self.main_left))) >> FRACTION_BITS;
         let right = (i64::from(dry_right + rev_right) * i64::from(volume_value(self.main_right))) >> FRACTION_BITS;
         (left.clamp(-0x8000, 0x7FFF) as i16, right.clamp(-0x8000, 0x7FFF) as i16)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn make_spu(model: ReverbModel, base: u32, voice_start: u32) -> Spu {
+        let mut spu = Spu::with_reverb_model(model);
+        // Repeating ADPCM block with non-zero nibbles so voices emit signal and send to reverb.
+        let adpcm = [0x01, 0x07, 0x71, 0x17, 0x52, 0x25, 0x43, 0x34, 0x76, 0x67, 0x12, 0x21, 0x34, 0x43, 0x56, 0x65];
+        spu.upload(voice_start, &adpcm);
+        spu.set_main_volume(0x3FFF, 0x3FFF);
+        spu.configure_reverb(&REVERB_PRESETS[PRESET_ROOM], base, 0x4000, 0x3000);
+        spu.key_on(0, &VoiceSetup { start: voice_start, repeat: voice_start, pitch: PITCH_ONE as u16, adsr1: 0x00FF, adsr2: 0x1FC0, volume_left: 0x3000, volume_right: 0x2000, reverb_send: true });
+        spu
+    }
+
+    #[test]
+    fn render_matches_render_cd_frame_bit_exact() {
+        for model in [ReverbModel::Hardware, ReverbModel::Legacy] {
+            for (base, start) in [(REVERB_AREA_START, 0x1000), (0x73210, 0x1000), (0x70000, 0x6FF80)] {
+                let mut block = make_spu(model, base, start);
+                let mut single = make_spu(model, base, start);
+                let mut out_block = vec![0i16; 321];
+                let mut out_single = vec![0i16; 321];
+                block.render(&mut out_block);
+                for frame in out_single.as_chunks_mut::<2>().0 {
+                    let (l, r) = single.render_cd_frame([0; 2], false);
+                    frame[0] = l;
+                    frame[1] = r;
+                }
+                assert_eq!(out_block, out_single, "mismatch model={model:?} base={base:#x} start={start:#x}");
+                assert_eq!(block.ram(), single.ram(), "RAM mismatch model={model:?} base={base:#x} start={start:#x}");
+            }
+        }
     }
 }
