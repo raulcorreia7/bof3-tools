@@ -1,8 +1,8 @@
 //! C11 `editor_host` ABI v1 types, symbol tables, and optional dynamic loader.
 //!
 //! Resolves the 16 required ABI v1 symbols and optionally resolves the 5 additive
-//! bidirectional live-edit symbols via `dlsym` so older `libopenbof_editor_host`
-//! shared libraries continue to load without errors.
+//! bidirectional live-edit symbols plus the 7 additive runtime-control symbols via
+//! `dlsym` so older `libopenbof_editor_host` shared libraries continue to load cleanly.
 
 use std::path::Path;
 
@@ -32,6 +32,17 @@ pub const REQUIRED_EDITOR_HOST_SYMBOLS: [&str; 16] = [
 /// Optional additive live-edit C11 symbols resolved via `dlsym` when present.
 pub const OPTIONAL_LIVE_EDIT_SYMBOLS: [&str; 5] =
     ["openbof_editor_set_component_json", "openbof_editor_reload_asset", "openbof_editor_trigger_feedback_cue", "openbof_editor_list_subsystems", "openbof_editor_select_subsystem"];
+
+/// Optional additive runtime-control C11 symbols resolved via `dlsym` when present.
+pub const OPTIONAL_RUNTIME_CONTROL_SYMBOLS: [&str; 7] = [
+    "openbof_editor_exec_script",
+    "openbof_editor_spawn_entity",
+    "openbof_editor_destroy_entity",
+    "openbof_editor_load_scene",
+    "openbof_editor_get_state_json",
+    "openbof_editor_set_state_json",
+    "openbof_editor_set_time_scale",
+];
 
 pub const EDITOR_STATUS_OK: i32 = 0;
 pub const EDITOR_STATUS_INVALID_ARGUMENT: i32 = 1;
@@ -132,6 +143,28 @@ impl LiveEditCapabilities {
     }
 }
 
+/// Tracks which optional additive runtime-control symbols were exported by the loaded library.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct RuntimeControlCapabilities {
+    pub exec_script: bool,
+    pub spawn_entity: bool,
+    pub destroy_entity: bool,
+    pub load_scene: bool,
+    pub get_state_json: bool,
+    pub set_state_json: bool,
+    pub set_time_scale: bool,
+}
+
+impl RuntimeControlCapabilities {
+    pub const fn any(self) -> bool {
+        self.exec_script || self.spawn_entity || self.destroy_entity || self.load_scene || self.get_state_json || self.set_state_json || self.set_time_scale
+    }
+
+    pub const fn all(self) -> bool {
+        self.exec_script && self.spawn_entity && self.destroy_entity && self.load_scene && self.get_state_json && self.set_state_json && self.set_time_scale
+    }
+}
+
 #[cfg(unix)]
 struct EditorHostVTable {
     abi_version: unsafe extern "C" fn() -> u32,
@@ -156,6 +189,14 @@ struct EditorHostVTable {
     trigger_feedback_cue: Option<unsafe extern "C" fn(*mut core::ffi::c_void, *const core::ffi::c_char, f32, u32) -> i32>,
     list_subsystems: Option<unsafe extern "C" fn(*const core::ffi::c_void, *mut core::ffi::c_char, usize, *mut usize) -> i32>,
     select_subsystem: Option<unsafe extern "C" fn(*mut core::ffi::c_void, *const core::ffi::c_char, *const core::ffi::c_char) -> i32>,
+    // Optional additive runtime-control symbols (None on older ABI v1 libraries).
+    exec_script: Option<unsafe extern "C" fn(*mut core::ffi::c_void, *const core::ffi::c_char, *mut core::ffi::c_char, usize, *mut usize) -> i32>,
+    spawn_entity: Option<unsafe extern "C" fn(*mut core::ffi::c_void, *const core::ffi::c_char, *mut u64) -> i32>,
+    destroy_entity: Option<unsafe extern "C" fn(*mut core::ffi::c_void, u64) -> i32>,
+    load_scene: Option<unsafe extern "C" fn(*mut core::ffi::c_void, *const core::ffi::c_char) -> i32>,
+    get_state_json: Option<unsafe extern "C" fn(*const core::ffi::c_void, *const core::ffi::c_char, *mut core::ffi::c_char, usize, *mut usize) -> i32>,
+    set_state_json: Option<unsafe extern "C" fn(*mut core::ffi::c_void, *const core::ffi::c_char, *const core::ffi::c_char) -> i32>,
+    set_time_scale: Option<unsafe extern "C" fn(*mut core::ffi::c_void, f64) -> i32>,
 }
 
 #[cfg(unix)]
@@ -271,6 +312,16 @@ impl DynamicEditorLibrary {
                     .map(|p| core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*const c_void, *mut c_char, usize, *mut usize) -> i32>(p)),
                 select_subsystem: resolve_optional("openbof_editor_select_subsystem")
                     .map(|p| core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char) -> i32>(p)),
+                exec_script: resolve_optional("openbof_editor_exec_script")
+                    .map(|p| core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, *const c_char, *mut c_char, usize, *mut usize) -> i32>(p)),
+                spawn_entity: resolve_optional("openbof_editor_spawn_entity").map(|p| core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, *const c_char, *mut u64) -> i32>(p)),
+                destroy_entity: resolve_optional("openbof_editor_destroy_entity").map(|p| core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, u64) -> i32>(p)),
+                load_scene: resolve_optional("openbof_editor_load_scene").map(|p| core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, *const c_char) -> i32>(p)),
+                get_state_json: resolve_optional("openbof_editor_get_state_json")
+                    .map(|p| core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*const c_void, *const c_char, *mut c_char, usize, *mut usize) -> i32>(p)),
+                set_state_json: resolve_optional("openbof_editor_set_state_json")
+                    .map(|p| core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char) -> i32>(p)),
+                set_time_scale: resolve_optional("openbof_editor_set_time_scale").map(|p| core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, f64) -> i32>(p)),
             }
         };
 
@@ -317,6 +368,25 @@ impl DynamicEditorLibrary {
     #[cfg(not(unix))]
     pub fn live_edit_capabilities(&self) -> LiveEditCapabilities {
         LiveEditCapabilities::default()
+    }
+
+    #[cfg(unix)]
+    pub fn runtime_control_capabilities(&self) -> RuntimeControlCapabilities {
+        let Some(vt) = &self.vt else { return RuntimeControlCapabilities::default() };
+        RuntimeControlCapabilities {
+            exec_script: vt.exec_script.is_some(),
+            spawn_entity: vt.spawn_entity.is_some(),
+            destroy_entity: vt.destroy_entity.is_some(),
+            load_scene: vt.load_scene.is_some(),
+            get_state_json: vt.get_state_json.is_some(),
+            set_state_json: vt.set_state_json.is_some(),
+            set_time_scale: vt.set_time_scale.is_some(),
+        }
+    }
+
+    #[cfg(not(unix))]
+    pub fn runtime_control_capabilities(&self) -> RuntimeControlCapabilities {
+        RuntimeControlCapabilities::default()
     }
 
     #[cfg(unix)]
@@ -519,6 +589,91 @@ impl DynamicEditorLibrary {
         }
         Ok(())
     }
+
+    #[cfg(unix)]
+    pub fn exec_script(&mut self, luau_source: &str) -> Result<String, String> {
+        let vt = self.vt.as_ref().ok_or_else(|| "editor host not loaded".to_string())?;
+        let func = vt.exec_script.ok_or_else(|| "openbof_editor_exec_script not supported by loaded editor_host library".to_string())?;
+        let c_src = std::ffi::CString::new(luau_source).map_err(|_| "invalid Luau source".to_string())?;
+        let host_ptr = self.host_ptr;
+        // SAFETY: `host_ptr` and `c_src` remain live for the duration of the call.
+        read_c_query_string(|buf, cap, written| unsafe { func(host_ptr, c_src.as_ptr(), buf, cap, written) }, "openbof_editor_exec_script")
+    }
+
+    #[cfg(unix)]
+    pub fn spawn_entity(&mut self, prefab_json: &str) -> Result<u64, String> {
+        let vt = self.vt.as_ref().ok_or_else(|| "editor host not loaded".to_string())?;
+        let func = vt.spawn_entity.ok_or_else(|| "openbof_editor_spawn_entity not supported by loaded editor_host library".to_string())?;
+        let c_prefab = std::ffi::CString::new(prefab_json).map_err(|_| "invalid prefab JSON".to_string())?;
+        let mut out_id: u64 = 0;
+        // SAFETY: `host_ptr`, `c_prefab`, and `out_id` are valid.
+        let rc = unsafe { func(self.host_ptr, c_prefab.as_ptr(), &mut out_id) };
+        if rc != EDITOR_STATUS_OK {
+            return Err(format!("openbof_editor_spawn_entity failed with status {rc}"));
+        }
+        Ok(out_id)
+    }
+
+    #[cfg(unix)]
+    pub fn destroy_entity(&mut self, entity_id: u64) -> Result<(), String> {
+        let vt = self.vt.as_ref().ok_or_else(|| "editor host not loaded".to_string())?;
+        let func = vt.destroy_entity.ok_or_else(|| "openbof_editor_destroy_entity not supported by loaded editor_host library".to_string())?;
+        // SAFETY: `host_ptr` is valid.
+        let rc = unsafe { func(self.host_ptr, entity_id) };
+        if rc != EDITOR_STATUS_OK {
+            return Err(format!("openbof_editor_destroy_entity failed with status {rc}"));
+        }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    pub fn load_scene(&mut self, scene_spec_json: &str) -> Result<(), String> {
+        let vt = self.vt.as_ref().ok_or_else(|| "editor host not loaded".to_string())?;
+        let func = vt.load_scene.ok_or_else(|| "openbof_editor_load_scene not supported by loaded editor_host library".to_string())?;
+        let c_spec = std::ffi::CString::new(scene_spec_json).map_err(|_| "invalid scene spec JSON".to_string())?;
+        // SAFETY: `host_ptr` and `c_spec` are valid.
+        let rc = unsafe { func(self.host_ptr, c_spec.as_ptr()) };
+        if rc != EDITOR_STATUS_OK {
+            return Err(format!("openbof_editor_load_scene failed with status {rc}"));
+        }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    pub fn get_state_json(&self, domain: &str) -> Result<String, String> {
+        let vt = self.vt.as_ref().ok_or_else(|| "editor host not loaded".to_string())?;
+        let func = vt.get_state_json.ok_or_else(|| "openbof_editor_get_state_json not supported by loaded editor_host library".to_string())?;
+        let c_domain = std::ffi::CString::new(domain).map_err(|_| "invalid state domain".to_string())?;
+        let host_ptr = self.host_ptr;
+        // SAFETY: `host_ptr` and `c_domain` remain live for the duration of the call.
+        read_c_query_string(|buf, cap, written| unsafe { func(host_ptr, c_domain.as_ptr(), buf, cap, written) }, "openbof_editor_get_state_json")
+    }
+
+    #[cfg(unix)]
+    pub fn set_state_json(&mut self, domain: &str, patch_json: &str) -> Result<(), String> {
+        let vt = self.vt.as_ref().ok_or_else(|| "editor host not loaded".to_string())?;
+        let func = vt.set_state_json.ok_or_else(|| "openbof_editor_set_state_json not supported by loaded editor_host library".to_string())?;
+        let c_domain = std::ffi::CString::new(domain).map_err(|_| "invalid state domain".to_string())?;
+        let c_patch = std::ffi::CString::new(patch_json).map_err(|_| "invalid state patch JSON".to_string())?;
+        // SAFETY: `host_ptr`, `c_domain`, and `c_patch` are valid.
+        let rc = unsafe { func(self.host_ptr, c_domain.as_ptr(), c_patch.as_ptr()) };
+        if rc != EDITOR_STATUS_OK {
+            return Err(format!("openbof_editor_set_state_json failed with status {rc}"));
+        }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    pub fn set_time_scale(&mut self, time_scale: f64) -> Result<(), String> {
+        let vt = self.vt.as_ref().ok_or_else(|| "editor host not loaded".to_string())?;
+        let func = vt.set_time_scale.ok_or_else(|| "openbof_editor_set_time_scale not supported by loaded editor_host library".to_string())?;
+        // SAFETY: `host_ptr` is valid.
+        let rc = unsafe { func(self.host_ptr, time_scale) };
+        if rc != EDITOR_STATUS_OK {
+            return Err(format!("openbof_editor_set_time_scale failed with status {rc}"));
+        }
+        Ok(())
+    }
 }
 
 #[cfg(unix)]
@@ -583,6 +738,18 @@ mod tests {
         let caps = LiveEditCapabilities::default();
         assert!(!caps.any());
         assert!(!caps.all());
+
+        assert_eq!(OPTIONAL_RUNTIME_CONTROL_SYMBOLS.len(), 7);
+        assert!(OPTIONAL_RUNTIME_CONTROL_SYMBOLS.contains(&"openbof_editor_exec_script"));
+        assert!(OPTIONAL_RUNTIME_CONTROL_SYMBOLS.contains(&"openbof_editor_spawn_entity"));
+        assert!(OPTIONAL_RUNTIME_CONTROL_SYMBOLS.contains(&"openbof_editor_destroy_entity"));
+        assert!(OPTIONAL_RUNTIME_CONTROL_SYMBOLS.contains(&"openbof_editor_load_scene"));
+        assert!(OPTIONAL_RUNTIME_CONTROL_SYMBOLS.contains(&"openbof_editor_get_state_json"));
+        assert!(OPTIONAL_RUNTIME_CONTROL_SYMBOLS.contains(&"openbof_editor_set_state_json"));
+        assert!(OPTIONAL_RUNTIME_CONTROL_SYMBOLS.contains(&"openbof_editor_set_time_scale"));
+        let rcaps = RuntimeControlCapabilities::default();
+        assert!(!rcaps.any());
+        assert!(!rcaps.all());
     }
 
     #[cfg(unix)]
@@ -613,5 +780,18 @@ mod tests {
         assert!(subs_after.contains(r#""active":"sdl_gpu""#));
         let logs = lib.drain_logs().expect("drain logs");
         assert!(logs.contains("battle.hit"));
+
+        if lib.runtime_control_capabilities().all() {
+            let sid = lib.spawn_entity(r#"{"name":"TestSlime","kind":"enemy"}"#).expect("spawn_entity");
+            assert_ne!(sid, entity_id);
+            lib.destroy_entity(sid).expect("destroy_entity");
+            lib.set_time_scale(2.0).expect("set_time_scale");
+            let state = lib.get_state_json("party").expect("get_state_json");
+            assert!(!state.is_empty());
+            lib.set_state_json("atmosphere", r#"{"fog_density":0.1}"#).expect("set_state_json");
+            lib.load_scene(r#"{"mode":"field","area_id":1}"#).expect("load_scene");
+            let out = lib.exec_script("return 1 + 1").expect("exec_script");
+            assert!(!out.is_empty());
+        }
     }
 }

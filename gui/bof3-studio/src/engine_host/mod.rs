@@ -19,8 +19,8 @@ use std::path::PathBuf;
 use crate::pack::PackOptions;
 
 pub use abi::{
-    EDITOR_HOST_ABI_VERSION, EDITOR_HOST_OPTIONAL_LIVE_EDIT_SYMBOLS, EDITOR_HOST_SYMBOLS, EditorHostConfigC, EditorHostInputC, EditorHostMetricsC, EngineHost, HostInputState, HostMetrics,
-    LiveEditCapabilities, LogEntry, LogLevel, PlayMode,
+    EDITOR_HOST_ABI_VERSION, EDITOR_HOST_OPTIONAL_LIVE_EDIT_SYMBOLS, EDITOR_HOST_OPTIONAL_RUNTIME_SYMBOLS, EDITOR_HOST_SYMBOLS, ENGINE_STATE_DOMAINS, EditorHostConfigC, EditorHostInputC,
+    EditorHostMetricsC, EngineHost, HostInputState, HostMetrics, LiveEditCapabilities, LogEntry, LogLevel, PlayMode, RuntimeControlCapabilities,
 };
 pub use dynamic::DynamicEditorHost;
 pub use external::ExternalDevProcessHost;
@@ -141,6 +141,25 @@ mod tests {
         assert!(metrics.frame_index >= 2);
         let mut logs = Vec::new();
         host.drain_logs(&mut logs);
+
+        let (_live_caps, rt_caps) = host.capabilities();
+        if rt_caps.spawn_entity && rt_caps.destroy_entity && rt_caps.set_time_scale && rt_caps.get_state_json && rt_caps.set_state_json && rt_caps.load_scene && rt_caps.exec_script {
+            for domain in ENGINE_STATE_DOMAINS {
+                let st = host.get_state_json(domain).expect("live get_state_json");
+                assert!(st.starts_with('{'), "live domain {domain} returned non-object: {st}");
+            }
+            host.set_state_json("atmosphere", r#"{"fog_density":0.2}"#).expect("live set_state_json");
+            let sid = host.spawn_entity(r#"{"name":"LiveSlime","components":{"Transform":{"position":[1,2,3]}}}"#).expect("live spawn_entity");
+            let ent = host.get_entity_json(sid).expect("live get_entity_json spawned");
+            assert!(ent.contains("\"components\"") && ent.contains("Transform"), "unexpected spawned entity JSON: {ent}");
+            host.destroy_entity(sid).expect("live destroy_entity");
+            assert!(host.destroy_entity(sid).is_err(), "expected double-destroy to fail");
+            host.set_time_scale(2.0).expect("live set_time_scale");
+            host.load_scene(r#"{"mode":"field","area_id":1}"#).expect("live load_scene");
+            let script_out = host.exec_script("return 1 + 2").expect("live exec_script");
+            assert!(script_out.contains("\"ok\":true"), "unexpected script output: {script_out}");
+        }
+
         host.set_mode(PlayMode::Stopped).expect("return to edit");
     }
 
@@ -221,6 +240,43 @@ mod tests {
         host.drain_logs(&mut logs);
         assert!(logs.iter().any(|l| l.message.contains("battle.hit")));
         assert!(logs.iter().any(|l| l.message.contains("sdl_gpu")));
+    }
+
+    #[test]
+    fn mock_host_runtime_control_domains_scene_and_scripts_round_trip() {
+        assert_eq!(EDITOR_HOST_OPTIONAL_RUNTIME_SYMBOLS.len(), 7);
+        assert_eq!(ENGINE_STATE_DOMAINS.len(), 12);
+        let mut host = MockEngineHost::new();
+
+        // All 12 state domains are readable and patchable.
+        for domain in ENGINE_STATE_DOMAINS {
+            let txt = host.get_state_json(domain).expect("get domain");
+            assert!(txt.starts_with('{'), "domain {domain} should return JSON object");
+        }
+        host.set_state_json("party", r#"{"zenny":9999}"#).expect("patch party");
+        assert!(host.get_state_json("party").expect("party").contains("9999"));
+        host.set_state_json("atmosphere", r#"{"weather_kind":"rain","weather_intensity":0.8}"#).expect("patch atmo");
+        assert!(host.set_state_json("missing", "{}").is_err());
+
+        // Spawn, inspect, render, destroy.
+        let sid = host.spawn_entity(r#"{"name":"Slime","kind":"enemy","x":12,"y":4}"#).expect("spawn");
+        assert!(host.get_entity_json(sid).expect("get spawned").contains("Slime"));
+        host.load_scene(r#"{"mode":"battle","scene":"test_battle","encounter_id":12}"#).expect("load battle");
+        assert!(host.get_state_json("battle").expect("battle").contains("\"active\": true"));
+        let mut rgba = vec![0u8; 64 * 64 * 4];
+        host.render_rgba(64, 64, &mut rgba).expect("render battle");
+        host.destroy_entity(sid).expect("destroy");
+        assert!(host.destroy_entity(sid).is_err());
+
+        // Time scale bounds and script execution.
+        assert!(host.set_time_scale(0.1).is_err());
+        assert!(host.set_time_scale(8.0).is_err());
+        host.set_time_scale(2.0).expect("set 2x");
+        assert!((host.time_scale() - 2.0).abs() < f64::EPSILON);
+
+        let out = host.exec_script("--!strict\nprint(\"ok\")\nreturn 42").expect("exec script");
+        assert!(out.contains("42"));
+        assert!(host.exec_script("function broken(").is_err());
     }
 
     #[test]

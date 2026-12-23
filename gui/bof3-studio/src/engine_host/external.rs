@@ -8,7 +8,7 @@ use crate::pack::{PackOptions, SyncReport, sync_to_dev_mods_dir};
 use crate::studio::layers::LayerStack;
 use crate::workspace::Workspace;
 
-use super::abi::{EngineHost, HostInputState, HostMetrics, LogEntry, LogLevel, PlayMode};
+use super::abi::{EngineHost, HostInputState, HostMetrics, LiveEditCapabilities, LogEntry, LogLevel, PlayMode, RuntimeControlCapabilities};
 
 /// Launches an external Dev-Mode executable and hot-reloads by syncing layered mod outputs.
 pub struct ExternalDevProcessHost {
@@ -19,13 +19,14 @@ pub struct ExternalDevProcessHost {
     options: PackOptions,
     child: Option<Child>,
     mode: PlayMode,
+    time_scale: f64,
     metrics: HostMetrics,
     logs: VecDeque<LogEntry>,
 }
 
 impl ExternalDevProcessHost {
     pub fn new(executable: PathBuf, extra_args: Vec<String>, workspace_root: PathBuf, mods_root: PathBuf, options: PackOptions) -> Self {
-        Self { executable, extra_args, workspace_root, mods_root, options, child: None, mode: PlayMode::Stopped, metrics: HostMetrics::new(), logs: VecDeque::with_capacity(64) }
+        Self { executable, extra_args, workspace_root, mods_root, options, child: None, mode: PlayMode::Stopped, time_scale: 1.0, metrics: HostMetrics::new(), logs: VecDeque::with_capacity(64) }
     }
 
     pub fn sync_layers(&mut self, ws: &Workspace, stack: &LayerStack) -> Result<SyncReport, String> {
@@ -151,5 +152,46 @@ impl EngineHost for ExternalDevProcessHost {
 
     fn select_subsystem(&mut self, kind: &str, backend_name: &str) -> Result<(), String> {
         Err(format!("subsystem switching ({kind} -> {backend_name}) requires an in-process editor_host library"))
+    }
+
+    fn exec_script(&mut self, _luau_source: &str) -> Result<String, String> {
+        Err("live Luau script execution requires an in-process editor_host library".to_string())
+    }
+
+    fn spawn_entity(&mut self, _prefab_json: &str) -> Result<u64, String> {
+        Err("entity spawning requires an in-process editor_host library".to_string())
+    }
+
+    fn destroy_entity(&mut self, entity_id: u64) -> Result<(), String> {
+        Err(format!("entity destruction (id {entity_id}) requires an in-process editor_host library"))
+    }
+
+    fn load_scene(&mut self, _scene_spec_json: &str) -> Result<(), String> {
+        Err("scene warping requires an in-process editor_host library".to_string())
+    }
+
+    fn get_state_json(&self, domain: &str) -> Result<String, String> {
+        Err(format!("runtime state inspection ({domain}) requires an in-process editor_host library"))
+    }
+
+    fn set_state_json(&mut self, domain: &str, _patch_json: &str) -> Result<(), String> {
+        Err(format!("runtime state mutation ({domain}) requires an in-process editor_host library"))
+    }
+
+    fn set_time_scale(&mut self, time_scale: f64) -> Result<(), String> {
+        if !time_scale.is_finite() || !(0.25..=4.0).contains(&time_scale) {
+            return Err(format!("time_scale ({time_scale}) must be within [0.25, 4.0]"));
+        }
+        self.time_scale = time_scale;
+        self.logs.push_back(LogEntry { level: LogLevel::Info, message: format!("requested external time_scale={time_scale:.2}x") });
+        Ok(())
+    }
+
+    fn time_scale(&self) -> f64 {
+        self.time_scale
+    }
+
+    fn capabilities(&self) -> (LiveEditCapabilities, RuntimeControlCapabilities) {
+        (LiveEditCapabilities::default(), RuntimeControlCapabilities { set_time_scale: true, ..RuntimeControlCapabilities::default() })
     }
 }
