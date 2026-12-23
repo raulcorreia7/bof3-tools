@@ -134,7 +134,7 @@ $('inv-save').onclick=async()=>{
   }catch(err){$('inv-status').textContent=String(err);}
 };
 
-const SIM_COLORS={classic:'#8f9db5',balanced:'#55c488',dynamic:'#4fb7d9',tactical:'#e6b856',overdrive:'#e06c75'};
+const SIM_COLORS={classic:'#8f9db5',balanced:'#55c488',dynamic:'#4fb7d9',tactical:'#e6b856',overdrive:'#e06c75',glass_cannon:'#ff8f66',arcane_surge:'#b682f2',iron_vanguard:'#6fa8dc',chaos_trial:'#e86fb7'};
 async function runScalingSim(){
   $('sim-dt-val').textContent=$('sim-dt').value;
   const body={

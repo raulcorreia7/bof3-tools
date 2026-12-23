@@ -278,6 +278,10 @@ label.chk{display:inline-flex;align-items:center;gap:4px;font-size:11px;color:va
               <option value="dynamic">Dynamic</option>
               <option value="tactical">Tactical</option>
               <option value="overdrive">Overdrive</option>
+              <option value="glass_cannon">Glass Cannon</option>
+              <option value="arcane_surge">Arcane Surge</option>
+              <option value="iron_vanguard">Iron Vanguard</option>
+              <option value="chaos_trial">Chaos Trial</option>
             </select>
           </label>
           <label class="muted">Encounter Tier
