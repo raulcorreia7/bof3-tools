@@ -7,6 +7,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.5.2] - 2026-12-23
+
+### Changed
+
+- **Scaling Simulator**
+  - Synced all 9 curve profiles (`Classic` through `ChaosTrial`) in
+    `gui/bof3-studio/src/studio/scaling_sim.rs` with `bof3-enhanced` 0.8.0.
+- **Releases**
+  - Expanded `.github/workflows/release.yml` to build and package `bof3` and `bof3-edit` release
+    archives for Linux x86_64, Windows x86_64, and macOS arm64 (`macos-latest`) with SHA-256
+    manifests.
+
 ## [1.5.1] - 2026-12-23
 
 ### Fixed
@@ -210,4 +222,5 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 [1.4.0]: https://github.com/raulcorreia7/bof3-tools/compare/v1.3.0...v1.4.0
 [1.5.0]: https://github.com/raulcorreia7/bof3-tools/compare/v1.4.0...v1.5.0
 [1.5.1]: https://github.com/raulcorreia7/bof3-tools/compare/v1.5.0...v1.5.1
-[unreleased]: https://github.com/raulcorreia7/bof3-tools/compare/v1.5.1...HEAD
+[1.5.2]: https://github.com/raulcorreia7/bof3-tools/compare/v1.5.1...v1.5.2
+[unreleased]: https://github.com/raulcorreia7/bof3-tools/compare/v1.5.2...HEAD
