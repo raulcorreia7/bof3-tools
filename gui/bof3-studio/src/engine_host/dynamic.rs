@@ -2,19 +2,22 @@
 //!
 //! Enabled behind `--features editor-ffi` on Unix targets so the default build carries zero
 //! `unsafe` code and zero mandatory C++ dependencies. Delegates loading and optional `dlsym`
-//! resolution for the 5 additive live-edit symbols to `bof3-openbof-ffi`.
+//! resolution for the 5 additive live-edit symbols and 7 additive runtime-control symbols to
+//! `bof3-openbof-ffi`.
 
 use std::path::Path;
 
 use super::abi::PlayMode;
 #[cfg(all(feature = "editor-ffi", unix))]
-use super::abi::{EditorHostConfigC, EngineHost, HostInputState, HostMetrics, LiveEditCapabilities, LogEntry, LogLevel};
+use super::abi::{EditorHostConfigC, EngineHost, HostInputState, HostMetrics, LiveEditCapabilities, LogEntry, LogLevel, RuntimeControlCapabilities};
 #[cfg(all(feature = "editor-ffi", unix))]
 use bof3_openbof_ffi::editor_host::{DynamicEditorLibrary, EDITOR_RELOAD_ALL, OpenbofEditorConfig, OpenbofEditorInput};
 
 /// Optional dynamic loader for a C11 `editor_host` ABI v1 shared library.
 pub struct DynamicEditorHost {
     mode: PlayMode,
+    #[cfg(all(feature = "editor-ffi", unix))]
+    time_scale: f64,
     #[cfg(all(feature = "editor-ffi", unix))]
     lib: DynamicEditorLibrary,
 }
@@ -46,7 +49,7 @@ impl DynamicEditorHost {
             fixed_dt_sec: config.fixed_dt_sec,
         };
         let lib = DynamicEditorLibrary::load_with_config(path, &mapped)?;
-        Ok(Self { mode: PlayMode::Stopped, lib })
+        Ok(Self { mode: PlayMode::Stopped, time_scale: 1.0, lib })
     }
 
     #[cfg(all(feature = "editor-ffi", unix))]
@@ -58,6 +61,20 @@ impl DynamicEditorHost {
             trigger_feedback_cue: caps.trigger_feedback_cue,
             list_subsystems: caps.list_subsystems,
             select_subsystem: caps.select_subsystem,
+        }
+    }
+
+    #[cfg(all(feature = "editor-ffi", unix))]
+    pub fn runtime_control_capabilities(&self) -> RuntimeControlCapabilities {
+        let caps = self.lib.runtime_control_capabilities();
+        RuntimeControlCapabilities {
+            exec_script: caps.exec_script,
+            spawn_entity: caps.spawn_entity,
+            destroy_entity: caps.destroy_entity,
+            load_scene: caps.load_scene,
+            get_state_json: caps.get_state_json,
+            set_state_json: caps.set_state_json,
+            set_time_scale: caps.set_time_scale,
         }
     }
 
@@ -168,5 +185,46 @@ impl EngineHost for DynamicEditorHost {
 
     fn select_subsystem(&mut self, kind: &str, backend_name: &str) -> Result<(), String> {
         self.lib.select_subsystem(kind, backend_name)
+    }
+
+    fn exec_script(&mut self, luau_source: &str) -> Result<String, String> {
+        self.lib.exec_script(luau_source)
+    }
+
+    fn spawn_entity(&mut self, prefab_json: &str) -> Result<u64, String> {
+        self.lib.spawn_entity(prefab_json)
+    }
+
+    fn destroy_entity(&mut self, entity_id: u64) -> Result<(), String> {
+        self.lib.destroy_entity(entity_id)
+    }
+
+    fn load_scene(&mut self, scene_spec_json: &str) -> Result<(), String> {
+        self.lib.load_scene(scene_spec_json)
+    }
+
+    fn get_state_json(&self, domain: &str) -> Result<String, String> {
+        self.lib.get_state_json(domain)
+    }
+
+    fn set_state_json(&mut self, domain: &str, patch_json: &str) -> Result<(), String> {
+        self.lib.set_state_json(domain, patch_json)
+    }
+
+    fn set_time_scale(&mut self, time_scale: f64) -> Result<(), String> {
+        if !time_scale.is_finite() || !(0.25..=4.0).contains(&time_scale) {
+            return Err(format!("time_scale ({time_scale}) must be within [0.25, 4.0]"));
+        }
+        self.lib.set_time_scale(time_scale)?;
+        self.time_scale = time_scale;
+        Ok(())
+    }
+
+    fn time_scale(&self) -> f64 {
+        self.time_scale
+    }
+
+    fn capabilities(&self) -> (LiveEditCapabilities, RuntimeControlCapabilities) {
+        (self.live_edit_capabilities(), self.runtime_control_capabilities())
     }
 }

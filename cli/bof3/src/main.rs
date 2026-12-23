@@ -18,6 +18,7 @@ mod openbof_verify;
 mod save;
 #[cfg(feature = "assets")]
 mod text;
+mod update;
 
 use std::process::ExitCode;
 
@@ -56,6 +57,9 @@ enum Command {
     #[cfg(feature = "openbof-ffi")]
     #[command(subcommand)]
     OpenbofVerify(openbof_verify::Command),
+    /// Check for newer releases on the selected channel.
+    #[command(subcommand)]
+    Update(update::UpdateCommand),
 }
 
 fn main() -> ExitCode {
@@ -78,6 +82,7 @@ fn main() -> ExitCode {
         Command::Save(command) => exit("save", save::run(command)),
         #[cfg(feature = "openbof-ffi")]
         Command::OpenbofVerify(command) => exit("openbof-verify", openbof_verify::run(command)),
+        Command::Update(command) => exit("update", update::run(command)),
     }
 }
 

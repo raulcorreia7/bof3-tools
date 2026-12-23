@@ -10,11 +10,13 @@ mod api_editors;
 mod api_engine;
 mod api_media;
 mod api_substitutions;
+mod api_update;
 mod routes;
 #[cfg(test)]
 mod tests;
 mod ui;
 mod ui_script;
+mod ui_systems_js;
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};

@@ -2,7 +2,7 @@
 
 use std::net::TcpStream;
 
-use super::{HttpRequest, ServerState, api_assets, api_editors, api_engine, api_media, api_substitutions, ui, write_error, write_response};
+use super::{HttpRequest, ServerState, api_assets, api_editors, api_engine, api_media, api_substitutions, api_update, ui, write_error, write_response};
 
 pub(crate) fn dispatch(stream: &mut TcpStream, state: &ServerState, req: &HttpRequest) -> Result<(), String> {
     match (req.method.as_str(), req.path.as_str()) {
@@ -39,6 +39,9 @@ pub(crate) fn dispatch(stream: &mut TcpStream, state: &ServerState, req: &HttpRe
         ("POST", "/api/localization") => api_editors::save_localization(stream, state, &req.body),
         ("GET", "/api/enemy-scaling") => api_editors::get_enemy_scaling(stream, state),
         ("POST", "/api/enemy-scaling") => api_editors::save_enemy_scaling(stream, state, &req.body),
+        ("POST", "/api/scaling/simulate") => api_editors::scaling_simulate(stream, &req.body),
+        ("POST", "/api/l10n/validate") => api_editors::l10n_validate(stream, &req.body),
+        ("POST", "/api/l10n/export-pk4") => api_editors::l10n_export_pk4(stream, state, &req.body),
         ("GET", "/api/luau/template") => api_editors::luau_template_route(stream, &req.query),
         ("POST", "/api/luau/validate") => api_editors::luau_validate_route(stream, &req.body),
         ("POST", "/api/scaffold") => api_editors::scaffold_route(stream, state, &req.body),
@@ -69,6 +72,18 @@ pub(crate) fn dispatch(stream: &mut TcpStream, state: &ServerState, req: &HttpRe
         ("POST", "/api/engine/subsystem") => api_engine::select_subsystem(stream, state, &req.body),
         ("POST", "/api/engine/command") => api_engine::exec_command(stream, state, &req.body),
         ("GET", "/api/engine/logs") => api_engine::drain_logs(stream, state),
+        ("GET", "/api/engine/state") => api_engine::get_state(stream, state, &req.query),
+        ("POST", "/api/engine/state") => api_engine::set_state(stream, state, &req.body),
+        ("POST", "/api/engine/scene") => api_engine::load_scene(stream, state, &req.body),
+        ("POST", "/api/engine/script") => api_engine::exec_script(stream, state, &req.body),
+        ("POST", "/api/engine/entity/spawn") => api_engine::spawn_entity(stream, state, &req.body),
+        ("POST", "/api/engine/entity/destroy") => api_engine::destroy_entity(stream, state, &req.body),
+        ("POST", "/api/engine/entity/duplicate") => api_engine::duplicate_entity(stream, state, &req.body),
+        ("POST", "/api/engine/time-scale") => api_engine::set_time_scale(stream, state, &req.body),
+
+        // Update status and check routes.
+        ("GET", "/api/update/status") => api_update::status(stream),
+        ("POST", "/api/update/check") => api_update::check(stream, &req.body),
 
         // Modern replacements, standalone workspace mode, dev/ live sync, .pk4 v2, RML, Save v2.
         ("GET", "/api/workspace/mode") => api_substitutions::workspace_mode(stream, state),

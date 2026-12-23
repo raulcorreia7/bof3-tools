@@ -29,6 +29,20 @@ pub const EDITOR_HOST_SYMBOLS: [&str; 16] = [
 pub const EDITOR_HOST_OPTIONAL_LIVE_EDIT_SYMBOLS: [&str; 5] =
     ["openbof_editor_set_component_json", "openbof_editor_reload_asset", "openbof_editor_trigger_feedback_cue", "openbof_editor_list_subsystems", "openbof_editor_select_subsystem"];
 
+/// Optional additive runtime-control C11 symbols resolved via `dlsym` when present.
+pub const EDITOR_HOST_OPTIONAL_RUNTIME_SYMBOLS: [&str; 7] = [
+    "openbof_editor_exec_script",
+    "openbof_editor_spawn_entity",
+    "openbof_editor_destroy_entity",
+    "openbof_editor_load_scene",
+    "openbof_editor_get_state_json",
+    "openbof_editor_set_state_json",
+    "openbof_editor_set_time_scale",
+];
+
+/// Supported runtime state domain names exposed by `EngineHost::get_state_json` / `set_state_json`.
+pub const ENGINE_STATE_DOMAINS: [&str; 12] = ["party", "battle", "inventory", "scaling", "atmosphere", "flags", "dialogue", "shop", "encounters", "camera", "audio", "locale"];
+
 /// Availability flags for the 5 optional additive live-edit symbols.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
 pub struct LiveEditCapabilities {
@@ -37,6 +51,24 @@ pub struct LiveEditCapabilities {
     pub trigger_feedback_cue: bool,
     pub list_subsystems: bool,
     pub select_subsystem: bool,
+}
+
+/// Availability flags for the 7 optional additive runtime-control symbols.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
+pub struct RuntimeControlCapabilities {
+    pub exec_script: bool,
+    pub spawn_entity: bool,
+    pub destroy_entity: bool,
+    pub load_scene: bool,
+    pub get_state_json: bool,
+    pub set_state_json: bool,
+    pub set_time_scale: bool,
+}
+
+impl RuntimeControlCapabilities {
+    pub const fn all_enabled() -> Self {
+        Self { exec_script: true, spawn_entity: true, destroy_entity: true, load_scene: true, get_state_json: true, set_state_json: true, set_time_scale: true }
+    }
 }
 
 /// Exact C11 `openbof_editor_config_t` layout (88 bytes on 64-bit).
@@ -235,4 +267,17 @@ pub trait EngineHost {
     fn trigger_feedback_cue(&mut self, cue_name: &str, intensity: f32, duration_ms: u32) -> Result<(), String>;
     fn list_subsystems_json(&self) -> Result<String, String>;
     fn select_subsystem(&mut self, kind: &str, backend_name: &str) -> Result<(), String>;
+    fn exec_script(&mut self, luau_source: &str) -> Result<String, String>;
+    fn spawn_entity(&mut self, prefab_json: &str) -> Result<u64, String>;
+    fn destroy_entity(&mut self, entity_id: u64) -> Result<(), String>;
+    fn load_scene(&mut self, scene_spec_json: &str) -> Result<(), String>;
+    fn get_state_json(&self, domain: &str) -> Result<String, String>;
+    fn set_state_json(&mut self, domain: &str, patch_json: &str) -> Result<(), String>;
+    fn set_time_scale(&mut self, time_scale: f64) -> Result<(), String>;
+    fn time_scale(&self) -> f64 {
+        1.0
+    }
+    fn capabilities(&self) -> (LiveEditCapabilities, RuntimeControlCapabilities) {
+        (LiveEditCapabilities::default(), RuntimeControlCapabilities::default())
+    }
 }

@@ -81,6 +81,10 @@ fn http_api_serves_all_ten_studios_and_guards_traversal() {
     assert!(html.contains("Subsystem Switcher"));
     assert!(html.contains("Reload Asset"));
     assert!(html.contains("Trigger Cue"));
+    assert!(html.contains("Play-In-Editor Viewport &amp; Warp Bar"));
+    assert!(html.contains("Interactive Multi-Formula Scaling Curve Simulator"));
+    assert!(html.contains("Full-Game Localization Workbench"));
+    assert!(html.contains("update-banner"));
 
     // 1. Catalog, stats, dedup, traversal guard.
     let (h, b) = send_http(&state, "GET", "/api/stats", None);
@@ -236,6 +240,52 @@ fn http_api_serves_all_ten_studios_and_guards_traversal() {
     let (h, png2) = send_http(&state, "GET", "/api/engine/frame?w=64&h=64", None);
     assert!(h.contains("200 OK"));
     assert_eq!(png1, png2);
+
+    // 12. Full runtime-control, scaling simulator, localization workbench, and update routes.
+    let (h, b) = send_http(&state, "GET", "/api/engine/state?domain=party", None);
+    assert!(h.contains("200 OK"));
+    assert!(String::from_utf8_lossy(&b).contains("Ryu"));
+    let (h, _) = send_http(&state, "POST", "/api/engine/state", Some(br#"{"domain":"party","patch":{"zenny":54321}}"#));
+    assert!(h.contains("200 OK"));
+    let (h, b) = send_http(&state, "GET", "/api/engine/state?domain=party", None);
+    assert!(h.contains("200 OK"));
+    assert!(String::from_utf8_lossy(&b).contains("54321"));
+
+    let (h, b) = send_http(&state, "POST", "/api/engine/entity/spawn", Some(br#"{"prefab":{"name":"Goo","kind":"enemy"}}"#));
+    assert!(h.contains("200 OK"));
+    let sp: Value = serde_json::from_slice(&b).expect("spawn json");
+    let spawned_id = sp["id"].as_u64().expect("spawned id");
+    let dup_req = json!({ "id": spawned_id }).to_string();
+    let (h, b) = send_http(&state, "POST", "/api/engine/entity/duplicate", Some(dup_req.as_bytes()));
+    assert!(h.contains("200 OK"));
+    let dup_id = serde_json::from_slice::<Value>(&b).expect("dup json")["id"].as_u64().expect("dup id");
+    let (h, _) = send_http(&state, "POST", "/api/engine/entity/destroy", Some(json!({ "id": dup_id }).to_string().as_bytes()));
+    assert!(h.contains("200 OK"));
+    let (h, _) = send_http(&state, "POST", "/api/engine/entity/destroy", Some(dup_req.as_bytes()));
+    assert!(h.contains("200 OK"));
+
+    let (h, _) = send_http(&state, "POST", "/api/engine/scene", Some(br#"{"mode":"battle","scene":"test_arena","encounter_id":12}"#));
+    assert!(h.contains("200 OK"));
+    let (h, _) = send_http(&state, "POST", "/api/engine/time-scale", Some(br#"{"time_scale":2.0}"#));
+    assert!(h.contains("200 OK"));
+    let (h, b) = send_http(&state, "POST", "/api/engine/script", Some(br#"{"source":"--!strict\nprint(\"hi\")\nreturn 7"}"#));
+    assert!(h.contains("200 OK"));
+    assert!(String::from_utf8_lossy(&b).contains("hi"));
+
+    let (h, b) = send_http(&state, "POST", "/api/scaling/simulate", Some(br#"{"formula":"overdrive","dragon_trials_tier":4,"overdrive_boost":true}"#));
+    assert!(h.contains("200 OK"));
+    assert!(String::from_utf8_lossy(&b).contains("Overdrive"));
+
+    let (h, b) = send_http(&state, "POST", "/api/l10n/validate", Some(br#"{"text":"Hello {name:Ryu}!{wait}Ready?","baseline":"Hi {name:Ryu}!","max_cols":24,"max_lines":2}"#));
+    assert!(h.contains("200 OK"));
+    assert!(String::from_utf8_lossy(&b).contains("\"valid\":true"));
+    let (h, b) = send_http(&state, "POST", "/api/l10n/export-pk4", Some(br#"{"id":"l10n-smoke","name":"L10n Smoke"}"#));
+    assert!(h.contains("200 OK"));
+    assert!(String::from_utf8_lossy(&b).contains("\"schema\":1"));
+
+    let (h, b) = send_http(&state, "GET", "/api/update/status", None);
+    assert!(h.contains("200 OK"));
+    assert!(String::from_utf8_lossy(&b).contains("current_version"));
 
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -9,8 +9,10 @@ use serde_json::{Value, json};
 
 use crate::studio::editors::{DataTablePatch, EnemyScaleSpec, LocalizationDoc, LuauTemplateKind, RenderOverridesDoc, luau_template, validate_strict_luau};
 use crate::studio::history::StudioCommand;
+use crate::studio::l10n_workbench::{DEFAULT_TEXTBOX_COLS, DEFAULT_TEXTBOX_LINES, validate_and_preview_text};
 use crate::studio::pbr::{PbrGenParams, generate_pbr_from_albedo_png};
 use crate::studio::scaffold::{ScaffoldKind, scaffold_item};
+use crate::studio::scaling_sim::{ScalingSimParams, simulate_curves};
 
 use super::{ServerState, base64_decode, base64_encode, query_param, sanitize_id, validate_safe_rel_path, write_download, write_error, write_json};
 
@@ -346,4 +348,47 @@ fn persist_doc(state: &ServerState, path: &str, content: &str) -> Result<(), Str
     let mut history = state.history.lock().map_err(|_| "history lock poisoned".to_string())?;
     history.execute(&mut layers, StudioCommand::SetStructuredDoc { layer_id: "user".into(), path: path.into(), content: Some(content.into()) })?;
     layers.save_to_workspace(&ws)
+}
+
+pub(crate) fn scaling_simulate(stream: &mut TcpStream, body: &[u8]) -> Result<(), String> {
+    let params: ScalingSimParams = if body.is_empty() {
+        ScalingSimParams::default()
+    } else {
+        match serde_json::from_slice(body) {
+            Ok(p) => p,
+            Err(e) => return write_error(stream, "400 Bad Request", &format!("invalid ScalingSimParams: {e}")),
+        }
+    };
+    let report = simulate_curves(&params);
+    write_json(stream, "200 OK", &report)
+}
+
+pub(crate) fn l10n_validate(stream: &mut TcpStream, body: &[u8]) -> Result<(), String> {
+    let req: Value = match serde_json::from_slice(body) {
+        Ok(v) => v,
+        Err(e) => return write_error(stream, "400 Bad Request", &format!("invalid JSON: {e}")),
+    };
+    let text = req["text"].as_str().unwrap_or("");
+    let baseline = req["baseline"].as_str();
+    let max_cols = req["max_cols"].as_u64().map(|v| v as usize).unwrap_or(DEFAULT_TEXTBOX_COLS);
+    let max_lines = req["max_lines"].as_u64().map(|v| v as usize).unwrap_or(DEFAULT_TEXTBOX_LINES);
+    let report = validate_and_preview_text(text, baseline, max_cols, max_lines);
+    write_json(stream, "200 OK", &report)
+}
+
+pub(crate) fn l10n_export_pk4(stream: &mut TcpStream, state: &ServerState, body: &[u8]) -> Result<(), String> {
+    let req: Value = if body.is_empty() { Value::Null } else { serde_json::from_slice(body).unwrap_or(Value::Null) };
+    let id = sanitize_id(req["id"].as_str().unwrap_or("localization-pack"));
+    let name = req["name"].as_str().unwrap_or("Localization Pack");
+    let ws = state.workspace.lock().map_err(|_| "workspace lock poisoned".to_string())?;
+    let layers = state.layers.lock().map_err(|_| "layers lock poisoned".to_string())?;
+    let out = ws.root.join("dist").join(format!("{id}.pk4"));
+    let mut opts = crate::pack::PackOptions::assets_default(&id, name, "1.0.0");
+    opts.category = "localization".into();
+    opts.textures = false;
+    opts.localization = true;
+    match crate::pack::export_layered_pack_pk4(&ws, &layers, &out, &opts) {
+        Ok(rep) => write_json(stream, "200 OK", &json!({ "ok": true, "path": out.display().to_string(), "entries": rep.file_count, "total_bytes": rep.total_bytes, "schema": 1 })),
+        Err(err) => write_error(stream, "400 Bad Request", &err),
+    }
 }
