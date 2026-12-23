@@ -15,12 +15,16 @@ pub const DRAGON_TRIALS_MIN: i32 = -5;
 pub const DRAGON_TRIALS_MAX: i32 = 16;
 
 pub const REVIVE_CLASSIC_HIT_PCT: i64 = 75;
+pub const HIT_MODERN_BONUS_PCT: i64 = 2;
+pub const HIT_LUCKY_BONUS_PCT: i64 = 4;
+pub const EVADE_MODERN_BONUS_PCT: i64 = 2;
+pub const EVADE_LUCKY_BONUS_PCT: i64 = 4;
 pub const STATUS_INT_ANCHOR: f64 = 60.0;
 pub const STATUS_INT_DELTA_SCALE: f64 = 28.0;
 pub const STATUS_MIN_PCT: i64 = 35;
 pub const STATUS_MAX_PCT: i64 = 95;
-pub const STATUS_MODERN_BONUS_PCT: i64 = 8;
-pub const STATUS_LUCKY_BONUS_PCT: i64 = 14;
+pub const STATUS_MODERN_BONUS_PCT: i64 = 4;
+pub const STATUS_LUCKY_BONUS_PCT: i64 = 7;
 
 pub const BUFF_STEP_CAP_PCT: i64 = 50;
 pub const BUFF_OVERDRIVE_BONUS_PCT: f64 = 10.0;
@@ -364,12 +368,43 @@ pub fn effective_growth_level(lvl: f64) -> f64 {
     }
 }
 
-/// Scales a positive player level-up stat gain using the active curve profile.
+/// Dynamic Dragon Trials coupling bundle adapting party progression and sustain.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct DynamicDifficultyCoupling {
+    pub growth_bonus_pct: i32,
+    pub heal_item_mult: f64,
+    pub buff_dt_bonus_pct: f64,
+    pub regen_dt_mult: f64,
+}
+
+/// Evaluates bounded Dragon Trials coupling across growth, healing, buffs, and regen.
+pub fn eval_dynamic_difficulty_coupling(world_tier: i32, formula: ScalingFormula) -> DynamicDifficultyCoupling {
+    let pos_dt = world_tier.clamp(0, DRAGON_TRIALS_MAX);
+    if pos_dt == 0 {
+        return DynamicDifficultyCoupling { growth_bonus_pct: 0, heal_item_mult: 1.0, buff_dt_bonus_pct: 0.0, regen_dt_mult: 1.0 };
+    }
+    let curve_adj = if formula == ScalingFormula::Classic { 0.85 } else { 1.0 };
+    let dt_f = pos_dt as f64;
+    DynamicDifficultyCoupling {
+        growth_bonus_pct: (pos_dt / 4).min(4),
+        heal_item_mult: 1.0 + (0.015 * dt_f).min(0.24) * curve_adj,
+        buff_dt_bonus_pct: (0.75 * dt_f).min(12.0) * curve_adj,
+        regen_dt_mult: 1.0 + (0.02 * dt_f).min(0.20),
+    }
+}
+
+/// Scales a positive player level-up stat gain using the active curve profile and Dragon Trials.
 pub fn scale_player_level_up_gain(gain: i64, formula: ScalingFormula, overdrive_scaling: bool) -> i64 {
-    if gain <= 0 || (formula == ScalingFormula::Classic && !overdrive_scaling) {
+    scale_player_level_up_gain_with_tier(gain, formula, overdrive_scaling, 0)
+}
+
+/// Scales a positive player level-up stat gain with explicit Dragon Trials coupling.
+pub fn scale_player_level_up_gain_with_tier(gain: i64, formula: ScalingFormula, overdrive_scaling: bool, world_tier: i32) -> i64 {
+    if gain <= 0 || (formula == ScalingFormula::Classic && !overdrive_scaling && world_tier <= 0) {
         return gain;
     }
-    let pct = formula.profile().player_growth_pct as f64 + if overdrive_scaling { 6.0 } else { 0.0 };
+    let coupling = eval_dynamic_difficulty_coupling(world_tier, formula);
+    let pct = (formula.profile().player_growth_pct + coupling.growth_bonus_pct) as f64 + if overdrive_scaling { 6.0 } else { 0.0 };
     ((gain as f64 * pct) / 100.0).round().max(gain as f64) as i64
 }
 
@@ -457,9 +492,9 @@ pub fn eval_physical_hit_chance_pct(req: HitChanceRequest) -> i64 {
     let def_eva_pen = 18.min(req.def_evasion.max(0) / 2);
     let rng_bonus = if req.is_party_attacker {
         if req.lucky {
-            7
+            HIT_LUCKY_BONUS_PCT
         } else if req.modern {
-            3
+            HIT_MODERN_BONUS_PCT
         } else {
             0
         }
@@ -494,9 +529,9 @@ pub fn eval_physical_evade_chance_pct(req: EvadeChanceRequest) -> i64 {
     let acc_gap = if req.atk_accuracy > 0 && req.atk_accuracy < 100 { (100 - req.atk_accuracy) / 2 } else { 0 };
     let rng_bonus = if req.is_party_defender {
         if req.lucky {
-            8
+            EVADE_LUCKY_BONUS_PCT
         } else if req.modern {
-            4
+            EVADE_MODERN_BONUS_PCT
         } else {
             0
         }
@@ -577,6 +612,7 @@ pub struct StatChangeScaleRequest {
     pub scaling_active: bool,
     pub overdrive_scaling: bool,
     pub curve: ScalingFormula,
+    pub world_tier: i32,
 }
 
 /// Scales buff (`delta > 0`) and debuff (`delta < 0`) steps using `ScaleCurveProfile`.
@@ -588,11 +624,12 @@ pub fn eval_stat_change_delta(req: StatChangeScaleRequest) -> i64 {
         return req.delta;
     }
     let profile = req.curve.profile();
+    let coupling = eval_dynamic_difficulty_coupling(req.world_tier, req.curve);
     if req.delta > 0 {
-        if !req.scaling_active {
+        if !req.scaling_active && req.world_tier <= 0 {
             return req.delta.min(BUFF_STEP_CAP_PCT);
         }
-        let max_bonus = profile.buff_max_bonus_pct + if req.overdrive_scaling { BUFF_OVERDRIVE_BONUS_PCT } else { 0.0 };
+        let max_bonus = profile.buff_max_bonus_pct + coupling.buff_dt_bonus_pct + if req.overdrive_scaling { BUFF_OVERDRIVE_BONUS_PCT } else { 0.0 };
         let atk_i = req.atk_int.max(0) as f64;
         let bonus_pct = max_bonus * atk_i / (atk_i + BUFF_SCALE_INT_HALF_K);
         let scaled = (req.delta as f64 * (1.0 + bonus_pct / 100.0)).round() as i64;
@@ -737,6 +774,7 @@ pub fn evaluate_point(params: &ScalingSimParams, formula: ScalingFormula, party_
         scaling_active: modern || params.overdrive_boost,
         overdrive_scaling: params.overdrive_boost,
         curve: formula,
+        world_tier: params.dragon_trials_tier,
     });
     let debuff_delta = eval_stat_change_delta(StatChangeScaleRequest {
         delta: -12,
@@ -747,6 +785,7 @@ pub fn evaluate_point(params: &ScalingSimParams, formula: ScalingFormula, party_
         scaling_active: modern || params.overdrive_boost,
         overdrive_scaling: params.overdrive_boost,
         curve: formula,
+        world_tier: params.dragon_trials_tier,
     });
 
     ScalingPoint {
@@ -817,6 +856,17 @@ mod tests {
         assert_eq!(scale_player_level_up_gain(10, ScalingFormula::Classic, false), 10);
         assert_eq!(scale_player_level_up_gain(100, ScalingFormula::Overdrive, false), 112);
         assert_eq!(scale_player_level_up_gain(100, ScalingFormula::Overdrive, true), 118);
+        assert_eq!(scale_player_level_up_gain_with_tier(100, ScalingFormula::Balanced, false, 16), 104);
+
+        let dt16 = eval_dynamic_difficulty_coupling(16, ScalingFormula::Balanced);
+        assert_eq!(dt16.growth_bonus_pct, 4);
+        assert!((dt16.heal_item_mult - 1.24).abs() < 1e-9);
+        assert!((dt16.buff_dt_bonus_pct - 12.0).abs() < 1e-9);
+        assert!((dt16.regen_dt_mult - 1.20).abs() < 1e-9);
+
+        let dt16_cls = eval_dynamic_difficulty_coupling(16, ScalingFormula::Classic);
+        assert!((dt16_cls.heal_item_mult - (1.0 + 0.24 * 0.85)).abs() < 1e-9);
+        assert!((dt16_cls.buff_dt_bonus_pct - 12.0 * 0.85).abs() < 1e-9);
     }
 
     #[test]
@@ -901,6 +951,7 @@ mod tests {
             scaling_active: true,
             overdrive_scaling: true,
             curve: ScalingFormula::Overdrive,
+            world_tier: 8,
         });
         assert!((10..=15).contains(&buff));
 
@@ -913,6 +964,7 @@ mod tests {
             scaling_active: true,
             overdrive_scaling: false,
             curve: ScalingFormula::Tactical,
+            world_tier: 0,
         });
         assert!((DEBUFF_CAP_BOSS..=-1).contains(&debuff_boss));
 

@@ -45,7 +45,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     with separate `DEF` and `AGI` multipliers, boss pressure multipliers, full-spectrum
     `ScaleCurveProfile` domain tuning (player growth, enemy stats and rewards, item and weapon
     effects, buffs, debuffs, hit/evasion bias, status hit bias, stat leverage, regen, and percent HP
-    bonus), and unified physical hit, evasion, status hit, revive, buff, and debuff preview metrics
+    bonus), sane Modern/Lucky RNG bonus constants, `DynamicDifficultyCoupling` for positive Dragon
+    Trials, and unified physical hit, evasion, status hit, revive, buff, and debuff preview metrics
     displayed in the simulator legend.
 - **For Developers**
   - Reject missing entity `id` values with HTTP 400 instead of defaulting to `0`, and check entity
