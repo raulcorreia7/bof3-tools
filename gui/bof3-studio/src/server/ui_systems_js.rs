@@ -167,7 +167,7 @@ async function runScalingSim(){
     g.stroke();
   });
   g.fillStyle='#7888a4';g.fillText('Lv 1',padL,h-6);g.fillText('Lv 50',padL+pw/2-12,h-6);g.fillText('Lv 99',w-padR-28,h-6);
-  $('sim-legend').innerHTML=(rep.curves||[]).map(c=>{const last=c.points[c.points.length-1];return `<span style="color:${SIM_COLORS[c.id]}">${c.label}: Lv99 HP=${last.hp} (${last.hp_mult}x) DEF=${last.def} AGI=${last.agi} Hit=${last.hit_pct}% Eva=${last.evade_pct}%</span>`;}).join(' | ');
+  $('sim-legend').innerHTML=(rep.curves||[]).map(c=>{const last=c.points[c.points.length-1];return `<span style="color:${SIM_COLORS[c.id]}">${c.label}: Lv99 HP=${last.hp} (${last.hp_mult}x) DEF=${last.def} AGI=${last.agi} Hit=${last.hit_pct}% Eva=${last.evade_pct}% Sta=${last.status_hit_pct}% Rev=${last.revive_hit_pct}% Buff=+${last.buff_delta} Deb=${last.debuff_delta}</span>`;}).join(' | ');
 }
 ['sim-formula','sim-tier','sim-boss-mode','sim-dt','sim-overdrive','sim-pack','sim-lv','sim-hp','sim-pack-sz'].forEach(id=>$(id).oninput=runScalingSim);
 $('sim-run').onclick=runScalingSim;
