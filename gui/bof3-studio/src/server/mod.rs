@@ -1,7 +1,7 @@
 //! Potato-fast, zero-dependency local HTTP Studio server and embedded Canvas2D/3D Artist UI.
 //!
 //! Works on any OS with zero GPU/Vulkan requirement: artists open the printed `http://127.0.0.1:<port>`
-//! URL in any browser to access all 10 Studio workspaces backed by a deduplicated `schema = 1`
+//! URL in any browser to access all 13 Studio workspaces backed by a deduplicated `schema = 1`
 //! `Workspace`, non-destructive `LayerStack`, transactional `CommandHistory`, and swappable
 //! `EngineHost`.
 

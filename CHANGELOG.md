@@ -7,13 +7,38 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-23
+
 ### Added
 
-- **Game**
-  - Added `bof3 update check [--channel stable|beta|dev] [--force] [--json]` with cache TTL, local
-    manifest overrides, and graceful offline handling.
-  - Added `/api/update/status` and `/api/update/check` routes plus a dismissible update banner in
-    the Studio UI.
+- **CLI**
+  - Added `bof3 update check [--channel stable|beta|dev] [--force] [--json]` with a 24-hour local
+    cache, `BOF3_UPDATE_MANIFEST_PATH` offline overrides, and clean offline fallback.
+- **Studio**
+  - Expanded the Studio web UI into a 13-panel runtime creation workspace with a Play-In-Editor
+    viewport (Play, Pause, Stop, Step, `0.25x` to `4x` time scale, keyboard and virtual gamepad
+    input, live metrics HUD, and instant Field, Battle, Camp, Shop, Dialogue, and Title warp
+    controls).
+  - Added a Scene Outliner with Spawn, Duplicate, and Delete actions plus a Transform and Component
+    Inspector with Undo and Redo.
+  - Added live Party, Dragon Genes, and Inventory editors; a Dialogue, Flags, and Shop editor with
+    one-click Test-in-PIE; live Atmosphere, Weather, and Post-FX previews; a Luau Script IDE with
+    live execution output; and a full-game Localization Workbench with side-by-side baseline text,
+    textbox line-wrap preview, control-code validation, and `.pk4` export.
+  - Added `/api/update/status`, `/api/update/check`, and a dismissible update banner in the Studio
+    header.
+- **Scaling Simulator**
+  - Expanded the scaling curve simulator to 9 curves (`Classic`, `Balanced`, `Dynamic`, `Tactical`,
+    `Overdrive`, `Glass Cannon`, `Arcane Surge`, `Iron Vanguard`, and `Chaos Trial`) with all 12
+    extended `ScaleCurveProfile` levers (`enemy_hp_mult`, `enemy_def_mult`, `turn_speed_cap_pct`,
+    `reprisal_bias_pct`, `spell_crit_dmg_pct`, `mechanics_rate_mult`, `ap_cost_mult`,
+    `dragon_ap_mult`, `formation_synergy_pct`, `weakness_mult`, `resistance_pen_pct`, and
+    `status_resist_shift_pct`).
+  - Added mutually exclusive `DifficultyScalingMode` (`Off`, `DragonTrial`, `EnemyLevel`), the
+    `DragonTrialDirector` state machine (`Off`, `Gentle`, `Standard`, `Aggressive` with stomp
+    escalation, wipe and grueling-win relief, and 2-battle cooldown), 6 curated `ScalingPreset`
+    bundles, all 6 retail battle formations, `DynamicDifficultyCoupling`, sane RNG bonuses, and
+    unified hit, evasion, status, revive, buff, debuff, elemental resistance, and property helpers.
 - **Engine**
   - Added optional `dlsym` loading for seven additive `editor_host` C11 symbols (`exec_script`,
     `spawn_entity`, `destroy_entity`, `load_scene`, `get_state_json`, `set_state_json`, and
@@ -22,37 +47,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   - Added REST endpoints for live engine control (`/api/engine/{state,scene,script,entity/spawn,
     entity/destroy,entity/duplicate,time-scale}`), `/api/scaling/simulate`, and
     `/api/l10n/{validate,export-pk4}`.
-- **Studio**
-  - Upgraded the Studio web UI into a full runtime creation workspace: Play-In-Editor viewport with
-    Play, Pause, Stop, Step, time scaling (`0.25x` to `4x`), keyboard and virtual gamepad input, a
-    live metrics HUD, and instant Field, Battle, Camp, Shop, Dialogue, and Title warp controls.
-  - Added a Scene Outliner with Spawn, Duplicate, and Delete actions plus a Transform and Component
-    Inspector with Undo and Redo.
-  - Added dedicated panels for Party, Dragon Genes, and Inventory editing; an interactive
-    multi-formula scaling curve simulator (9 curves: `Classic`, `Balanced`, `Dynamic`, `Tactical`,
-    `Overdrive`, `Glass Cannon`, `Arcane Surge`, `Iron Vanguard`, and `Chaos Trial`, plus 6 presets,
-    Heroic Power Boost, pack scaling with Adaptive Dragon Trial mode, boss scaling modes,
-    `DifficultyScalingMode`, `DragonTrialDirector`, 6 retail formations, and Dragon Trials `-5` to
-    `+16`); a Dialogue, Flags, and Shop editor with Test-in-PIE; live Atmosphere, Weather, and
-    Post-FX previews; a Luau Script IDE and live execution console; and a full-game Localization
-    Workbench with side-by-side baseline text, textbox line-wrap preview, control-code validation,
-    and `.pk4` export.
 
 ### Fixed
 
-- **Game**
-  - Expanded the Studio scaling simulator from 5 to 9 curves (`Classic`, `Balanced`, `Dynamic`,
-    `Tactical`, `Overdrive`, `GlassCannon`, `ArcaneSurge`, `IronVanguard`, and `ChaosTrial`) with
-    extended per-curve levers (`enemy_hp_mult`, `enemy_def_mult`, `turn_speed_cap_pct`,
-    `reprisal_bias_pct`, `spell_crit_dmg_pct`, `mechanics_rate_mult`, `ap_cost_mult`,
-    `dragon_ap_mult`, `formation_synergy_pct`, `weakness_mult`, `resistance_pen_pct`, and
-    `status_resist_shift_pct`).
-  - Added mutually exclusive `DifficultyScalingMode` (`Off`, `DragonTrial`, `EnemyLevel`), the
-    `DragonTrialDirector` state machine (`Off`, `Gentle`, `Standard`, `Aggressive` with cooldown,
-    stomp escalation, and wipe/grueling relief), 6 curated `ScalingPreset` definitions, all 6
-    retail formations, and elemental resistance/property helper parity tests.
 - **Engine**
-  - Reject missing entity `id` values with HTTP 400 instead of defaulting to `0`, and check entity
+  - Return HTTP 400 on missing entity `id` values instead of defaulting to `0`, and check entity
     IDs with `!== null && !== undefined` in the Studio UI so entity ID `0` behaves correctly.
 
 ## [1.4.0] - 2026-12-23
@@ -200,4 +199,5 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 [1.2.0]: https://github.com/raulcorreia7/bof3-tools/compare/v1.1.0...v1.2.0
 [1.3.0]: https://github.com/raulcorreia7/bof3-tools/compare/v1.2.0...v1.3.0
 [1.4.0]: https://github.com/raulcorreia7/bof3-tools/compare/v1.3.0...v1.4.0
-[unreleased]: https://github.com/raulcorreia7/bof3-tools/compare/v1.4.0...HEAD
+[1.5.0]: https://github.com/raulcorreia7/bof3-tools/compare/v1.4.0...v1.5.0
+[unreleased]: https://github.com/raulcorreia7/bof3-tools/compare/v1.5.0...HEAD
