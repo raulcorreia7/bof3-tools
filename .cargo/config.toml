@@ -1,5 +1,3 @@
-# Portable Cargo defaults for local and CI builds.
-# Do not hardcode a linker here so minimal CI hosts continue to build cleanly.
 [build]
 incremental = true
 

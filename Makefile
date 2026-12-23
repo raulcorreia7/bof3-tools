@@ -16,20 +16,21 @@ COPY_BIN = cp -f "$(RELEASE_DIR)/$$b$(EXE)" "$(BIN_DIR)/$$b$(EXE)"
 else
 EXE :=
 UNAME_S := $(shell uname -s 2>/dev/null || echo unknown)
-UNAME_M := $(shell uname -m 2>/dev/null || echo unknown)
-ifeq ($(UNAME_S)/$(UNAME_M),Linux/x86_64)
+ifeq ($(UNAME_S),Linux)
 ifeq ($(origin RUSTFLAGS),undefined)
-FAST_LD := $(shell if command -v wild >/dev/null 2>&1; then echo wild; elif command -v mold >/dev/null 2>&1; then echo mold; elif command -v lld >/dev/null 2>&1 || command -v ld.lld >/dev/null 2>&1; then echo lld; fi)
-ifneq ($(FAST_LD),)
-ifeq ($(FAST_LD),wild)
-FAST_CC := $(shell command -v clang 2>/dev/null || true)
-ifneq ($(FAST_CC),)
-export RUSTFLAGS := -C linker=clang -C link-arg=-fuse-ld=wild -C split-debuginfo=unpacked
+FAST_LD_ARG := $(shell \
+	for ld in wild mold lld; do \
+		if printf 'int main(void){return 0;}\n' | $${CC:-cc} -x c - -fuse-ld=$$ld -o /dev/null 2>/dev/null; then \
+			printf -- '-C link-arg=-fuse-ld=%s' "$$ld"; break; \
+		elif [ "$$ld" = wild ] && printf 'int main(void){return 0;}\n' | $${CC:-cc} -x c - --ld-path=wild -o /dev/null 2>/dev/null; then \
+			printf -- '-C link-arg=--ld-path=wild'; break; \
+		fi; \
+	done)
+ifneq ($(FAST_LD_ARG),)
+ifeq (,$(filter build build-% release,$(MAKECMDGOALS)))
+export RUSTFLAGS := $(FAST_LD_ARG) -C split-debuginfo=unpacked
 else
-export RUSTFLAGS := -C link-arg=-fuse-ld=wild -C split-debuginfo=unpacked
-endif
-else
-export RUSTFLAGS := -C link-arg=-fuse-ld=$(FAST_LD) -C split-debuginfo=unpacked
+export RUSTFLAGS := $(FAST_LD_ARG)
 endif
 endif
 endif
