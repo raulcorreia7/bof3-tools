@@ -129,40 +129,40 @@ pub const SCALE_CURVE_PROFILES: [ScaleCurveProfile; 9] = [
     },
     // 1: Balanced
     ScaleCurveProfile {
-        player_growth_pct: 100,
+        player_growth_pct: 104,
         enemy_stat_mult: 1.00,
         boss_pressure_mult: 1.00,
         enemy_reward_mult: 1.00,
-        item_effect_mult: 1.05,
-        weapon_effect_mult: 1.10,
+        item_effect_mult: 1.04,
+        weapon_effect_mult: 1.06,
         buff_max_bonus_pct: 40.0,
         debuff_ratio_scale: 0.35,
         hit_evade_bias_pct: 0,
         status_hit_bias_pct: 0,
         stat_leverage_mult: 1.00,
-        regen_mult: 1.05,
-        percent_hp_bonus_pct: 5,
+        regen_mult: 1.06,
+        percent_hp_bonus_pct: 6,
         enemy_hp_mult: 1.00,
         enemy_def_mult: 1.00,
         turn_speed_cap_pct: 20.0,
         reprisal_bias_pct: 2,
         spell_crit_dmg_pct: 150,
-        mechanics_rate_mult: 1.02,
+        mechanics_rate_mult: 1.04,
         ap_cost_mult: 1.00,
         dragon_ap_mult: 1.00,
-        formation_synergy_pct: 4,
-        weakness_mult: 1.05,
-        resistance_pen_pct: 5,
+        formation_synergy_pct: 6,
+        weakness_mult: 1.10,
+        resistance_pen_pct: 8,
         status_resist_shift_pct: 0,
     },
     // 2: Dynamic
     ScaleCurveProfile {
-        player_growth_pct: 105,
+        player_growth_pct: 106,
         enemy_stat_mult: 1.00,
         boss_pressure_mult: 1.00,
         enemy_reward_mult: 1.04,
-        item_effect_mult: 1.10,
-        weapon_effect_mult: 1.15,
+        item_effect_mult: 1.08,
+        weapon_effect_mult: 1.10,
         buff_max_bonus_pct: 45.0,
         debuff_ratio_scale: 0.40,
         hit_evade_bias_pct: 2,
@@ -175,40 +175,40 @@ pub const SCALE_CURVE_PROFILES: [ScaleCurveProfile; 9] = [
         turn_speed_cap_pct: 24.0,
         reprisal_bias_pct: 4,
         spell_crit_dmg_pct: 155,
-        mechanics_rate_mult: 1.05,
+        mechanics_rate_mult: 1.06,
         ap_cost_mult: 0.96,
         dragon_ap_mult: 0.96,
-        formation_synergy_pct: 6,
-        weakness_mult: 1.08,
+        formation_synergy_pct: 8,
+        weakness_mult: 1.10,
         resistance_pen_pct: 8,
         status_resist_shift_pct: 2,
     },
     // 3: Tactical
     ScaleCurveProfile {
-        player_growth_pct: 100,
+        player_growth_pct: 102,
         enemy_stat_mult: 1.03,
         boss_pressure_mult: 1.04,
         enemy_reward_mult: 1.08,
-        item_effect_mult: 1.08,
-        weapon_effect_mult: 1.12,
+        item_effect_mult: 1.10,
+        weapon_effect_mult: 1.14,
         buff_max_bonus_pct: 50.0,
         debuff_ratio_scale: 0.48,
         hit_evade_bias_pct: -2,
         status_hit_bias_pct: 4,
         stat_leverage_mult: 1.25,
-        regen_mult: 1.00,
-        percent_hp_bonus_pct: 6,
-        enemy_hp_mult: 1.04,
-        enemy_def_mult: 1.04,
+        regen_mult: 1.02,
+        percent_hp_bonus_pct: 7,
+        enemy_hp_mult: 1.02,
+        enemy_def_mult: 1.02,
         turn_speed_cap_pct: 22.0,
         reprisal_bias_pct: 6,
         spell_crit_dmg_pct: 160,
-        mechanics_rate_mult: 1.00,
+        mechanics_rate_mult: 1.02,
         ap_cost_mult: 1.05,
         dragon_ap_mult: 1.05,
-        formation_synergy_pct: 10,
-        weakness_mult: 1.15,
-        resistance_pen_pct: 6,
+        formation_synergy_pct: 12,
+        weakness_mult: 1.18,
+        resistance_pen_pct: 8,
         status_resist_shift_pct: -4,
     },
     // 4: Overdrive
@@ -234,14 +234,14 @@ pub const SCALE_CURVE_PROFILES: [ScaleCurveProfile; 9] = [
         mechanics_rate_mult: 1.10,
         ap_cost_mult: 0.88,
         dragon_ap_mult: 0.88,
-        formation_synergy_pct: 8,
-        weakness_mult: 1.12,
-        resistance_pen_pct: 12,
+        formation_synergy_pct: 10,
+        weakness_mult: 1.14,
+        resistance_pen_pct: 14,
         status_resist_shift_pct: 4,
     },
     // 5: GlassCannon
     ScaleCurveProfile {
-        player_growth_pct: 104,
+        player_growth_pct: 106,
         enemy_stat_mult: 1.06,
         boss_pressure_mult: 1.08,
         enemy_reward_mult: 1.15,
@@ -252,10 +252,10 @@ pub const SCALE_CURVE_PROFILES: [ScaleCurveProfile; 9] = [
         hit_evade_bias_pct: 2,
         status_hit_bias_pct: 4,
         stat_leverage_mult: 1.20,
-        regen_mult: 0.90,
+        regen_mult: 0.92,
         percent_hp_bonus_pct: 10,
-        enemy_hp_mult: 0.90,
-        enemy_def_mult: 0.92,
+        enemy_hp_mult: 0.95,
+        enemy_def_mult: 0.95,
         turn_speed_cap_pct: 28.0,
         reprisal_bias_pct: 14,
         spell_crit_dmg_pct: 170,
@@ -263,18 +263,18 @@ pub const SCALE_CURVE_PROFILES: [ScaleCurveProfile; 9] = [
         ap_cost_mult: 0.95,
         dragon_ap_mult: 0.95,
         formation_synergy_pct: 12,
-        weakness_mult: 1.22,
-        resistance_pen_pct: 10,
+        weakness_mult: 1.24,
+        resistance_pen_pct: 12,
         status_resist_shift_pct: -2,
     },
     // 6: ArcaneSurge
     ScaleCurveProfile {
-        player_growth_pct: 104,
+        player_growth_pct: 105,
         enemy_stat_mult: 1.00,
         boss_pressure_mult: 1.02,
         enemy_reward_mult: 1.06,
         item_effect_mult: 1.15,
-        weapon_effect_mult: 1.08,
+        weapon_effect_mult: 1.05,
         buff_max_bonus_pct: 52.0,
         debuff_ratio_scale: 0.46,
         hit_evade_bias_pct: 0,
@@ -287,50 +287,50 @@ pub const SCALE_CURVE_PROFILES: [ScaleCurveProfile; 9] = [
         turn_speed_cap_pct: 24.0,
         reprisal_bias_pct: 0,
         spell_crit_dmg_pct: 175,
-        mechanics_rate_mult: 1.04,
+        mechanics_rate_mult: 1.05,
         ap_cost_mult: 0.85,
         dragon_ap_mult: 0.90,
-        formation_synergy_pct: 8,
-        weakness_mult: 1.20,
-        resistance_pen_pct: 15,
+        formation_synergy_pct: 10,
+        weakness_mult: 1.18,
+        resistance_pen_pct: 12,
         status_resist_shift_pct: 2,
     },
     // 7: IronVanguard
     ScaleCurveProfile {
-        player_growth_pct: 102,
-        enemy_stat_mult: 1.02,
-        boss_pressure_mult: 1.03,
+        player_growth_pct: 104,
+        enemy_stat_mult: 1.00,
+        boss_pressure_mult: 1.01,
         enemy_reward_mult: 1.10,
-        item_effect_mult: 1.18,
-        weapon_effect_mult: 1.10,
+        item_effect_mult: 1.20,
+        weapon_effect_mult: 1.12,
         buff_max_bonus_pct: 48.0,
         debuff_ratio_scale: 0.42,
         hit_evade_bias_pct: 2,
         status_hit_bias_pct: 2,
         stat_leverage_mult: 1.05,
-        regen_mult: 1.20,
-        percent_hp_bonus_pct: 6,
-        enemy_hp_mult: 1.12,
-        enemy_def_mult: 1.08,
+        regen_mult: 1.22,
+        percent_hp_bonus_pct: 8,
+        enemy_hp_mult: 1.05,
+        enemy_def_mult: 1.04,
         turn_speed_cap_pct: 18.0,
         reprisal_bias_pct: 8,
         spell_crit_dmg_pct: 145,
-        mechanics_rate_mult: 1.05,
+        mechanics_rate_mult: 1.06,
         ap_cost_mult: 0.94,
         dragon_ap_mult: 0.92,
-        formation_synergy_pct: 12,
-        weakness_mult: 1.08,
-        resistance_pen_pct: 4,
+        formation_synergy_pct: 14,
+        weakness_mult: 1.10,
+        resistance_pen_pct: 6,
         status_resist_shift_pct: 6,
     },
     // 8: ChaosTrial
     ScaleCurveProfile {
-        player_growth_pct: 106,
+        player_growth_pct: 108,
         enemy_stat_mult: 1.05,
         boss_pressure_mult: 1.06,
         enemy_reward_mult: 1.18,
-        item_effect_mult: 1.16,
-        weapon_effect_mult: 1.20,
+        item_effect_mult: 1.18,
+        weapon_effect_mult: 1.22,
         buff_max_bonus_pct: 55.0,
         debuff_ratio_scale: 0.50,
         hit_evade_bias_pct: -3,
@@ -346,9 +346,9 @@ pub const SCALE_CURVE_PROFILES: [ScaleCurveProfile; 9] = [
         mechanics_rate_mult: 1.15,
         ap_cost_mult: 0.92,
         dragon_ap_mult: 0.90,
-        formation_synergy_pct: 14,
-        weakness_mult: 1.25,
-        resistance_pen_pct: 14,
+        formation_synergy_pct: 16,
+        weakness_mult: 1.26,
+        resistance_pen_pct: 16,
         status_resist_shift_pct: -5,
     },
 ];
@@ -1449,20 +1449,20 @@ mod tests {
     #[test]
     fn nine_curve_profiles_match_exact_constants() {
         assert_eq!(ScalingFormula::ALL.len(), 9);
-        assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.player_growth_pct), [100, 100, 105, 100, 112, 104, 104, 102, 106]);
-        assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.enemy_stat_mult), [1.00, 1.00, 1.00, 1.03, 1.05, 1.06, 1.00, 1.02, 1.05]);
-        assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.boss_pressure_mult), [1.00, 1.00, 1.00, 1.04, 1.06, 1.08, 1.02, 1.03, 1.06]);
-        assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.enemy_hp_mult), [1.00, 1.00, 1.00, 1.04, 1.05, 0.90, 1.02, 1.12, 1.08]);
-        assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.enemy_def_mult), [1.00, 1.00, 1.00, 1.04, 1.00, 0.92, 1.02, 1.08, 1.04]);
+        assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.player_growth_pct), [100, 104, 106, 102, 112, 106, 105, 104, 108]);
+        assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.enemy_stat_mult), [1.00, 1.00, 1.00, 1.03, 1.05, 1.06, 1.00, 1.00, 1.05]);
+        assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.boss_pressure_mult), [1.00, 1.00, 1.00, 1.04, 1.06, 1.08, 1.02, 1.01, 1.06]);
+        assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.enemy_hp_mult), [1.00, 1.00, 1.00, 1.02, 1.05, 0.95, 1.02, 1.05, 1.08]);
+        assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.enemy_def_mult), [1.00, 1.00, 1.00, 1.02, 1.00, 0.95, 1.02, 1.04, 1.04]);
         assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.turn_speed_cap_pct), [20.0, 20.0, 24.0, 22.0, 30.0, 28.0, 24.0, 18.0, 32.0]);
         assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.reprisal_bias_pct), [0, 2, 4, 6, 10, 14, 0, 8, 20]);
         assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.spell_crit_dmg_pct), [150, 150, 155, 160, 165, 170, 175, 145, 180]);
-        assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.mechanics_rate_mult), [1.00, 1.02, 1.05, 1.00, 1.10, 1.06, 1.04, 1.05, 1.15]);
+        assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.mechanics_rate_mult), [1.00, 1.04, 1.06, 1.02, 1.10, 1.06, 1.05, 1.06, 1.15]);
         assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.ap_cost_mult), [1.00, 1.00, 0.96, 1.05, 0.88, 0.95, 0.85, 0.94, 0.92]);
         assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.dragon_ap_mult), [1.00, 1.00, 0.96, 1.05, 0.88, 0.95, 0.90, 0.92, 0.90]);
-        assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.formation_synergy_pct), [0, 4, 6, 10, 8, 12, 8, 12, 14]);
-        assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.weakness_mult), [1.00, 1.05, 1.08, 1.15, 1.12, 1.22, 1.20, 1.08, 1.25]);
-        assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.resistance_pen_pct), [0, 5, 8, 6, 12, 10, 15, 4, 14]);
+        assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.formation_synergy_pct), [0, 6, 8, 12, 10, 12, 10, 14, 16]);
+        assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.weakness_mult), [1.00, 1.10, 1.10, 1.18, 1.14, 1.24, 1.18, 1.10, 1.26]);
+        assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.resistance_pen_pct), [0, 8, 8, 8, 14, 12, 12, 6, 16]);
         assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.status_resist_shift_pct), [0, 0, 2, -4, 4, -2, 2, 6, -5]);
 
         assert!(heroic_boost_active(ScalingFormula::Balanced, true));
@@ -1537,13 +1537,13 @@ mod tests {
     #[test]
     fn formations_resistances_and_elemental_properties_match_spec() {
         assert_eq!(Formation::ALL.len(), 6);
-        assert_eq!(eval_formation_curve_bonus_pct(Formation::Attack, 0, true, FormationBonusKind::Offense, ScalingFormula::Tactical), 110);
+        assert_eq!(eval_formation_curve_bonus_pct(Formation::Attack, 0, true, FormationBonusKind::Offense, ScalingFormula::Tactical), 112);
         assert_eq!(eval_formation_curve_bonus_pct(Formation::Attack, 1, true, FormationBonusKind::Offense, ScalingFormula::Tactical), 100);
-        assert_eq!(eval_formation_curve_bonus_pct(Formation::Defense, 1, true, FormationBonusKind::Defense, ScalingFormula::Tactical), 95);
-        assert_eq!(eval_formation_curve_bonus_pct(Formation::Chain, 2, true, FormationBonusKind::Offense, ScalingFormula::Tactical), 105);
-        assert_eq!(eval_formation_curve_bonus_pct(Formation::Magic, 0, true, FormationBonusKind::Magic, ScalingFormula::ArcaneSurge), 108);
-        assert_eq!(eval_formation_curve_bonus_pct(Formation::Refuge, 2, true, FormationBonusKind::Heal, ScalingFormula::IronVanguard), 112);
-        assert_eq!(eval_formation_curve_bonus_pct(Formation::Refuge, 2, true, FormationBonusKind::Regen, ScalingFormula::IronVanguard), 112);
+        assert_eq!(eval_formation_curve_bonus_pct(Formation::Defense, 1, true, FormationBonusKind::Defense, ScalingFormula::Tactical), 94);
+        assert_eq!(eval_formation_curve_bonus_pct(Formation::Chain, 2, true, FormationBonusKind::Offense, ScalingFormula::Tactical), 106);
+        assert_eq!(eval_formation_curve_bonus_pct(Formation::Magic, 0, true, FormationBonusKind::Magic, ScalingFormula::ArcaneSurge), 110);
+        assert_eq!(eval_formation_curve_bonus_pct(Formation::Refuge, 2, true, FormationBonusKind::Heal, ScalingFormula::IronVanguard), 114);
+        assert_eq!(eval_formation_curve_bonus_pct(Formation::Refuge, 2, true, FormationBonusKind::Regen, ScalingFormula::IronVanguard), 114);
         assert_eq!(eval_formation_curve_bonus_pct(Formation::Attack, 0, true, FormationBonusKind::Offense, ScalingFormula::Classic), 100);
 
         // Immunity, boss death bit, and Classic remain untouched.
@@ -1554,8 +1554,8 @@ mod tests {
         assert_eq!(scale_element_resistance_rate(50, 0, false, false, ScalingFormula::Tactical), 46);
 
         assert_eq!(eval_elemental_property_scale_pct(150, true, false, false, ScalingFormula::Classic), 100);
-        assert_eq!(eval_elemental_property_scale_pct(150, true, true, true, ScalingFormula::ChaosTrial), 125 + 8 + 6);
-        assert_eq!(eval_elemental_property_scale_pct(50, true, false, false, ScalingFormula::ArcaneSurge), 115);
+        assert_eq!(eval_elemental_property_scale_pct(150, true, true, true, ScalingFormula::ChaosTrial), 126 + 8 + 6);
+        assert_eq!(eval_elemental_property_scale_pct(50, true, false, false, ScalingFormula::ArcaneSurge), 112);
     }
 
     #[test]
