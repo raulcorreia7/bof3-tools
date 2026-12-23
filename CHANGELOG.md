@@ -9,42 +9,45 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- **For Players**
-  - Added `bof3 update check [--channel stable|beta|dev] [--force] [--json]` to check for updates
-    from the CLI with cache TTL, local manifest overrides, and graceful offline handling.
+- **Game**
+  - Added `bof3 update check [--channel stable|beta|dev] [--force] [--json]` with cache TTL, local
+    manifest overrides, and graceful offline handling.
   - Added `/api/update/status` and `/api/update/check` routes plus a dismissible update banner in
     the Studio UI.
-- **For Modders**
-  - Upgraded the Studio web UI into a full runtime creation workspace: Play-In-Editor viewport with
-    Play, Pause, Stop, Step, time scaling (`0.25x` to `4x`), keyboard and virtual gamepad input, a
-    live metrics HUD, and instant Field/Battle/Camp/Shop/Dialogue/Title warp controls.
-  - Added a Scene Outliner with Spawn, Duplicate, and Delete actions plus a Transform and Component
-    Inspector with Undo/Redo.
-  - Added dedicated panels for Party, Dragon Genes, and Inventory editing; an interactive
-    multi-formula scaling curve simulator (`Classic`, `Balanced`, `Dynamic`, `Tactical`,
-    `Overdrive`, Overdrive boost, pack scaling, boss scaling modes, and Dragon Trials `-5` to
-    `+16`); a Dialogue, Flags, and Shop editor with Test-in-PIE; live Atmosphere, Weather, and
-    Post-FX previews; a Luau Script IDE and live execution console; and a full-game Localization
-    Workbench with side-by-side baseline text, textbox line-wrap preview, control-code validation,
-    and `.pk4` export.
+- **Engine**
+  - Added optional `dlsym` loading for seven additive `editor_host` C11 symbols (`exec_script`,
+    `spawn_entity`, `destroy_entity`, `load_scene`, `get_state_json`, `set_state_json`, and
+    `set_time_scale`) with fallback on older shared libraries and parity across Dynamic, External,
+    and Mock host implementations covering all 12 runtime state domains.
   - Added REST endpoints for live engine control (`/api/engine/{state,scene,script,entity/spawn,
     entity/destroy,entity/duplicate,time-scale}`), `/api/scaling/simulate`, and
     `/api/l10n/{validate,export-pk4}`.
-- **For Developers**
-  - Added optional `dlsym` loading for seven additive `editor_host` C11 symbols
-    (`exec_script`, `spawn_entity`, `destroy_entity`, `load_scene`, `get_state_json`,
-    `set_state_json`, and `set_time_scale`) with graceful fallback on older shared libraries and
-    parity across the Dynamic, External, and Mock host implementations covering all 12 runtime state
-    domains.
+- **Studio**
+  - Upgraded the Studio web UI into a full runtime creation workspace: Play-In-Editor viewport with
+    Play, Pause, Stop, Step, time scaling (`0.25x` to `4x`), keyboard and virtual gamepad input, a
+    live metrics HUD, and instant Field, Battle, Camp, Shop, Dialogue, and Title warp controls.
+  - Added a Scene Outliner with Spawn, Duplicate, and Delete actions plus a Transform and Component
+    Inspector with Undo and Redo.
+  - Added dedicated panels for Party, Dragon Genes, and Inventory editing; an interactive
+    multi-formula scaling curve simulator (`Classic`, `Balanced`, `Dynamic`, `Tactical`,
+    `Overdrive`, Heroic Power Boost, pack scaling with Adaptive Dragon Trial mode, boss scaling
+    modes, and Dragon Trials `-5` to `+16`); a Dialogue, Flags, and Shop editor with Test-in-PIE;
+    live Atmosphere, Weather, and Post-FX previews; a Luau Script IDE and live execution console;
+    and a full-game Localization Workbench with side-by-side baseline text, textbox line-wrap
+    preview, control-code validation, and `.pk4` export.
 
 ### Fixed
 
-- **For Modders**
-  - Recalibrated the Studio scaling curve simulator with piecewise effective growth levels, updated
-    per-tier exponents (`Normal` through `SuperBoss`), logarithmic post-99 Dragon Trials pressure
-    with separate `DEF` and `AGI` multipliers, boss pressure multipliers, and unified physical hit
-    and evasion preview metrics displayed in the simulator legend.
-- **For Developers**
+- **Game**
+  - Synced the scaling simulator with the final orthogonal scaling model: unified `ScalePowerLaw`
+    across all curves, `enemy_stat_mult` and `boss_pressure_mult` profiles (`Classic`, `Balanced`,
+    `Dynamic` at `1.00/1.00`, `Tactical` at `1.03/1.04`, `Overdrive` at `1.05/1.06`), non-stacking
+    `heroic_boost_active` (`1.03`), tiered-only boss Dragon Trial bonuses (`+0.012` HP, `+0.006`
+    PWR per tier), pack-only encounter difficulty (`100` to `124%`, Adaptive tier `4`), debuff
+    caps (`-30` normal, `-22` boss with `0.70` boss base factor), default `Off` experimental area
+    scaling, `Native` default boss scaling, `DynamicDifficultyCoupling`, and unified hit, evasion,
+    status, revive, buff, and debuff preview metrics.
+- **Engine**
   - Reject missing entity `id` values with HTTP 400 instead of defaulting to `0`, and check entity
     IDs with `!== null && !== undefined` in the Studio UI so entity ID `0` behaves correctly.
 
