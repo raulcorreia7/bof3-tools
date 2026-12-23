@@ -26,11 +26,25 @@ pub const STATUS_MAX_PCT: i64 = 95;
 pub const STATUS_MODERN_BONUS_PCT: i64 = 4;
 pub const STATUS_LUCKY_BONUS_PCT: i64 = 7;
 
+pub const ENEMY_PACK_ADAPTIVE: u32 = 4;
+pub const MAX_ENEMY_PACK_SCALING: u32 = 4;
+pub const AREA_SCALING_DEFAULT: u32 = 0;
+pub const AREA_SCALING_OFFSET_DEFAULT: i32 = 0;
+
+pub const DIFFICULTY_LEVEL_STEP_PCT: i32 = 0;
+pub const DIFFICULTY_PACK_STEP_PCT: i32 = 6;
+pub const DIFFICULTY_MAX_PCT: i32 = 124;
+
+pub const OVERDRIVE_BOSS_PRESSURE_MULT: f64 = 1.03;
+pub const BOSS_DRAGON_TRIAL_HP_BONUS_PER_TIER: f64 = 0.012;
+pub const BOSS_DRAGON_TRIAL_OFF_BONUS_PER_TIER: f64 = 0.006;
+
 pub const BUFF_STEP_CAP_PCT: i64 = 50;
 pub const BUFF_OVERDRIVE_BONUS_PCT: f64 = 10.0;
 pub const BUFF_SCALE_INT_HALF_K: f64 = 180.0;
-pub const DEBUFF_CAP_NORMAL: i64 = -25;
-pub const DEBUFF_CAP_BOSS: i64 = -18;
+pub const DEBUFF_CAP_NORMAL: i64 = -30;
+pub const DEBUFF_CAP_BOSS: i64 = -22;
+pub const BOSS_DEBUFF_BASE_FACTOR: f64 = 0.70;
 pub const DEBUFF_INT_ANCHOR: f64 = 60.0;
 
 /// Per-tier power-law scaling exponents (`DEF < PWR` to avoid 1-damage walls).
@@ -52,6 +66,7 @@ pub const SUPER_BOSS_TIER_EXPONENTS: TierExponents = TierExponents { hp: 1.20, p
 pub struct ScaleCurveProfile {
     pub player_growth_pct: i32,
     pub enemy_stat_mult: f64,
+    pub boss_pressure_mult: f64,
     pub enemy_reward_mult: f64,
     pub item_effect_mult: f64,
     pub weapon_effect_mult: f64,
@@ -69,6 +84,7 @@ pub const SCALE_CURVE_PROFILES: [ScaleCurveProfile; 5] = [
     ScaleCurveProfile {
         player_growth_pct: 100,
         enemy_stat_mult: 1.00,
+        boss_pressure_mult: 1.00,
         enemy_reward_mult: 1.00,
         item_effect_mult: 1.00,
         weapon_effect_mult: 1.00,
@@ -84,6 +100,7 @@ pub const SCALE_CURVE_PROFILES: [ScaleCurveProfile; 5] = [
     ScaleCurveProfile {
         player_growth_pct: 100,
         enemy_stat_mult: 1.00,
+        boss_pressure_mult: 1.00,
         enemy_reward_mult: 1.00,
         item_effect_mult: 1.05,
         weapon_effect_mult: 1.10,
@@ -98,7 +115,8 @@ pub const SCALE_CURVE_PROFILES: [ScaleCurveProfile; 5] = [
     // Dynamic
     ScaleCurveProfile {
         player_growth_pct: 105,
-        enemy_stat_mult: 1.02,
+        enemy_stat_mult: 1.00,
+        boss_pressure_mult: 1.00,
         enemy_reward_mult: 1.04,
         item_effect_mult: 1.10,
         weapon_effect_mult: 1.15,
@@ -113,7 +131,8 @@ pub const SCALE_CURVE_PROFILES: [ScaleCurveProfile; 5] = [
     // Tactical
     ScaleCurveProfile {
         player_growth_pct: 100,
-        enemy_stat_mult: 1.06,
+        enemy_stat_mult: 1.03,
+        boss_pressure_mult: 1.04,
         enemy_reward_mult: 1.08,
         item_effect_mult: 1.08,
         weapon_effect_mult: 1.12,
@@ -128,7 +147,8 @@ pub const SCALE_CURVE_PROFILES: [ScaleCurveProfile; 5] = [
     // Overdrive
     ScaleCurveProfile {
         player_growth_pct: 112,
-        enemy_stat_mult: 1.08,
+        enemy_stat_mult: 1.05,
+        boss_pressure_mult: 1.06,
         enemy_reward_mult: 1.12,
         item_effect_mult: 1.20,
         weapon_effect_mult: 1.25,
@@ -192,13 +212,20 @@ impl ScalingFormula {
     }
 
     pub const fn boss_pressure_mult(self) -> f64 {
-        match self {
-            Self::Classic | Self::Balanced => 1.00,
-            Self::Dynamic => 1.02,
-            Self::Tactical => 1.05,
-            Self::Overdrive => 1.08,
-        }
+        self.profile().boss_pressure_mult
     }
+}
+
+/// Non-stacking heroic boost check (`Overdrive` already carries its own boost).
+pub const fn heroic_boost_active(formula: ScalingFormula, overdrive_scaling: bool) -> bool {
+    overdrive_scaling && !matches!(formula, ScalingFormula::Overdrive)
+}
+
+/// Pack-only encounter difficulty percentage (`100..=124`).
+pub fn eval_encounter_difficulty_pct(pack_scaling: u32, world_tier: i32) -> i32 {
+    let clamped_pack = pack_scaling.min(MAX_ENEMY_PACK_SCALING);
+    let effective_pack = if clamped_pack == ENEMY_PACK_ADAPTIVE { (world_tier.clamp(0, DRAGON_TRIALS_MAX) / 4) as u32 } else { clamped_pack };
+    (100 + DIFFICULTY_LEVEL_STEP_PCT + (effective_pack as i32) * DIFFICULTY_PACK_STEP_PCT).clamp(100, DIFFICULTY_MAX_PCT)
 }
 
 /// Encounter classification controlling boss scaling tiers and pack scaling eligibility.
@@ -232,9 +259,9 @@ impl EnemyEncounterTier {
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BossScalingMode {
+    #[default]
     Native,
     LevelMatched,
-    #[default]
     TieredBosses,
 }
 
@@ -302,7 +329,7 @@ impl Default for ScalingSimParams {
             formula: ScalingFormula::Balanced,
             overdrive_boost: false,
             enemy_pack_scaling: false,
-            boss_scaling_mode: BossScalingMode::TieredBosses,
+            boss_scaling_mode: BossScalingMode::Native,
             encounter_tier: EnemyEncounterTier::Normal,
             dragon_trials_tier: 0,
             base_enemy_level: default_enemy_level(),
@@ -330,6 +357,7 @@ pub struct ScalingPoint {
     pub def_mult: f64,
     pub agi_mult: f64,
     pub reward_mult: f64,
+    pub difficulty_pct: i32,
     pub hit_pct: i64,
     pub evade_pct: i64,
     pub status_hit_pct: i64,
@@ -426,8 +454,8 @@ pub fn eval_dragon_trial_progression(tier: i32, party_avg_level: f64) -> f64 {
     1.0 + 0.08 * (1.0 + (party_avg_level - 99.0) / 50.0).ln() * (clamped.min(16) as f64 / 16.0)
 }
 
-/// Evaluates Dragon Trials multipliers (`-5..=16`) with post-99 pressure and optional boss bonus.
-pub fn dragon_trials_profile(tier: i32, party_avg_level: f64, is_boss: bool) -> DragonTrialMultipliers {
+/// Evaluates Dragon Trials multipliers (`-5..=16`) with post-99 pressure and optional tiered boss bonus.
+pub fn dragon_trials_profile(tier: i32, party_avg_level: f64, is_boss_tiered: bool) -> DragonTrialMultipliers {
     let clamped = tier.clamp(DRAGON_TRIALS_MIN, DRAGON_TRIALS_MAX);
     if clamped == 0 {
         return DragonTrialMultipliers { hp: 1.0, pwr: 1.0, def: 1.0, agi: 1.0 };
@@ -436,8 +464,8 @@ pub fn dragon_trials_profile(tier: i32, party_avg_level: f64, is_boss: bool) -> 
         let t = clamped as f64;
         let pressure = eval_dragon_trial_progression(clamped, party_avg_level);
         let sqrt_p = pressure.sqrt();
-        let boss_hp = if is_boss { 1.0 + 0.015 * t } else { 1.0 };
-        let boss_pwr = if is_boss { 1.0 + 0.008 * t } else { 1.0 };
+        let boss_hp = if is_boss_tiered { 1.0 + BOSS_DRAGON_TRIAL_HP_BONUS_PER_TIER * t } else { 1.0 };
+        let boss_pwr = if is_boss_tiered { 1.0 + BOSS_DRAGON_TRIAL_OFF_BONUS_PER_TIER * t } else { 1.0 };
         DragonTrialMultipliers { hp: 1.10_f64.powi(clamped) * pressure * boss_hp, pwr: 1.032_f64.powi(clamped) * sqrt_p * boss_pwr, def: 1.016_f64.powi(clamped), agi: 1.015_f64.powi(clamped) }
     } else {
         let u = -clamped;
@@ -637,11 +665,12 @@ pub fn eval_stat_change_delta(req: StatChangeScaleRequest) -> i64 {
         return scaled.clamp(req.delta, hi.max(req.delta));
     }
     let cap_neg = if req.target_tier.is_boss() { DEBUFF_CAP_BOSS } else { DEBUFF_CAP_NORMAL };
+    let base_factor = if req.target_tier.is_boss() { BOSS_DEBUFF_BASE_FACTOR } else { 1.0 };
     if !req.scaling_active {
-        return req.delta.clamp(cap_neg, -1);
+        return ((req.delta as f64 * base_factor).round() as i64).clamp(cap_neg, -1);
     }
     let denom = (req.atk_int.max(0) + req.def_int.max(0)) as f64 + DEBUFF_INT_ANCHOR;
-    let factor = (1.0 + profile.debuff_ratio_scale * (req.atk_int - req.def_int) as f64 / denom).max(0.5);
+    let factor = (base_factor * (1.0 + profile.debuff_ratio_scale * (req.atk_int - req.def_int) as f64 / denom)).max(0.5);
     let scaled = (req.delta as f64 * factor).round() as i64;
     scaled.clamp(cap_neg, -1)
 }
@@ -663,21 +692,8 @@ pub fn evaluate_point(params: &ScalingSimParams, formula: ScalingFormula, party_
     let is_scripted = params.encounter_tier == EnemyEncounterTier::ScriptedEvent;
     let skip_level_scaling = formula == ScalingFormula::Classic || is_scripted || (params.encounter_tier.is_boss() && params.boss_scaling_mode == BossScalingMode::Native);
 
-    let (mut hp_m, mut pwr_m, mut def_m, mut agi_m) = if skip_level_scaling {
-        (1.0, 1.0, 1.0, 1.0)
-    } else {
-        let mid_curve_boost = match formula {
-            ScalingFormula::Dynamic => 1.0 + 0.04 * (ratio - 1.0).max(0.0) / (1.0 + (ratio - 1.0).abs()),
-            ScalingFormula::Overdrive => 1.0 + 0.06 * (ratio - 1.0).max(0.0) / (1.0 + (ratio - 1.0).abs()),
-            _ => 1.0,
-        };
-        let (pwr_tune, def_tune) = match formula {
-            ScalingFormula::Tactical => (1.04, 1.03),
-            ScalingFormula::Overdrive => (1.06, 1.0),
-            _ => (1.0, 1.0),
-        };
-        (ratio.powf(exps.hp) * mid_curve_boost, ratio.powf(exps.pwr) * mid_curve_boost * pwr_tune, ratio.powf(exps.def) * def_tune, ratio.powf(exps.agi))
-    };
+    // Unified ScalePowerLaw across all curves.
+    let (mut hp_m, mut pwr_m, mut def_m, mut agi_m) = if skip_level_scaling { (1.0, 1.0, 1.0, 1.0) } else { (ratio.powf(exps.hp), ratio.powf(exps.pwr), ratio.powf(exps.def), ratio.powf(exps.agi)) };
 
     let scaling_active = !is_scripted && (formula != ScalingFormula::Classic || params.dragon_trials_tier != 0);
     if scaling_active {
@@ -689,25 +705,28 @@ pub fn evaluate_point(params: &ScalingSimParams, formula: ScalingFormula, party_
         agi_m *= stat_mult;
     }
 
-    if params.encounter_tier.is_boss() {
+    let is_boss_tiered = params.encounter_tier.is_boss() && params.boss_scaling_mode == BossScalingMode::TieredBosses;
+    if is_boss_tiered {
         let pressure = formula.boss_pressure_mult();
         hp_m *= pressure;
         pwr_m *= pressure;
     }
 
-    if params.overdrive_boost && !is_scripted {
-        hp_m *= 1.04;
-        pwr_m *= 1.04;
+    let heroic_active = heroic_boost_active(formula, params.overdrive_boost);
+    if heroic_active && !is_scripted {
+        hp_m *= OVERDRIVE_BOSS_PRESSURE_MULT;
+        pwr_m *= OVERDRIVE_BOSS_PRESSURE_MULT;
     }
 
     // Pack scaling applies only to Normal random encounters when toggled on.
-    if params.enemy_pack_scaling && params.encounter_tier == EnemyEncounterTier::Normal && params.pack_size > 1 {
-        let extra = (params.pack_size.saturating_sub(1)).min(4) as f64;
+    let effective_pack = if params.enemy_pack_scaling && params.encounter_tier == EnemyEncounterTier::Normal { params.pack_size.saturating_sub(1).min(MAX_ENEMY_PACK_SCALING) } else { 0 };
+    if effective_pack > 0 {
+        let extra = effective_pack as f64;
         hp_m *= 1.0 + extra * 0.06;
         pwr_m *= 1.0 + extra * 0.03;
     }
 
-    let dt = dragon_trials_profile(params.dragon_trials_tier, pl, params.encounter_tier.is_boss());
+    let dt = dragon_trials_profile(params.dragon_trials_tier, pl, is_boss_tiered);
     if !is_scripted {
         hp_m = (hp_m * dt.hp).max(0.25);
         pwr_m = (pwr_m * dt.pwr).max(0.25);
@@ -716,6 +735,7 @@ pub fn evaluate_point(params: &ScalingSimParams, formula: ScalingFormula, party_
     }
 
     let reward_mult = if scaling_active { profile.enemy_reward_mult } else { 1.0 };
+    let difficulty_pct = eval_encounter_difficulty_pct(effective_pack, params.dragon_trials_tier);
 
     let enemy_agi = (params.base_agi.max(1.0) * agi_m).round().max(1.0) as i64;
     let party_agi = (10.0 + pl * 1.15).round() as i64;
@@ -799,6 +819,7 @@ pub fn evaluate_point(params: &ScalingSimParams, formula: ScalingFormula, party_
         def_mult: round2(def_m),
         agi_mult: round2(agi_m),
         reward_mult: round2(reward_mult),
+        difficulty_pct,
         hit_pct,
         evade_pct,
         status_hit_pct,
@@ -828,7 +849,8 @@ mod tests {
     #[test]
     fn scale_curve_profiles_match_exact_constants() {
         assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.player_growth_pct), [100, 100, 105, 100, 112]);
-        assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.enemy_stat_mult), [1.00, 1.00, 1.02, 1.06, 1.08]);
+        assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.enemy_stat_mult), [1.00, 1.00, 1.00, 1.03, 1.05]);
+        assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.boss_pressure_mult), [1.00, 1.00, 1.00, 1.04, 1.06]);
         assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.enemy_reward_mult), [1.00, 1.00, 1.04, 1.08, 1.12]);
         assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.item_effect_mult), [1.00, 1.05, 1.10, 1.08, 1.20]);
         assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.weapon_effect_mult), [1.00, 1.10, 1.15, 1.12, 1.25]);
@@ -839,6 +861,16 @@ mod tests {
         assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.stat_leverage_mult), [0.90, 1.00, 1.08, 1.25, 1.12]);
         assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.regen_mult), [1.00, 1.05, 1.08, 1.00, 1.18]);
         assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.percent_hp_bonus_pct), [0, 5, 8, 6, 12]);
+
+        assert!(heroic_boost_active(ScalingFormula::Balanced, true));
+        assert!(!heroic_boost_active(ScalingFormula::Overdrive, true));
+        assert!(!heroic_boost_active(ScalingFormula::Balanced, false));
+        assert_eq!(AREA_SCALING_DEFAULT, 0);
+        assert_eq!(AREA_SCALING_OFFSET_DEFAULT, 0);
+        assert_eq!(BossScalingMode::default(), BossScalingMode::Native);
+        assert_eq!(eval_encounter_difficulty_pct(0, 16), 100);
+        assert_eq!(eval_encounter_difficulty_pct(4, 16), 124);
+        assert_eq!(eval_encounter_difficulty_pct(ENEMY_PACK_ADAPTIVE, 8), 112);
     }
 
     #[test]
@@ -878,8 +910,8 @@ mod tests {
         assert!((pos.agi - 1.015_f64.powi(8)).abs() < 1e-9);
 
         let boss = dragon_trials_profile(10, 50.0, true);
-        assert!((boss.hp - 1.10_f64.powi(10) * 1.15).abs() < 1e-9);
-        assert!((boss.pwr - 1.032_f64.powi(10) * 1.08).abs() < 1e-9);
+        assert!((boss.hp - 1.10_f64.powi(10) * 1.12).abs() < 1e-9);
+        assert!((boss.pwr - 1.032_f64.powi(10) * 1.06).abs() < 1e-9);
         assert!((boss.def - 1.016_f64.powi(10)).abs() < 1e-9);
         assert!((boss.agi - 1.015_f64.powi(10)).abs() < 1e-9);
 
@@ -967,6 +999,18 @@ mod tests {
             world_tier: 0,
         });
         assert!((DEBUFF_CAP_BOSS..=-1).contains(&debuff_boss));
+        let debuff_normal = eval_stat_change_delta(StatChangeScaleRequest {
+            delta: -20,
+            atk_int: 200,
+            def_int: 20,
+            is_enemy_target: true,
+            target_tier: EnemyEncounterTier::Normal,
+            scaling_active: true,
+            overdrive_scaling: false,
+            curve: ScalingFormula::Tactical,
+            world_tier: 0,
+        });
+        assert!(debuff_normal < debuff_boss, "boss base factor 0.70 keeps boss debuffs gentler than normal");
 
         let hit = eval_physical_hit_chance_pct(HitChanceRequest {
             raw_accuracy: 90,
@@ -1048,7 +1092,7 @@ mod tests {
         assert_eq!(sc_pt.pwr, 30);
         assert_eq!(sc_pt.def, 20);
 
-        // Overdrive boost applies +4% only to HP and PWR, never DEF or AGI.
+        // Overdrive heroic boost applies +3% only to HP and PWR on non-Overdrive curves, never DEF or AGI.
         let mut od_params = params.clone();
         od_params.overdrive_boost = true;
         let od_pt = evaluate_point(&od_params, ScalingFormula::Balanced, 40);
@@ -1057,5 +1101,11 @@ mod tests {
         assert!(od_pt.pwr > base_pt.pwr);
         assert_eq!(od_pt.def, base_pt.def);
         assert_eq!(od_pt.agi, base_pt.agi);
+
+        // Non-stacking: toggling heroic boost on Overdrive curve does not double-stack HP/PWR.
+        let ov_off = evaluate_point(&params, ScalingFormula::Overdrive, 40);
+        let ov_on = evaluate_point(&od_params, ScalingFormula::Overdrive, 40);
+        assert_eq!(ov_off.hp, ov_on.hp);
+        assert_eq!(ov_off.pwr, ov_on.pwr);
     }
 }
