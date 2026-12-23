@@ -19,9 +19,18 @@ UNAME_S := $(shell uname -s 2>/dev/null || echo unknown)
 UNAME_M := $(shell uname -m 2>/dev/null || echo unknown)
 ifeq ($(UNAME_S)/$(UNAME_M),Linux/x86_64)
 ifeq ($(origin RUSTFLAGS),undefined)
-FAST_LD := $(shell if command -v mold >/dev/null 2>&1; then echo mold; elif command -v lld >/dev/null 2>&1 || command -v ld.lld >/dev/null 2>&1; then echo lld; fi)
+FAST_LD := $(shell if command -v wild >/dev/null 2>&1; then echo wild; elif command -v mold >/dev/null 2>&1; then echo mold; elif command -v lld >/dev/null 2>&1 || command -v ld.lld >/dev/null 2>&1; then echo lld; fi)
 ifneq ($(FAST_LD),)
-export RUSTFLAGS := -C link-arg=-fuse-ld=$(FAST_LD)
+ifeq ($(FAST_LD),wild)
+FAST_CC := $(shell command -v clang 2>/dev/null || true)
+ifneq ($(FAST_CC),)
+export RUSTFLAGS := -C linker=clang -C link-arg=-fuse-ld=wild -C split-debuginfo=unpacked
+else
+export RUSTFLAGS := -C link-arg=-fuse-ld=wild -C split-debuginfo=unpacked
+endif
+else
+export RUSTFLAGS := -C link-arg=-fuse-ld=$(FAST_LD) -C split-debuginfo=unpacked
+endif
 endif
 endif
 endif

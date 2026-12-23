@@ -90,8 +90,14 @@ all = { level = "warn", priority = -1 }
 strip = true
 lto = "thin"
 
+[profile.release.build-override]
+debug = false
+
 [profile.dev]
 debug = "line-tables-only"
+
+[profile.dev.build-override]
+debug = false
 
 # The slow tests decode and hash the whole disc. Unoptimized code runs them about ten times
 # slower, so dependencies and the library crates on the decode path build with optimizations
