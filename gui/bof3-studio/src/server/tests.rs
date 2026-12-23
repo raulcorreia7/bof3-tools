@@ -1,4 +1,4 @@
-//! Integration tests covering all 10 Studio REST endpoints over loopback `127.0.0.1:0`.
+//! Integration tests covering all 13 Studio workspaces and REST endpoints over loopback `127.0.0.1:0`.
 
 use std::collections::BTreeMap;
 use std::io::{Cursor, Read, Write};

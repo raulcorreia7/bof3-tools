@@ -1,4 +1,4 @@
-//! Embedded zero-dependency client script powering all 10 BOF3 Studio web UI panels.
+//! Embedded zero-dependency client script powering the BOF3 Studio web UI panels.
 
 pub(crate) const STUDIO_JS: &str = r##"
 const $=id=>document.getElementById(id);
