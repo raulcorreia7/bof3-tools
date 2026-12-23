@@ -29,24 +29,28 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   - Added a Scene Outliner with Spawn, Duplicate, and Delete actions plus a Transform and Component
     Inspector with Undo and Redo.
   - Added dedicated panels for Party, Dragon Genes, and Inventory editing; an interactive
-    multi-formula scaling curve simulator (`Classic`, `Balanced`, `Dynamic`, `Tactical`,
-    `Overdrive`, Heroic Power Boost, pack scaling with Adaptive Dragon Trial mode, boss scaling
-    modes, and Dragon Trials `-5` to `+16`); a Dialogue, Flags, and Shop editor with Test-in-PIE;
-    live Atmosphere, Weather, and Post-FX previews; a Luau Script IDE and live execution console;
-    and a full-game Localization Workbench with side-by-side baseline text, textbox line-wrap
-    preview, control-code validation, and `.pk4` export.
+    multi-formula scaling curve simulator (9 curves: `Classic`, `Balanced`, `Dynamic`, `Tactical`,
+    `Overdrive`, `Glass Cannon`, `Arcane Surge`, `Iron Vanguard`, and `Chaos Trial`, plus 6 presets,
+    Heroic Power Boost, pack scaling with Adaptive Dragon Trial mode, boss scaling modes,
+    `DifficultyScalingMode`, `DragonTrialDirector`, 6 retail formations, and Dragon Trials `-5` to
+    `+16`); a Dialogue, Flags, and Shop editor with Test-in-PIE; live Atmosphere, Weather, and
+    Post-FX previews; a Luau Script IDE and live execution console; and a full-game Localization
+    Workbench with side-by-side baseline text, textbox line-wrap preview, control-code validation,
+    and `.pk4` export.
 
 ### Fixed
 
 - **Game**
-  - Synced the scaling simulator with the final orthogonal scaling model: unified `ScalePowerLaw`
-    across all curves, `enemy_stat_mult` and `boss_pressure_mult` profiles (`Classic`, `Balanced`,
-    `Dynamic` at `1.00/1.00`, `Tactical` at `1.03/1.04`, `Overdrive` at `1.05/1.06`), non-stacking
-    `heroic_boost_active` (`1.03`), tiered-only boss Dragon Trial bonuses (`+0.012` HP, `+0.006`
-    PWR per tier), pack-only encounter difficulty (`100` to `124%`, Adaptive tier `4`), debuff
-    caps (`-30` normal, `-22` boss with `0.70` boss base factor), default `Off` experimental area
-    scaling, `Native` default boss scaling, `DynamicDifficultyCoupling`, and unified hit, evasion,
-    status, revive, buff, and debuff preview metrics.
+  - Expanded the Studio scaling simulator from 5 to 9 curves (`Classic`, `Balanced`, `Dynamic`,
+    `Tactical`, `Overdrive`, `GlassCannon`, `ArcaneSurge`, `IronVanguard`, and `ChaosTrial`) with
+    extended per-curve levers (`enemy_hp_mult`, `enemy_def_mult`, `turn_speed_cap_pct`,
+    `reprisal_bias_pct`, `spell_crit_dmg_pct`, `mechanics_rate_mult`, `ap_cost_mult`,
+    `dragon_ap_mult`, `formation_synergy_pct`, `weakness_mult`, `resistance_pen_pct`, and
+    `status_resist_shift_pct`).
+  - Added mutually exclusive `DifficultyScalingMode` (`Off`, `DragonTrial`, `EnemyLevel`), the
+    `DragonTrialDirector` state machine (`Off`, `Gentle`, `Standard`, `Aggressive` with cooldown,
+    stomp escalation, and wipe/grueling relief), 6 curated `ScalingPreset` definitions, all 6
+    retail formations, and elemental resistance/property helper parity tests.
 - **Engine**
   - Reject missing entity `id` values with HTTP 400 instead of defaulting to `0`, and check entity
     IDs with `!== null && !== undefined` in the Studio UI so entity ID `0` behaves correctly.

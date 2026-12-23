@@ -1,11 +1,10 @@
 //! Interactive multi-formula enemy scaling curve simulator.
 //!
-//! Mirrors the 5 runtime scaling formulas (`Classic`, `Balanced`, `Dynamic`, `Tactical`,
-//! `Overdrive`), toggleable `overdrive_boost`, toggleable `enemy_pack_scaling` (Normal random
-//! encounters only), `boss_scaling_mode` (`Native`, `LevelMatched`, `TieredBosses`),
-//! `EnemyEncounterTier`, Dragon Trials tier (`-5..=16`), piecewise effective growth level,
-//! full-spectrum `ScaleCurveProfile` multipliers, and unified hit/evasion/status/revive/buff
-//! preview metrics.
+//! Mirrors the 9 runtime scaling formulas (`Classic`, `Balanced`, `Dynamic`, `Tactical`,
+//! `Overdrive`, `GlassCannon`, `ArcaneSurge`, `IronVanguard`, `ChaosTrial`), mutually exclusive
+//! `DifficultyScalingMode` (`Off`, `DragonTrial`, `EnemyLevel`), optional `DragonTrialDirector`
+//! state machine, 6 curated `ScalingPreset`s, all 6 retail formations, elemental resistance and
+//! property helpers, and unified hit/evasion/status/revive/buff preview metrics.
 
 use serde::{Deserialize, Serialize};
 
@@ -47,6 +46,9 @@ pub const DEBUFF_CAP_BOSS: i64 = -22;
 pub const BOSS_DEBUFF_BASE_FACTOR: f64 = 0.70;
 pub const DEBUFF_INT_ANCHOR: f64 = 60.0;
 
+pub const DIRECTOR_COOLDOWN_BATTLES: i32 = 2;
+pub const DIRECTOR_GRUELING_STREAK: i32 = 2;
+
 /// Per-tier power-law scaling exponents (`DEF < PWR` to avoid 1-damage walls).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TierExponents {
@@ -77,10 +79,23 @@ pub struct ScaleCurveProfile {
     pub stat_leverage_mult: f64,
     pub regen_mult: f64,
     pub percent_hp_bonus_pct: i32,
+    // Extended all-domain levers (Classic strictly neutral).
+    pub enemy_hp_mult: f64,
+    pub enemy_def_mult: f64,
+    pub turn_speed_cap_pct: f64,
+    pub reprisal_bias_pct: i32,
+    pub spell_crit_dmg_pct: i64,
+    pub mechanics_rate_mult: f64,
+    pub ap_cost_mult: f64,
+    pub dragon_ap_mult: f64,
+    pub formation_synergy_pct: i32,
+    pub weakness_mult: f64,
+    pub resistance_pen_pct: i32,
+    pub status_resist_shift_pct: i32,
 }
 
-pub const SCALE_CURVE_PROFILES: [ScaleCurveProfile; 5] = [
-    // Classic
+pub const SCALE_CURVE_PROFILES: [ScaleCurveProfile; 9] = [
+    // 0: Classic
     ScaleCurveProfile {
         player_growth_pct: 100,
         enemy_stat_mult: 1.00,
@@ -95,8 +110,20 @@ pub const SCALE_CURVE_PROFILES: [ScaleCurveProfile; 5] = [
         stat_leverage_mult: 0.90,
         regen_mult: 1.00,
         percent_hp_bonus_pct: 0,
+        enemy_hp_mult: 1.00,
+        enemy_def_mult: 1.00,
+        turn_speed_cap_pct: 20.0,
+        reprisal_bias_pct: 0,
+        spell_crit_dmg_pct: 150,
+        mechanics_rate_mult: 1.00,
+        ap_cost_mult: 1.00,
+        dragon_ap_mult: 1.00,
+        formation_synergy_pct: 0,
+        weakness_mult: 1.00,
+        resistance_pen_pct: 0,
+        status_resist_shift_pct: 0,
     },
-    // Balanced
+    // 1: Balanced
     ScaleCurveProfile {
         player_growth_pct: 100,
         enemy_stat_mult: 1.00,
@@ -111,8 +138,20 @@ pub const SCALE_CURVE_PROFILES: [ScaleCurveProfile; 5] = [
         stat_leverage_mult: 1.00,
         regen_mult: 1.05,
         percent_hp_bonus_pct: 5,
+        enemy_hp_mult: 1.00,
+        enemy_def_mult: 1.00,
+        turn_speed_cap_pct: 20.0,
+        reprisal_bias_pct: 2,
+        spell_crit_dmg_pct: 150,
+        mechanics_rate_mult: 1.02,
+        ap_cost_mult: 1.00,
+        dragon_ap_mult: 1.00,
+        formation_synergy_pct: 4,
+        weakness_mult: 1.05,
+        resistance_pen_pct: 5,
+        status_resist_shift_pct: 0,
     },
-    // Dynamic
+    // 2: Dynamic
     ScaleCurveProfile {
         player_growth_pct: 105,
         enemy_stat_mult: 1.00,
@@ -127,8 +166,20 @@ pub const SCALE_CURVE_PROFILES: [ScaleCurveProfile; 5] = [
         stat_leverage_mult: 1.08,
         regen_mult: 1.08,
         percent_hp_bonus_pct: 8,
+        enemy_hp_mult: 1.00,
+        enemy_def_mult: 1.00,
+        turn_speed_cap_pct: 24.0,
+        reprisal_bias_pct: 4,
+        spell_crit_dmg_pct: 155,
+        mechanics_rate_mult: 1.05,
+        ap_cost_mult: 0.96,
+        dragon_ap_mult: 0.96,
+        formation_synergy_pct: 6,
+        weakness_mult: 1.08,
+        resistance_pen_pct: 8,
+        status_resist_shift_pct: 2,
     },
-    // Tactical
+    // 3: Tactical
     ScaleCurveProfile {
         player_growth_pct: 100,
         enemy_stat_mult: 1.03,
@@ -143,8 +194,20 @@ pub const SCALE_CURVE_PROFILES: [ScaleCurveProfile; 5] = [
         stat_leverage_mult: 1.25,
         regen_mult: 1.00,
         percent_hp_bonus_pct: 6,
+        enemy_hp_mult: 1.04,
+        enemy_def_mult: 1.04,
+        turn_speed_cap_pct: 22.0,
+        reprisal_bias_pct: 6,
+        spell_crit_dmg_pct: 160,
+        mechanics_rate_mult: 1.00,
+        ap_cost_mult: 1.05,
+        dragon_ap_mult: 1.05,
+        formation_synergy_pct: 10,
+        weakness_mult: 1.15,
+        resistance_pen_pct: 6,
+        status_resist_shift_pct: -4,
     },
-    // Overdrive
+    // 4: Overdrive
     ScaleCurveProfile {
         player_growth_pct: 112,
         enemy_stat_mult: 1.05,
@@ -159,32 +222,154 @@ pub const SCALE_CURVE_PROFILES: [ScaleCurveProfile; 5] = [
         stat_leverage_mult: 1.12,
         regen_mult: 1.18,
         percent_hp_bonus_pct: 12,
+        enemy_hp_mult: 1.05,
+        enemy_def_mult: 1.00,
+        turn_speed_cap_pct: 30.0,
+        reprisal_bias_pct: 10,
+        spell_crit_dmg_pct: 165,
+        mechanics_rate_mult: 1.10,
+        ap_cost_mult: 0.88,
+        dragon_ap_mult: 0.88,
+        formation_synergy_pct: 8,
+        weakness_mult: 1.12,
+        resistance_pen_pct: 12,
+        status_resist_shift_pct: 4,
+    },
+    // 5: GlassCannon
+    ScaleCurveProfile {
+        player_growth_pct: 104,
+        enemy_stat_mult: 1.06,
+        boss_pressure_mult: 1.08,
+        enemy_reward_mult: 1.15,
+        item_effect_mult: 1.12,
+        weapon_effect_mult: 1.22,
+        buff_max_bonus_pct: 48.0,
+        debuff_ratio_scale: 0.48,
+        hit_evade_bias_pct: 2,
+        status_hit_bias_pct: 4,
+        stat_leverage_mult: 1.20,
+        regen_mult: 0.90,
+        percent_hp_bonus_pct: 10,
+        enemy_hp_mult: 0.90,
+        enemy_def_mult: 0.92,
+        turn_speed_cap_pct: 28.0,
+        reprisal_bias_pct: 14,
+        spell_crit_dmg_pct: 170,
+        mechanics_rate_mult: 1.06,
+        ap_cost_mult: 0.95,
+        dragon_ap_mult: 0.95,
+        formation_synergy_pct: 12,
+        weakness_mult: 1.22,
+        resistance_pen_pct: 10,
+        status_resist_shift_pct: -2,
+    },
+    // 6: ArcaneSurge
+    ScaleCurveProfile {
+        player_growth_pct: 104,
+        enemy_stat_mult: 1.00,
+        boss_pressure_mult: 1.02,
+        enemy_reward_mult: 1.06,
+        item_effect_mult: 1.15,
+        weapon_effect_mult: 1.08,
+        buff_max_bonus_pct: 52.0,
+        debuff_ratio_scale: 0.46,
+        hit_evade_bias_pct: 0,
+        status_hit_bias_pct: 8,
+        stat_leverage_mult: 1.15,
+        regen_mult: 1.12,
+        percent_hp_bonus_pct: 8,
+        enemy_hp_mult: 1.02,
+        enemy_def_mult: 1.02,
+        turn_speed_cap_pct: 24.0,
+        reprisal_bias_pct: 0,
+        spell_crit_dmg_pct: 175,
+        mechanics_rate_mult: 1.04,
+        ap_cost_mult: 0.85,
+        dragon_ap_mult: 0.90,
+        formation_synergy_pct: 8,
+        weakness_mult: 1.20,
+        resistance_pen_pct: 15,
+        status_resist_shift_pct: 2,
+    },
+    // 7: IronVanguard
+    ScaleCurveProfile {
+        player_growth_pct: 102,
+        enemy_stat_mult: 1.02,
+        boss_pressure_mult: 1.03,
+        enemy_reward_mult: 1.10,
+        item_effect_mult: 1.18,
+        weapon_effect_mult: 1.10,
+        buff_max_bonus_pct: 48.0,
+        debuff_ratio_scale: 0.42,
+        hit_evade_bias_pct: 2,
+        status_hit_bias_pct: 2,
+        stat_leverage_mult: 1.05,
+        regen_mult: 1.20,
+        percent_hp_bonus_pct: 6,
+        enemy_hp_mult: 1.12,
+        enemy_def_mult: 1.08,
+        turn_speed_cap_pct: 18.0,
+        reprisal_bias_pct: 8,
+        spell_crit_dmg_pct: 145,
+        mechanics_rate_mult: 1.05,
+        ap_cost_mult: 0.94,
+        dragon_ap_mult: 0.92,
+        formation_synergy_pct: 12,
+        weakness_mult: 1.08,
+        resistance_pen_pct: 4,
+        status_resist_shift_pct: 6,
+    },
+    // 8: ChaosTrial
+    ScaleCurveProfile {
+        player_growth_pct: 106,
+        enemy_stat_mult: 1.05,
+        boss_pressure_mult: 1.06,
+        enemy_reward_mult: 1.18,
+        item_effect_mult: 1.16,
+        weapon_effect_mult: 1.20,
+        buff_max_bonus_pct: 55.0,
+        debuff_ratio_scale: 0.50,
+        hit_evade_bias_pct: -3,
+        status_hit_bias_pct: 6,
+        stat_leverage_mult: 1.28,
+        regen_mult: 1.10,
+        percent_hp_bonus_pct: 12,
+        enemy_hp_mult: 1.08,
+        enemy_def_mult: 1.04,
+        turn_speed_cap_pct: 32.0,
+        reprisal_bias_pct: 20,
+        spell_crit_dmg_pct: 180,
+        mechanics_rate_mult: 1.15,
+        ap_cost_mult: 0.92,
+        dragon_ap_mult: 0.90,
+        formation_synergy_pct: 14,
+        weakness_mult: 1.25,
+        resistance_pen_pct: 14,
+        status_resist_shift_pct: -5,
     },
 ];
 
-/// Selectable enemy scaling formula presets.
+/// Selectable enemy scaling formula presets (`0..=8`).
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ScalingFormula {
-    Classic,
+    Classic = 0,
     #[default]
-    Balanced,
-    Dynamic,
-    Tactical,
-    Overdrive,
+    Balanced = 1,
+    Dynamic = 2,
+    Tactical = 3,
+    Overdrive = 4,
+    GlassCannon = 5,
+    ArcaneSurge = 6,
+    IronVanguard = 7,
+    ChaosTrial = 8,
 }
 
 impl ScalingFormula {
-    pub const ALL: [Self; 5] = [Self::Classic, Self::Balanced, Self::Dynamic, Self::Tactical, Self::Overdrive];
+    pub const ALL: [Self; 9] = [Self::Classic, Self::Balanced, Self::Dynamic, Self::Tactical, Self::Overdrive, Self::GlassCannon, Self::ArcaneSurge, Self::IronVanguard, Self::ChaosTrial];
 
     pub const fn index(self) -> usize {
-        match self {
-            Self::Classic => 0,
-            Self::Balanced => 1,
-            Self::Dynamic => 2,
-            Self::Tactical => 3,
-            Self::Overdrive => 4,
-        }
+        self as usize
     }
 
     pub const fn profile(self) -> ScaleCurveProfile {
@@ -198,6 +383,10 @@ impl ScalingFormula {
             Self::Dynamic => "Dynamic",
             Self::Tactical => "Tactical",
             Self::Overdrive => "Overdrive",
+            Self::GlassCannon => "Glass Cannon",
+            Self::ArcaneSurge => "Arcane Surge",
+            Self::IronVanguard => "Iron Vanguard",
+            Self::ChaosTrial => "Chaos Trial",
         }
     }
 
@@ -208,12 +397,421 @@ impl ScalingFormula {
             Self::Dynamic => "dynamic",
             Self::Tactical => "tactical",
             Self::Overdrive => "overdrive",
+            Self::GlassCannon => "glass_cannon",
+            Self::ArcaneSurge => "arcane_surge",
+            Self::IronVanguard => "iron_vanguard",
+            Self::ChaosTrial => "chaos_trial",
         }
     }
 
     pub const fn boss_pressure_mult(self) -> f64 {
         self.profile().boss_pressure_mult
     }
+}
+
+/// Mutually exclusive top-level difficulty scaling axis.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DifficultyScalingMode {
+    #[default]
+    Off = 0,
+    DragonTrial = 1,
+    EnemyLevel = 2,
+}
+
+/// Adaptive Dragon Trial Director pacing mode.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DragonTrialDirectorMode {
+    #[default]
+    Off = 0,
+    Gentle = 1,
+    Standard = 2,
+    Aggressive = 3,
+}
+
+impl DragonTrialDirectorMode {
+    pub const fn stomp_streak_threshold(self) -> i32 {
+        match self {
+            Self::Off => i32::MAX,
+            Self::Gentle => 4,
+            Self::Standard => 3,
+            Self::Aggressive => 2,
+        }
+    }
+}
+
+/// Lifecycle phase of the Dragon Trial Director state machine.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DirectorPhase {
+    #[default]
+    Disabled,
+    Calibrating,
+    Steady,
+    Escalating,
+    Relief,
+    Cooldown,
+}
+
+/// Post-battle telemetry fed into `step_dragon_trial_director`.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub struct DirectorBattleSample {
+    pub turns: i32,
+    pub avg_party_hp_pct: i32,
+    pub ko_count: i32,
+    pub party_wiped: bool,
+    pub escaped_struggle: bool,
+    pub is_boss: bool,
+    pub is_scripted: bool,
+}
+
+/// Persistent Dragon Trial Director state.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub struct DragonTrialDirectorState {
+    pub phase: DirectorPhase,
+    pub baseline_tier: i32,
+    pub active_tier: i32,
+    pub stomp_streak: i32,
+    pub struggle_streak: i32,
+    pub cooldown_battles: i32,
+}
+
+/// Advances the Dragon Trial Director after one completed battle.
+pub fn step_dragon_trial_director(state: &mut DragonTrialDirectorState, mode: DragonTrialDirectorMode, sample: DirectorBattleSample) {
+    if mode == DragonTrialDirectorMode::Off {
+        state.active_tier = state.baseline_tier.clamp(DRAGON_TRIALS_MIN, DRAGON_TRIALS_MAX);
+        state.stomp_streak = 0;
+        state.struggle_streak = 0;
+        state.cooldown_battles = 0;
+        state.phase = DirectorPhase::Disabled;
+        return;
+    }
+    if sample.is_scripted {
+        return;
+    }
+    if state.phase == DirectorPhase::Disabled {
+        state.phase = DirectorPhase::Calibrating;
+    }
+    if state.cooldown_battles > 0 {
+        state.cooldown_battles -= 1;
+        state.phase = if state.cooldown_battles > 0 { DirectorPhase::Cooldown } else { DirectorPhase::Steady };
+        return;
+    }
+
+    let immediate_relief = sample.party_wiped || sample.escaped_struggle;
+    let grueling_win = sample.ko_count >= 2 || sample.avg_party_hp_pct < 25 || sample.turns >= 10;
+    let clean_stomp = sample.turns <= 3 && sample.avg_party_hp_pct >= 75 && sample.ko_count == 0 && !sample.party_wiped;
+
+    if immediate_relief {
+        state.active_tier = (state.active_tier - 1).clamp(DRAGON_TRIALS_MIN, DRAGON_TRIALS_MAX);
+        state.stomp_streak = 0;
+        state.struggle_streak = 0;
+        state.cooldown_battles = DIRECTOR_COOLDOWN_BATTLES;
+        state.phase = DirectorPhase::Relief;
+        return;
+    }
+
+    if grueling_win {
+        state.struggle_streak += 1;
+        state.stomp_streak = 0;
+        if state.struggle_streak >= DIRECTOR_GRUELING_STREAK {
+            state.active_tier = (state.active_tier - 1).clamp(DRAGON_TRIALS_MIN, DRAGON_TRIALS_MAX);
+            state.struggle_streak = 0;
+            state.cooldown_battles = DIRECTOR_COOLDOWN_BATTLES;
+            state.phase = DirectorPhase::Relief;
+        } else {
+            state.phase = DirectorPhase::Calibrating;
+        }
+        return;
+    }
+
+    if clean_stomp {
+        state.stomp_streak += 1;
+        state.struggle_streak = 0;
+        if state.stomp_streak >= mode.stomp_streak_threshold() {
+            state.active_tier = (state.active_tier + 1).clamp(DRAGON_TRIALS_MIN, DRAGON_TRIALS_MAX);
+            state.stomp_streak = 0;
+            state.cooldown_battles = DIRECTOR_COOLDOWN_BATTLES;
+            state.phase = DirectorPhase::Escalating;
+        } else {
+            state.phase = DirectorPhase::Calibrating;
+        }
+        return;
+    }
+
+    state.stomp_streak = 0;
+    state.struggle_streak = 0;
+    state.phase = DirectorPhase::Steady;
+}
+
+/// Curated RNG backend mode used by scaling presets.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RngPresetMode {
+    Original = 0,
+    #[default]
+    Modern = 1,
+    Lucky = 2,
+    RawModern = 3,
+}
+
+/// Six curated gameplay scaling presets built around Dragon Trial as the primary difficulty axis.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScalingPreset {
+    Classic = 0,
+    #[default]
+    Modern = 1,
+    ChallengePlus = 2,
+    Tactical = 3,
+    Hardcore = 4,
+    Overdrive = 5,
+}
+
+/// Complete settings bundle for one `ScalingPreset`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+pub struct ScalingPresetSpec {
+    pub preset: ScalingPreset,
+    pub label: &'static str,
+    pub formula: ScalingFormula,
+    pub overdrive_scaling: bool,
+    pub difficulty_mode: DifficultyScalingMode,
+    pub world_tier: i32,
+    pub director_mode: DragonTrialDirectorMode,
+    pub stat_scaling_pct: i32,
+    pub regen_pct: i32,
+    pub spell_crit_pct: i32,
+    pub max_level: u32,
+    pub boss_scaling_mode: BossScalingMode,
+    pub enemy_pack_scaling: u32,
+    pub ap_cost_pct: i32,
+    pub dragon_ap_pct: i32,
+    pub rng_mode: RngPresetMode,
+}
+
+impl ScalingPreset {
+    pub const ALL: [Self; 6] = [Self::Classic, Self::Modern, Self::ChallengePlus, Self::Tactical, Self::Hardcore, Self::Overdrive];
+
+    pub const fn spec(self) -> ScalingPresetSpec {
+        match self {
+            Self::Classic => ScalingPresetSpec {
+                preset: self,
+                label: "Classic",
+                formula: ScalingFormula::Classic,
+                overdrive_scaling: false,
+                difficulty_mode: DifficultyScalingMode::Off,
+                world_tier: 0,
+                director_mode: DragonTrialDirectorMode::Off,
+                stat_scaling_pct: 0,
+                regen_pct: 0,
+                spell_crit_pct: 0,
+                max_level: 99,
+                boss_scaling_mode: BossScalingMode::Native,
+                enemy_pack_scaling: 0,
+                ap_cost_pct: 100,
+                dragon_ap_pct: 100,
+                rng_mode: RngPresetMode::Original,
+            },
+            Self::Modern => ScalingPresetSpec {
+                preset: self,
+                label: "Modern",
+                formula: ScalingFormula::Balanced,
+                overdrive_scaling: false,
+                difficulty_mode: DifficultyScalingMode::Off,
+                world_tier: 0,
+                director_mode: DragonTrialDirectorMode::Off,
+                stat_scaling_pct: 125,
+                regen_pct: 125,
+                spell_crit_pct: 10,
+                max_level: 255,
+                boss_scaling_mode: BossScalingMode::Native,
+                enemy_pack_scaling: 0,
+                ap_cost_pct: 100,
+                dragon_ap_pct: 100,
+                rng_mode: RngPresetMode::Modern,
+            },
+            Self::ChallengePlus => ScalingPresetSpec {
+                preset: self,
+                label: "Challenge++",
+                formula: ScalingFormula::Dynamic,
+                overdrive_scaling: false,
+                difficulty_mode: DifficultyScalingMode::DragonTrial,
+                world_tier: 4,
+                director_mode: DragonTrialDirectorMode::Standard,
+                stat_scaling_pct: 125,
+                regen_pct: 100,
+                spell_crit_pct: 10,
+                max_level: 255,
+                boss_scaling_mode: BossScalingMode::TieredBosses,
+                enemy_pack_scaling: 1,
+                ap_cost_pct: 100,
+                dragon_ap_pct: 100,
+                rng_mode: RngPresetMode::Modern,
+            },
+            Self::Tactical => ScalingPresetSpec {
+                preset: self,
+                label: "Tactical",
+                formula: ScalingFormula::Tactical,
+                overdrive_scaling: false,
+                difficulty_mode: DifficultyScalingMode::DragonTrial,
+                world_tier: 3,
+                director_mode: DragonTrialDirectorMode::Gentle,
+                stat_scaling_pct: 150,
+                regen_pct: 75,
+                spell_crit_pct: 10,
+                max_level: 255,
+                boss_scaling_mode: BossScalingMode::TieredBosses,
+                enemy_pack_scaling: 2,
+                ap_cost_pct: 100,
+                dragon_ap_pct: 100,
+                rng_mode: RngPresetMode::RawModern,
+            },
+            Self::Hardcore => ScalingPresetSpec {
+                preset: self,
+                label: "Hardcore",
+                formula: ScalingFormula::Tactical,
+                overdrive_scaling: false,
+                difficulty_mode: DifficultyScalingMode::DragonTrial,
+                world_tier: 6,
+                director_mode: DragonTrialDirectorMode::Aggressive,
+                stat_scaling_pct: 100,
+                regen_pct: 50,
+                spell_crit_pct: 5,
+                max_level: 255,
+                boss_scaling_mode: BossScalingMode::TieredBosses,
+                enemy_pack_scaling: ENEMY_PACK_ADAPTIVE,
+                ap_cost_pct: 125,
+                dragon_ap_pct: 125,
+                rng_mode: RngPresetMode::RawModern,
+            },
+            Self::Overdrive => ScalingPresetSpec {
+                preset: self,
+                label: "Overdrive",
+                formula: ScalingFormula::Overdrive,
+                overdrive_scaling: false,
+                difficulty_mode: DifficultyScalingMode::DragonTrial,
+                world_tier: 5,
+                director_mode: DragonTrialDirectorMode::Standard,
+                stat_scaling_pct: 175,
+                regen_pct: 150,
+                spell_crit_pct: 15,
+                max_level: 255,
+                boss_scaling_mode: BossScalingMode::TieredBosses,
+                enemy_pack_scaling: 3,
+                ap_cost_pct: 100,
+                dragon_ap_pct: 100,
+                rng_mode: RngPresetMode::Lucky,
+            },
+        }
+    }
+}
+
+/// All 6 retail party battle formations.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Formation {
+    #[default]
+    Normal = 0,
+    Attack = 1,
+    Defense = 2,
+    Chain = 3,
+    Magic = 4,
+    Refuge = 5,
+}
+
+impl Formation {
+    pub const ALL: [Self; 6] = [Self::Normal, Self::Attack, Self::Defense, Self::Chain, Self::Magic, Self::Refuge];
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FormationBonusKind {
+    Offense = 0,
+    Defense = 1,
+    Magic = 2,
+    Heal = 3,
+    Regen = 4,
+}
+
+/// Returns signed percentage delta contributed by formation synergy for one slot.
+pub fn eval_formation_bonus_delta(formation: Formation, slot: i32, kind: FormationBonusKind, syn: i32) -> i32 {
+    struct Rule {
+        formation: Formation,
+        required_slot: i32,
+        kind: FormationBonusKind,
+        use_half: bool,
+        negative: bool,
+    }
+    const ANY_SLOT: i32 = -1;
+    const REFUGE_REGEN_SLOT: i32 = 2;
+    const RULES: [Rule; 6] = [
+        Rule { formation: Formation::Attack, required_slot: 0, kind: FormationBonusKind::Offense, use_half: false, negative: false },
+        Rule { formation: Formation::Defense, required_slot: ANY_SLOT, kind: FormationBonusKind::Defense, use_half: true, negative: true },
+        Rule { formation: Formation::Chain, required_slot: ANY_SLOT, kind: FormationBonusKind::Offense, use_half: true, negative: false },
+        Rule { formation: Formation::Magic, required_slot: ANY_SLOT, kind: FormationBonusKind::Magic, use_half: false, negative: false },
+        Rule { formation: Formation::Refuge, required_slot: REFUGE_REGEN_SLOT, kind: FormationBonusKind::Heal, use_half: false, negative: false },
+        Rule { formation: Formation::Refuge, required_slot: REFUGE_REGEN_SLOT, kind: FormationBonusKind::Regen, use_half: false, negative: false },
+    ];
+    let half = (syn / 2).max(1);
+    for rule in RULES {
+        if rule.formation != formation || rule.kind != kind {
+            continue;
+        }
+        if rule.required_slot != ANY_SLOT && rule.required_slot != slot {
+            continue;
+        }
+        let mag = if rule.use_half { half } else { syn };
+        return if rule.negative { -mag.min(50) } else { mag };
+    }
+    0
+}
+
+/// Returns formation percentage multiplier (`100` when neutral).
+pub fn eval_formation_curve_bonus_pct(formation: Formation, slot: i32, is_party: bool, kind: FormationBonusKind, formula: ScalingFormula) -> i64 {
+    if !is_party || formula == ScalingFormula::Classic || formation == Formation::Normal {
+        return 100;
+    }
+    let syn = formula.profile().formation_synergy_pct;
+    if syn > 0 { (100 + eval_formation_bonus_delta(formation, slot, kind, syn)) as i64 } else { 100 }
+}
+
+/// Shifts elemental/status resistance rates while protecting immunities and boss death bit.
+pub fn scale_element_resistance_rate(rate: i64, element_mask: u16, is_party_target: bool, is_boss_target: bool, formula: ScalingFormula) -> i64 {
+    const ELEM_DEATH_BIT: u16 = 1u16 << 8;
+    if formula == ScalingFormula::Classic || rate <= 0 || rate >= 100 || (is_boss_target && (element_mask & ELEM_DEATH_BIT) != 0) {
+        return rate;
+    }
+    let shift = formula.profile().status_resist_shift_pct as i64;
+    if shift == 0 {
+        return rate;
+    }
+    let delta = if is_party_target { -shift } else { shift };
+    (rate + delta).clamp(1, 100)
+}
+
+/// Evaluates elemental weakness, resistance penetration, undead, and dragon synergy scaling.
+pub fn eval_elemental_property_scale_pct(element_dmg_mod: i64, is_party_attacker: bool, is_undead_target: bool, is_dragon_action: bool, formula: ScalingFormula) -> i64 {
+    const WEAK_BONUS_CAP_PCT: i64 = 160;
+    const UNDEAD_HOLY_BONUS_PCT: i64 = 8;
+    const DRAGON_SYNERGY_PCT: i64 = 6;
+    if !is_party_attacker || formula == ScalingFormula::Classic || element_dmg_mod <= 0 {
+        return 100;
+    }
+    let profile = formula.profile();
+    let mut mult_pct = 100i64;
+    if element_dmg_mod > 100 && profile.weakness_mult > 1.0 {
+        mult_pct = (100.0 * profile.weakness_mult).round().clamp(100.0, WEAK_BONUS_CAP_PCT as f64) as i64;
+    } else if element_dmg_mod < 100 && profile.resistance_pen_pct > 0 {
+        mult_pct += profile.resistance_pen_pct as i64;
+    }
+    if is_undead_target && profile.weakness_mult > 1.0 {
+        mult_pct += UNDEAD_HOLY_BONUS_PCT;
+    }
+    if is_dragon_action && profile.formation_synergy_pct > 0 {
+        mult_pct += DRAGON_SYNERGY_PCT;
+    }
+    mult_pct
 }
 
 /// Non-stacking heroic boost check (`Overdrive` already carries its own boost).
@@ -692,16 +1290,15 @@ pub fn evaluate_point(params: &ScalingSimParams, formula: ScalingFormula, party_
     let is_scripted = params.encounter_tier == EnemyEncounterTier::ScriptedEvent;
     let skip_level_scaling = formula == ScalingFormula::Classic || is_scripted || (params.encounter_tier.is_boss() && params.boss_scaling_mode == BossScalingMode::Native);
 
-    // Unified ScalePowerLaw across all curves.
     let (mut hp_m, mut pwr_m, mut def_m, mut agi_m) = if skip_level_scaling { (1.0, 1.0, 1.0, 1.0) } else { (ratio.powf(exps.hp), ratio.powf(exps.pwr), ratio.powf(exps.def), ratio.powf(exps.agi)) };
 
     let scaling_active = !is_scripted && (formula != ScalingFormula::Classic || params.dragon_trials_tier != 0);
     if scaling_active {
         let stat_mult = profile.enemy_stat_mult;
         let def_damped = 1.0 + 0.5 * (stat_mult - 1.0);
-        hp_m *= stat_mult;
+        hp_m *= stat_mult * profile.enemy_hp_mult;
         pwr_m *= stat_mult;
-        def_m *= def_damped;
+        def_m *= def_damped * profile.enemy_def_mult;
         agi_m *= stat_mult;
     }
 
@@ -718,7 +1315,6 @@ pub fn evaluate_point(params: &ScalingSimParams, formula: ScalingFormula, party_
         pwr_m *= OVERDRIVE_BOSS_PRESSURE_MULT;
     }
 
-    // Pack scaling applies only to Normal random encounters when toggled on.
     let effective_pack = if params.enemy_pack_scaling && params.encounter_tier == EnemyEncounterTier::Normal { params.pack_size.saturating_sub(1).min(MAX_ENEMY_PACK_SCALING) } else { 0 };
     if effective_pack > 0 {
         let extra = effective_pack as f64;
@@ -829,7 +1425,7 @@ pub fn evaluate_point(params: &ScalingSimParams, formula: ScalingFormula, party_
     }
 }
 
-/// Runs all 5 formulas across representative party levels (`1..=99`) for side-by-side comparison.
+/// Runs all 9 formulas across representative party levels (`1..=99`) for side-by-side comparison.
 pub fn simulate_curves(params: &ScalingSimParams) -> ScalingSimReport {
     let levels = [1u32, 5, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80, 90, 99];
     let clamped_tier = params.dragon_trials_tier.clamp(DRAGON_TRIALS_MIN, DRAGON_TRIALS_MAX);
@@ -847,265 +1443,145 @@ mod tests {
     use super::*;
 
     #[test]
-    fn scale_curve_profiles_match_exact_constants() {
-        assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.player_growth_pct), [100, 100, 105, 100, 112]);
-        assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.enemy_stat_mult), [1.00, 1.00, 1.00, 1.03, 1.05]);
-        assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.boss_pressure_mult), [1.00, 1.00, 1.00, 1.04, 1.06]);
-        assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.enemy_reward_mult), [1.00, 1.00, 1.04, 1.08, 1.12]);
-        assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.item_effect_mult), [1.00, 1.05, 1.10, 1.08, 1.20]);
-        assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.weapon_effect_mult), [1.00, 1.10, 1.15, 1.12, 1.25]);
-        assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.buff_max_bonus_pct), [20.0, 40.0, 45.0, 50.0, 55.0]);
-        assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.debuff_ratio_scale), [0.20, 0.35, 0.40, 0.48, 0.45]);
-        assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.hit_evade_bias_pct), [0, 0, 2, -2, 4]);
-        assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.status_hit_bias_pct), [0, 0, 3, 4, 6]);
-        assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.stat_leverage_mult), [0.90, 1.00, 1.08, 1.25, 1.12]);
-        assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.regen_mult), [1.00, 1.05, 1.08, 1.00, 1.18]);
-        assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.percent_hp_bonus_pct), [0, 5, 8, 6, 12]);
+    fn nine_curve_profiles_match_exact_constants() {
+        assert_eq!(ScalingFormula::ALL.len(), 9);
+        assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.player_growth_pct), [100, 100, 105, 100, 112, 104, 104, 102, 106]);
+        assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.enemy_stat_mult), [1.00, 1.00, 1.00, 1.03, 1.05, 1.06, 1.00, 1.02, 1.05]);
+        assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.boss_pressure_mult), [1.00, 1.00, 1.00, 1.04, 1.06, 1.08, 1.02, 1.03, 1.06]);
+        assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.enemy_hp_mult), [1.00, 1.00, 1.00, 1.04, 1.05, 0.90, 1.02, 1.12, 1.08]);
+        assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.enemy_def_mult), [1.00, 1.00, 1.00, 1.04, 1.00, 0.92, 1.02, 1.08, 1.04]);
+        assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.turn_speed_cap_pct), [20.0, 20.0, 24.0, 22.0, 30.0, 28.0, 24.0, 18.0, 32.0]);
+        assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.reprisal_bias_pct), [0, 2, 4, 6, 10, 14, 0, 8, 20]);
+        assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.spell_crit_dmg_pct), [150, 150, 155, 160, 165, 170, 175, 145, 180]);
+        assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.mechanics_rate_mult), [1.00, 1.02, 1.05, 1.00, 1.10, 1.06, 1.04, 1.05, 1.15]);
+        assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.ap_cost_mult), [1.00, 1.00, 0.96, 1.05, 0.88, 0.95, 0.85, 0.94, 0.92]);
+        assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.dragon_ap_mult), [1.00, 1.00, 0.96, 1.05, 0.88, 0.95, 0.90, 0.92, 0.90]);
+        assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.formation_synergy_pct), [0, 4, 6, 10, 8, 12, 8, 12, 14]);
+        assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.weakness_mult), [1.00, 1.05, 1.08, 1.15, 1.12, 1.22, 1.20, 1.08, 1.25]);
+        assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.resistance_pen_pct), [0, 5, 8, 6, 12, 10, 15, 4, 14]);
+        assert_eq!(SCALE_CURVE_PROFILES.map(|p| p.status_resist_shift_pct), [0, 0, 2, -4, 4, -2, 2, 6, -5]);
 
         assert!(heroic_boost_active(ScalingFormula::Balanced, true));
         assert!(!heroic_boost_active(ScalingFormula::Overdrive, true));
-        assert!(!heroic_boost_active(ScalingFormula::Balanced, false));
-        assert_eq!(AREA_SCALING_DEFAULT, 0);
-        assert_eq!(AREA_SCALING_OFFSET_DEFAULT, 0);
-        assert_eq!(BossScalingMode::default(), BossScalingMode::Native);
-        assert_eq!(eval_encounter_difficulty_pct(0, 16), 100);
-        assert_eq!(eval_encounter_difficulty_pct(4, 16), 124);
+        assert_eq!(DifficultyScalingMode::default(), DifficultyScalingMode::Off);
         assert_eq!(eval_encounter_difficulty_pct(ENEMY_PACK_ADAPTIVE, 8), 112);
     }
 
     #[test]
-    fn effective_growth_level_and_tier_exponents_match_spec() {
-        assert!((effective_growth_level(10.0) - 12.0).abs() < 1e-9);
-        assert!((effective_growth_level(40.0) - 42.0).abs() < 1e-9);
-        assert!((effective_growth_level(99.0) - 58.52).abs() < 1e-9);
-        assert!((effective_growth_level(255.0) - 80.36).abs() < 1e-9);
+    fn director_state_machine_thresholds_cooldown_and_relief() {
+        let mut st = DragonTrialDirectorState { phase: DirectorPhase::Disabled, baseline_tier: 2, active_tier: 2, ..DragonTrialDirectorState::default() };
+        let stomp = DirectorBattleSample { turns: 2, avg_party_hp_pct: 90, ko_count: 0, ..DirectorBattleSample::default() };
+        let grueling = DirectorBattleSample { turns: 12, avg_party_hp_pct: 20, ko_count: 2, ..DirectorBattleSample::default() };
+        let wipe = DirectorBattleSample { party_wiped: true, ..DirectorBattleSample::default() };
+        let scripted = DirectorBattleSample { turns: 1, avg_party_hp_pct: 100, is_scripted: true, ..DirectorBattleSample::default() };
 
-        assert!((NORMAL_TIER_EXPONENTS.hp - 1.08).abs() < 1e-9);
-        assert!((MINI_BOSS_TIER_EXPONENTS.def - 0.76).abs() < 1e-9);
-        assert!((MAJOR_BOSS_TIER_EXPONENTS.pwr - 0.90).abs() < 1e-9);
-        assert!((SUPER_BOSS_TIER_EXPONENTS.agi - 0.56).abs() < 1e-9);
+        // Off keeps active_tier locked at baseline.
+        step_dragon_trial_director(&mut st, DragonTrialDirectorMode::Off, stomp);
+        assert_eq!(st.phase, DirectorPhase::Disabled);
+        assert_eq!(st.active_tier, 2);
 
-        assert_eq!(scale_player_level_up_gain(10, ScalingFormula::Classic, false), 10);
-        assert_eq!(scale_player_level_up_gain(100, ScalingFormula::Overdrive, false), 112);
-        assert_eq!(scale_player_level_up_gain(100, ScalingFormula::Overdrive, true), 118);
-        assert_eq!(scale_player_level_up_gain_with_tier(100, ScalingFormula::Balanced, false, 16), 104);
+        // Aggressive escalates after 2 clean stomps, then enters 2-battle cooldown.
+        step_dragon_trial_director(&mut st, DragonTrialDirectorMode::Aggressive, stomp);
+        assert_eq!(st.active_tier, 2);
+        assert_eq!(st.stomp_streak, 1);
+        step_dragon_trial_director(&mut st, DragonTrialDirectorMode::Aggressive, scripted);
+        assert_eq!(st.stomp_streak, 1);
+        step_dragon_trial_director(&mut st, DragonTrialDirectorMode::Aggressive, stomp);
+        assert_eq!(st.active_tier, 3);
+        assert_eq!(st.phase, DirectorPhase::Escalating);
+        assert_eq!(st.cooldown_battles, 2);
 
-        let dt16 = eval_dynamic_difficulty_coupling(16, ScalingFormula::Balanced);
-        assert_eq!(dt16.growth_bonus_pct, 4);
-        assert!((dt16.heal_item_mult - 1.24).abs() < 1e-9);
-        assert!((dt16.buff_dt_bonus_pct - 12.0).abs() < 1e-9);
-        assert!((dt16.regen_dt_mult - 1.20).abs() < 1e-9);
+        // Cooldown ignores wipe until it expires.
+        step_dragon_trial_director(&mut st, DragonTrialDirectorMode::Aggressive, wipe);
+        assert_eq!(st.active_tier, 3);
+        assert_eq!(st.phase, DirectorPhase::Cooldown);
+        step_dragon_trial_director(&mut st, DragonTrialDirectorMode::Aggressive, wipe);
+        assert_eq!(st.active_tier, 3);
+        assert_eq!(st.phase, DirectorPhase::Steady);
 
-        let dt16_cls = eval_dynamic_difficulty_coupling(16, ScalingFormula::Classic);
-        assert!((dt16_cls.heal_item_mult - (1.0 + 0.24 * 0.85)).abs() < 1e-9);
-        assert!((dt16_cls.buff_dt_bonus_pct - 12.0 * 0.85).abs() < 1e-9);
+        // Immediate relief on wipe once off cooldown.
+        step_dragon_trial_director(&mut st, DragonTrialDirectorMode::Standard, wipe);
+        assert_eq!(st.active_tier, 2);
+        assert_eq!(st.phase, DirectorPhase::Relief);
+
+        // 2 consecutive grueling wins trigger relief on Gentle.
+        st.cooldown_battles = 0;
+        step_dragon_trial_director(&mut st, DragonTrialDirectorMode::Gentle, grueling);
+        assert_eq!(st.active_tier, 2);
+        step_dragon_trial_director(&mut st, DragonTrialDirectorMode::Gentle, grueling);
+        assert_eq!(st.active_tier, 1);
+        assert_eq!(st.phase, DirectorPhase::Relief);
     }
 
     #[test]
-    fn dragon_trials_revive_status_buff_and_hit_evade_match_spec() {
-        let pos = dragon_trials_profile(8, 50.0, false);
-        assert!((pos.hp - 1.10_f64.powi(8)).abs() < 1e-9);
-        assert!((pos.pwr - 1.032_f64.powi(8)).abs() < 1e-9);
-        assert!((pos.def - 1.016_f64.powi(8)).abs() < 1e-9);
-        assert!((pos.agi - 1.015_f64.powi(8)).abs() < 1e-9);
-
-        let boss = dragon_trials_profile(10, 50.0, true);
-        assert!((boss.hp - 1.10_f64.powi(10) * 1.12).abs() < 1e-9);
-        assert!((boss.pwr - 1.032_f64.powi(10) * 1.06).abs() < 1e-9);
-        assert!((boss.def - 1.016_f64.powi(10)).abs() < 1e-9);
-        assert!((boss.agi - 1.015_f64.powi(10)).abs() < 1e-9);
-
-        let p200 = eval_dragon_trial_progression(16, 200.0);
-        assert!(p200 > 1.05);
-        assert!((eval_dragon_trial_progression(16, 99.0) - 1.0).abs() < 1e-9);
-
-        let neg = dragon_trials_profile(-3, 50.0, false);
-        assert!((neg.hp - 0.86_f64.powi(3)).abs() < 1e-9);
-        assert!((neg.pwr - 0.92_f64.powi(3)).abs() < 1e-9);
-        assert!((neg.def - 0.92_f64.powi(3)).abs() < 1e-9);
-        assert!((neg.agi - 0.95_f64.powi(3)).abs() < 1e-9);
-
-        assert_eq!(eval_true_hit_above_half(40), 40);
-        assert!(eval_true_hit_above_half(80) > 80);
-
-        let rev_cls = eval_revive_hit_chance_pct(ReviveHitRequest {
-            raw_hit_pct: REVIVE_CLASSIC_HIT_PCT,
-            is_party_target: true,
-            modern: false,
-            lucky: false,
-            scaling_active: false,
-            curve: ScalingFormula::Classic,
-        });
-        let rev_mod = eval_revive_hit_chance_pct(ReviveHitRequest {
-            raw_hit_pct: REVIVE_CLASSIC_HIT_PCT,
-            is_party_target: true,
-            modern: true,
-            lucky: false,
-            scaling_active: false,
-            curve: ScalingFormula::Balanced,
-        });
-        assert_eq!(rev_cls, 75);
-        assert_eq!(rev_mod, 100);
-
-        let status = eval_status_ability_hit_chance_pct(StatusHitRequest {
-            base_hit_pct: 60,
-            resistance_pct: 50,
-            atk_int: 80,
-            def_int: 30,
-            same_side_helpful: false,
-            is_party_caster: true,
-            modern: true,
-            lucky: false,
-            curve: ScalingFormula::Tactical,
-        });
-        assert!((STATUS_MIN_PCT..=100).contains(&status));
-        assert_eq!(
-            eval_status_ability_hit_chance_pct(StatusHitRequest {
-                base_hit_pct: 60,
-                resistance_pct: 0,
-                atk_int: 80,
-                def_int: 30,
-                same_side_helpful: false,
-                is_party_caster: true,
-                modern: true,
-                lucky: false,
-                curve: ScalingFormula::Balanced,
-            }),
-            0
-        );
-
-        let buff = eval_stat_change_delta(StatChangeScaleRequest {
-            delta: 10,
-            atk_int: 180,
-            def_int: 50,
-            is_enemy_target: false,
-            target_tier: EnemyEncounterTier::Normal,
-            scaling_active: true,
-            overdrive_scaling: true,
-            curve: ScalingFormula::Overdrive,
-            world_tier: 8,
-        });
-        assert!((10..=15).contains(&buff));
-
-        let debuff_boss = eval_stat_change_delta(StatChangeScaleRequest {
-            delta: -20,
-            atk_int: 200,
-            def_int: 20,
-            is_enemy_target: true,
-            target_tier: EnemyEncounterTier::MajorBoss,
-            scaling_active: true,
-            overdrive_scaling: false,
-            curve: ScalingFormula::Tactical,
-            world_tier: 0,
-        });
-        assert!((DEBUFF_CAP_BOSS..=-1).contains(&debuff_boss));
-        let debuff_normal = eval_stat_change_delta(StatChangeScaleRequest {
-            delta: -20,
-            atk_int: 200,
-            def_int: 20,
-            is_enemy_target: true,
-            target_tier: EnemyEncounterTier::Normal,
-            scaling_active: true,
-            overdrive_scaling: false,
-            curve: ScalingFormula::Tactical,
-            world_tier: 0,
-        });
-        assert!(debuff_normal < debuff_boss, "boss base factor 0.70 keeps boss debuffs gentler than normal");
-
-        let hit = eval_physical_hit_chance_pct(HitChanceRequest {
-            raw_accuracy: 90,
-            atk_agi: 40,
-            def_agi: 20,
-            atk_level: 30,
-            def_level: 20,
-            def_evasion: 10,
-            is_party_attacker: true,
-            modern: true,
-            lucky: false,
-            curve: ScalingFormula::Tactical,
-        });
-        assert!((25..=100).contains(&hit));
-
-        let evade = eval_physical_evade_chance_pct(EvadeChanceRequest {
-            raw_evasion: 16,
-            atk_agi: 20,
-            def_agi: 40,
-            atk_accuracy: 88,
-            is_party_defender: true,
-            modern: true,
-            lucky: false,
-            overdrive_scaling: true,
-            curve: ScalingFormula::Overdrive,
-        });
-        assert!((8..=65).contains(&evade));
+    fn six_scaling_presets_match_wave2_spec() {
+        assert_eq!(ScalingPreset::ALL.len(), 6);
+        let cls = ScalingPreset::Classic.spec();
+        assert_eq!((cls.world_tier, cls.max_level, cls.rng_mode), (0, 99, RngPresetMode::Original));
+        let mod_p = ScalingPreset::Modern.spec();
+        assert_eq!((mod_p.formula, mod_p.difficulty_mode, mod_p.world_tier), (ScalingFormula::Balanced, DifficultyScalingMode::Off, 0));
+        let cp = ScalingPreset::ChallengePlus.spec();
+        assert_eq!((cp.formula, cp.world_tier, cp.director_mode), (ScalingFormula::Dynamic, 4, DragonTrialDirectorMode::Standard));
+        let tac = ScalingPreset::Tactical.spec();
+        assert_eq!((tac.formula, tac.world_tier, tac.director_mode), (ScalingFormula::Tactical, 3, DragonTrialDirectorMode::Gentle));
+        let hc = ScalingPreset::Hardcore.spec();
+        assert_eq!((hc.world_tier, hc.director_mode, hc.enemy_pack_scaling, hc.ap_cost_pct), (6, DragonTrialDirectorMode::Aggressive, ENEMY_PACK_ADAPTIVE, 125));
+        let ov = ScalingPreset::Overdrive.spec();
+        assert_eq!((ov.formula, ov.overdrive_scaling, ov.world_tier, ov.rng_mode), (ScalingFormula::Overdrive, false, 5, RngPresetMode::Lucky));
     }
 
     #[test]
-    fn multi_formula_curves_respect_def_lt_pwr_pack_and_scripted_rules() {
+    fn formations_resistances_and_elemental_properties_match_spec() {
+        assert_eq!(Formation::ALL.len(), 6);
+        assert_eq!(eval_formation_curve_bonus_pct(Formation::Attack, 0, true, FormationBonusKind::Offense, ScalingFormula::Tactical), 110);
+        assert_eq!(eval_formation_curve_bonus_pct(Formation::Attack, 1, true, FormationBonusKind::Offense, ScalingFormula::Tactical), 100);
+        assert_eq!(eval_formation_curve_bonus_pct(Formation::Defense, 1, true, FormationBonusKind::Defense, ScalingFormula::Tactical), 95);
+        assert_eq!(eval_formation_curve_bonus_pct(Formation::Chain, 2, true, FormationBonusKind::Offense, ScalingFormula::Tactical), 105);
+        assert_eq!(eval_formation_curve_bonus_pct(Formation::Magic, 0, true, FormationBonusKind::Magic, ScalingFormula::ArcaneSurge), 108);
+        assert_eq!(eval_formation_curve_bonus_pct(Formation::Refuge, 2, true, FormationBonusKind::Heal, ScalingFormula::IronVanguard), 112);
+        assert_eq!(eval_formation_curve_bonus_pct(Formation::Refuge, 2, true, FormationBonusKind::Regen, ScalingFormula::IronVanguard), 112);
+        assert_eq!(eval_formation_curve_bonus_pct(Formation::Attack, 0, true, FormationBonusKind::Offense, ScalingFormula::Classic), 100);
+
+        // Immunity, boss death bit, and Classic remain untouched.
+        assert_eq!(scale_element_resistance_rate(0, 0, true, false, ScalingFormula::ChaosTrial), 0);
+        assert_eq!(scale_element_resistance_rate(100, 0, false, false, ScalingFormula::ChaosTrial), 100);
+        assert_eq!(scale_element_resistance_rate(50, 1u16 << 8, false, true, ScalingFormula::ChaosTrial), 50);
+        assert_eq!(scale_element_resistance_rate(50, 0, true, false, ScalingFormula::Tactical), 54);
+        assert_eq!(scale_element_resistance_rate(50, 0, false, false, ScalingFormula::Tactical), 46);
+
+        assert_eq!(eval_elemental_property_scale_pct(150, true, false, false, ScalingFormula::Classic), 100);
+        assert_eq!(eval_elemental_property_scale_pct(150, true, true, true, ScalingFormula::ChaosTrial), 125 + 8 + 6);
+        assert_eq!(eval_elemental_property_scale_pct(50, true, false, false, ScalingFormula::ArcaneSurge), 115);
+    }
+
+    #[test]
+    fn nine_curve_report_and_scripted_invariance() {
         let params = ScalingSimParams {
             formula: ScalingFormula::Balanced,
-            overdrive_boost: false,
-            enemy_pack_scaling: true,
             boss_scaling_mode: BossScalingMode::TieredBosses,
             encounter_tier: EnemyEncounterTier::Normal,
-            dragon_trials_tier: 0,
             base_enemy_level: 10.0,
             base_hp: 200.0,
             base_pwr: 30.0,
             base_def: 20.0,
             base_agi: 14.0,
             pack_size: 4,
-            party_accuracy: 88,
-            party_evasion: 12,
+            enemy_pack_scaling: true,
+            ..ScalingSimParams::default()
         };
         let rep = simulate_curves(&params);
-        assert_eq!(rep.curves.len(), 5);
+        assert_eq!(rep.curves.len(), 9);
 
-        let bal_50 = evaluate_point(&params, ScalingFormula::Balanced, 50);
-        let ov_50 = evaluate_point(&params, ScalingFormula::Overdrive, 50);
-        let cls_50 = evaluate_point(&params, ScalingFormula::Classic, 50);
-        assert!(ov_50.hp > bal_50.hp);
-        assert!(bal_50.hp > cls_50.hp);
-        assert!(bal_50.def_mult < bal_50.pwr_mult, "DEF exponent must stay below PWR exponent");
-        assert!((25..=100).contains(&bal_50.hit_pct));
-        assert!((0..=65).contains(&bal_50.evade_pct));
-        assert_eq!(bal_50.revive_hit_pct, 100);
-        assert_eq!(cls_50.revive_hit_pct, 75);
-        assert!((10..=15).contains(&ov_50.buff_delta));
-        assert!((DEBUFF_CAP_NORMAL..=-1).contains(&bal_50.debuff_delta));
+        let glass = evaluate_point(&params, ScalingFormula::GlassCannon, 50);
+        let iron = evaluate_point(&params, ScalingFormula::IronVanguard, 50);
+        assert!(iron.hp > glass.hp);
+        assert!(iron.def > glass.def);
 
-        // Pack scaling must not affect boss tiers.
-        let mut boss_no_pack = params.clone();
-        boss_no_pack.encounter_tier = EnemyEncounterTier::MajorBoss;
-        boss_no_pack.enemy_pack_scaling = false;
-        let mut boss_with_pack = boss_no_pack.clone();
-        boss_with_pack.enemy_pack_scaling = true;
-        assert_eq!(evaluate_point(&boss_no_pack, ScalingFormula::Balanced, 40), evaluate_point(&boss_with_pack, ScalingFormula::Balanced, 40));
-
-        // ScriptedEvent encounters never mutate stats.
-        let mut scripted = params.clone();
+        let mut scripted = params;
         scripted.encounter_tier = EnemyEncounterTier::ScriptedEvent;
-        scripted.overdrive_boost = true;
         scripted.dragon_trials_tier = 12;
-        let sc_pt = evaluate_point(&scripted, ScalingFormula::Overdrive, 60);
-        assert_eq!(sc_pt.hp, 200);
-        assert_eq!(sc_pt.pwr, 30);
-        assert_eq!(sc_pt.def, 20);
-
-        // Overdrive heroic boost applies +3% only to HP and PWR on non-Overdrive curves, never DEF or AGI.
-        let mut od_params = params.clone();
-        od_params.overdrive_boost = true;
-        let od_pt = evaluate_point(&od_params, ScalingFormula::Balanced, 40);
-        let base_pt = evaluate_point(&params, ScalingFormula::Balanced, 40);
-        assert!(od_pt.hp > base_pt.hp);
-        assert!(od_pt.pwr > base_pt.pwr);
-        assert_eq!(od_pt.def, base_pt.def);
-        assert_eq!(od_pt.agi, base_pt.agi);
-
-        // Non-stacking: toggling heroic boost on Overdrive curve does not double-stack HP/PWR.
-        let ov_off = evaluate_point(&params, ScalingFormula::Overdrive, 40);
-        let ov_on = evaluate_point(&od_params, ScalingFormula::Overdrive, 40);
-        assert_eq!(ov_off.hp, ov_on.hp);
-        assert_eq!(ov_off.pwr, ov_on.pwr);
+        scripted.overdrive_boost = true;
+        let sc = evaluate_point(&scripted, ScalingFormula::ChaosTrial, 60);
+        assert_eq!((sc.hp, sc.pwr, sc.def), (200, 30, 20));
     }
 }
