@@ -39,6 +39,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **For Modders**
+  - Recalibrated the Studio scaling curve simulator with piecewise effective growth levels, updated
+    per-tier exponents (`Normal` through `SuperBoss`), logarithmic post-99 Dragon Trials pressure
+    with separate `DEF` and `AGI` multipliers, boss pressure multipliers, and unified physical hit
+    and evasion preview metrics displayed in the simulator legend.
 - **For Developers**
   - Reject missing entity `id` values with HTTP 400 instead of defaulting to `0`, and check entity
     IDs with `!== null && !== undefined` in the Studio UI so entity ID `0` behaves correctly.
