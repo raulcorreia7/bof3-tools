@@ -2,3 +2,6 @@
 # Do not hardcode a linker here so minimal CI hosts continue to build cleanly.
 [build]
 incremental = true
+
+[target.'cfg(target_os = "linux")']
+rustflags = ["-C", "split-debuginfo=unpacked"]
