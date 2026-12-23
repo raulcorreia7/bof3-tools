@@ -7,6 +7,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-23
+
+### Fixed
+
+- **Scaling Simulator**
+  - Added signed 16-bit safe `ENEMY_HP_CAP` and `ENEMY_AP_CAP` constants (`32767`) in
+    `gui/bof3-studio/src/studio/scaling_sim.rs` and clamped simulated enemy HP in
+    `evaluate_point` to `ENEMY_HP_CAP` to prevent `s16` overflow during extreme scaling previews.
+
 ## [1.5.0] - 2026-12-23
 
 ### Added
@@ -200,4 +209,5 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 [1.3.0]: https://github.com/raulcorreia7/bof3-tools/compare/v1.2.0...v1.3.0
 [1.4.0]: https://github.com/raulcorreia7/bof3-tools/compare/v1.3.0...v1.4.0
 [1.5.0]: https://github.com/raulcorreia7/bof3-tools/compare/v1.4.0...v1.5.0
-[unreleased]: https://github.com/raulcorreia7/bof3-tools/compare/v1.5.0...HEAD
+[1.5.1]: https://github.com/raulcorreia7/bof3-tools/compare/v1.5.0...v1.5.1
+[unreleased]: https://github.com/raulcorreia7/bof3-tools/compare/v1.5.1...HEAD

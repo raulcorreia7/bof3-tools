@@ -34,6 +34,10 @@ pub const DIFFICULTY_LEVEL_STEP_PCT: i32 = 0;
 pub const DIFFICULTY_PACK_STEP_PCT: i32 = 6;
 pub const DIFFICULTY_MAX_PCT: i32 = 124;
 
+/// Signed 16-bit safe enemy HP and AP scaling caps matching the runtime combat engine.
+pub const ENEMY_HP_CAP: u32 = 32767;
+pub const ENEMY_AP_CAP: u32 = 32767;
+
 pub const OVERDRIVE_BOSS_PRESSURE_MULT: f64 = 1.03;
 pub const BOSS_DRAGON_TRIAL_HP_BONUS_PER_TIER: f64 = 0.012;
 pub const BOSS_DRAGON_TRIAL_OFF_BONUS_PER_TIER: f64 = 0.006;
@@ -1406,7 +1410,7 @@ pub fn evaluate_point(params: &ScalingSimParams, formula: ScalingFormula, party_
 
     ScalingPoint {
         party_level,
-        hp: (params.base_hp.max(1.0) * hp_m).round().max(1.0) as u32,
+        hp: (params.base_hp.max(1.0) * hp_m).round().clamp(1.0, ENEMY_HP_CAP as f64) as u32,
         pwr: (params.base_pwr.max(1.0) * pwr_m).round().max(1.0) as u32,
         def: (params.base_def.max(1.0) * def_m).round().max(1.0) as u32,
         agi: enemy_agi as u32,
@@ -1583,5 +1587,23 @@ mod tests {
         scripted.overdrive_boost = true;
         let sc = evaluate_point(&scripted, ScalingFormula::ChaosTrial, 60);
         assert_eq!((sc.hp, sc.pwr, sc.def), (200, 30, 20));
+    }
+
+    #[test]
+    fn enemy_hp_and_ap_caps_stay_within_s16() {
+        assert_eq!(ENEMY_HP_CAP, 32767);
+        assert_eq!(ENEMY_AP_CAP, 32767);
+        let extreme = ScalingSimParams {
+            formula: ScalingFormula::ChaosTrial,
+            boss_scaling_mode: BossScalingMode::TieredBosses,
+            encounter_tier: EnemyEncounterTier::SuperBoss,
+            base_enemy_level: 10.0,
+            base_hp: 25000.0,
+            dragon_trials_tier: DRAGON_TRIALS_MAX,
+            overdrive_boost: true,
+            ..ScalingSimParams::default()
+        };
+        let point = evaluate_point(&extreme, ScalingFormula::ChaosTrial, 99);
+        assert_eq!(point.hp, ENEMY_HP_CAP);
     }
 }
