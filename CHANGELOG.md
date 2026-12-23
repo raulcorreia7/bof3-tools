@@ -7,10 +7,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-## [1.4.0-rc.4] - 2026-12-23
+## [1.4.0] - 2026-12-23
 
 ### Added
 
+- Unified the Rust libraries, CLI tools, audio player, and desktop editor into a single 17-crate
+  workspace (`crates/`, `cli/`, `gui/`).
+- Refactored the desktop asset editor (`bof3-edit`) into a Unity-style layered Studio with a narrow
+  `EngineHost` C11 ABI v1 seam, cross-platform HTTP/Canvas2D web UI, deduplicated workspace,
+  workflow presets, and `.pk4` export.
 - Added disc-free standalone workspaces (`Project::open_standalone` and `Project::open_optional`)
   with lazy archive indexing and cached substitution manifests (`#25`).
 - Added a typed modern replacement registry covering textures and PBR companions, sprites, 2D rigs,
@@ -21,10 +26,28 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   (`#25`).
 - Added a Save Schema v2 binary envelope inspector and editor (`0x32533342`, version 2, sorted
   records, SHA-256 verification and re-encoding, and mod-list diff) (`#25`).
-- Added a procedural missing-texture checkerboard placeholder and flat tangent-space normal
-  fallback, plus Studio Panel 11, REST API routes, GPUI dock tab, Open Standalone welcome action,
-  and command palette actions (`#25`).
-- Added portable `.cargo/config.toml` enabling incremental builds (`#24`).
+- Added the `bof3 migrate` CLI subcommand to convert legacy schema v1 packs and loose override
+  folders into deterministic schema v2 `.pk4` archives or unpacked `dev/` workspaces, with
+  `pack.toml` canonicalization, strict `data.luau` and `.sprite.json` stub generation, ZIP CRC32 and
+  path traversal validation, check mode, diff dry runs, and atomic in-place replacement (`#21`).
+- Added optional additive `editor_host` C11 live-edit symbol resolution (five symbols alongside the
+  16 required v1 symbols) wired behind the `editor-ffi` feature for `EngineHost`
+  (`set_component_json`, `reload_asset`, `trigger_feedback_cue`, `list_subsystems_json`, and
+  `select_subsystem`) with graceful fallback when older shared libraries are loaded (`#22`).
+- Modularized the engine host into `engine_host/{abi,dynamic,external,mock,mod}.rs` with
+  `EngineHostFactory::auto_connect()` probing dynamic C11 FFI (`--features editor-ffi`), external
+  dev-host processes, and offline mock fallback (`#19`).
+- Added PS1 memory card (`.mcr`, `.mcd`, `.srm`) inspection and editing (`save.rs`), disc media
+  inspection and WAV export for XA/STR/CD-DA (`media.rs`), PBR map generation parameters, and
+  weather/atmosphere presets (`#19`).
+- Added modular Studio web UI panels 1 through 11 and REST endpoints covering assets, sprites/PBR,
+  3D areas, data tables, localization, lighting/weather, media, save cards, Luau/hex, live engine
+  host controls, and standalone replacements, plus GPUI dock tabs, Open Standalone welcome action,
+  and `Ctrl+K` command palette actions (`#19`, `#22`, `#25`).
+- Added a procedural missing-texture checkerboard placeholder and flat tangent-space normal fallback
+  (`#25`).
+- Added cross-OS `Makefile` and `justfile` parity, agent guide, docs index, `llms.txt`, and portable
+  `.cargo/config.toml` enabling incremental builds (`#24`).
 
 ### Changed
 
@@ -32,77 +55,21 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   clip buffers with off-thread recycling (`#25`).
 - Added a bounded byte-budgeted LRU `StudioAssetCache` and dirty-revision frame and hierarchy sync
   skipping in `UnityWorkspaceState` and the HTTP live frame cache (`#25`).
+- Split oversized Studio view modules (`area`, `texture`, `sprite`, `sound`, `layout`) and GPUI
+  `app`/`window` into cohesive submodules with `CameraPreset` controls in the 3D area view (`#18`).
 - Tightened `Makefile` fast-linker auto-detection to Linux `x86_64` when `RUSTFLAGS` is unset,
   preferring `mold` with `lld`/`ld.lld` fallback (`#24`).
-
-## [1.4.0-rc.3] - 2026-12-22
-
-### Added
-
-- Added the `bof3 migrate` CLI subcommand to convert legacy schema v1 packs and loose override
-  folders into deterministic schema v2 `.pk4` archives or unpacked `dev/` workspaces, with
-  `pack.toml` canonicalization, strict `data.luau` and `.sprite.json` stub generation, ZIP CRC32 and
-  path traversal validation, check mode, diff dry runs, and atomic in-place replacement (#21).
-- Added optional additive `editor_host` C11 live-edit symbol resolution (5 symbols alongside the 16
-  required v1 symbols) in `crates/bof3-openbof-ffi`, wired behind the `editor-ffi` feature for
-  `EngineHost` (`set_component_json`, `reload_asset`, `trigger_feedback_cue`,
-  `list_subsystems_json`, and `select_subsystem`) with graceful fallback when older shared libraries
-  are loaded (#22).
-- Added live-edit REST endpoints (`/api/engine/component`, `/api/engine/reload-asset`,
-  `/api/engine/feedback-cue`, `/api/engine/subsystems`, `/api/engine/subsystem`) and Studio Panel 10
-  controls for Component Patch, Subsystem Switcher, Asset Reload, and Feedback Cue preview (#22).
-
-## [1.4.0-rc.2] - 2026-12-22
-
-### Added
-
-- Modularized `bof3-studio` engine host into `engine_host/{abi,dynamic,external,mock,mod}.rs` with
-  `EngineHostFactory::auto_connect()` probing dynamic C11 FFI (`--features editor-ffi`), external
-  dev-host processes, and offline mock fallback (#19).
-- Added PS1 memory card (`.mcr`, `.mcd`, `.srm`) inspection and editing (`save.rs`), disc media
-  inspection and WAV export for XA/STR/CD-DA (`media.rs`), PBR map generation parameters, and
-  weather/atmosphere presets in `bof3-studio` (#19).
-- Added a 10-panel modular HTTP/Canvas2D web UI under
-  `server/{api_assets,api_editors,api_engine,api_media,routes,ui,ui_script}.rs` with interactive
-  controls for assets, sprites/PBR, 3D areas, data tables, localization, lighting/weather, media,
-  save cards, Luau/hex, and live engine host (#19).
-- Split GPUI `app` and `window` into focused submodules, connected
-  `EngineHostFactory::auto_connect()`, and wired Studio dock panels for `layers`, `history`,
-  `editors`, `pbr`, `scaffold`, `save`, and `media` plus corresponding `Ctrl+K` command palette
-  actions.
-
-### Changed
-
-- Split oversized `bof3-studio` view modules (`area`, `texture`, `sprite`, `sound`, `layout`) into
-  cohesive submodules and added `CameraPreset` controls in the 3D area view (#18).
-
-## [1.4.0-rc.1] - 2026-12-22
-
-### Added
-
-- Unified the Rust libraries, CLI tools, audio player, and desktop editor into a single 17-crate
-  workspace (`crates/`, `cli/`, `gui/`).
-- Refactored BOF3 Studio (`bof3-edit`) into a Unity-style layered editor with a narrow `EngineHost`
-  C11 ABI v1 seam, cross-platform HTTP/Canvas2D studio, deduplicated workspace, workflow presets,
-  and `.pk4` export.
-- Added cross-OS `Makefile` and `justfile` parity, agent guide, docs index, and `llms.txt`.
-
-### Changed
-
-- Retired the moving `nightly` tag and scheduled nightly release. Release builds run from version
-  tags and ship `SHA256SUMS.txt`.
-- Normalized release notes and added tag, version, and changelog validation to the release workflow.
-- Tightened release tag triggers to SemVer `v[0-9]*` and switched workflows to GARM-native `runs-on`
-  expressions.
-- Precomputed reverb taps and added a wrap-free block path in `psx-audio`.
-- Migrated first-party crates to the `MITNC-1.0` license.
+- Retired the moving `nightly` tag and scheduled nightly release; release builds run from SemVer
+  `v[0-9]*` tags, ship `SHA256SUMS.txt`, validate tag/version/`CHANGELOG.md`, and use GARM-native
+  `runs-on` expressions.
+- Precomputed reverb taps and added a wrap-free block path in `psx-audio`, and migrated first-party
+  crates to the `MITNC-1.0` license.
 
 ### Fixed
 
-- Restored the `bof3-observe` dependency and `gpui-test` gate for `--features gpui` builds in
-  `bof3-studio`.
-- Aligned the `editor_host` C ABI v1 vtable and structs in `bof3-studio`.
-- Fixed broken crate README links, dashes, and stale references across workspace docs.
+- Restored the `bof3-observe` dependency and `gpui-test` gate for `--features gpui` builds, aligned
+  the `editor_host` C ABI v1 vtable and structs, and fixed broken crate README links, dashes, and
+  stale references across workspace docs.
 
 ## [1.3.0] - 2026-12-20
 
@@ -167,8 +134,5 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 [1.1.0]: https://github.com/raulcorreia7/bof3-tools/releases/tag/v1.1.0
 [1.2.0]: https://github.com/raulcorreia7/bof3-tools/compare/v1.1.0...v1.2.0
 [1.3.0]: https://github.com/raulcorreia7/bof3-tools/compare/v1.2.0...v1.3.0
-[1.4.0-rc.1]: https://github.com/raulcorreia7/bof3-tools/compare/v1.3.0...v1.4.0-rc.1
-[1.4.0-rc.2]: https://github.com/raulcorreia7/bof3-tools/compare/v1.4.0-rc.1...v1.4.0-rc.2
-[1.4.0-rc.3]: https://github.com/raulcorreia7/bof3-tools/compare/v1.4.0-rc.2...v1.4.0-rc.3
-[1.4.0-rc.4]: https://github.com/raulcorreia7/bof3-tools/compare/v1.4.0-rc.3...v1.4.0-rc.4
-[unreleased]: https://github.com/raulcorreia7/bof3-tools/compare/v1.4.0-rc.4...HEAD
+[1.4.0]: https://github.com/raulcorreia7/bof3-tools/compare/v1.3.0...v1.4.0
+[unreleased]: https://github.com/raulcorreia7/bof3-tools/compare/v1.4.0...HEAD
