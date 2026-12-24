@@ -19,7 +19,7 @@ Capcom's trademark.
 
 ## Modders
 
-1. Download the Linux archive (x86-64) from
+1. Download the archive for your platform (Linux x86-64, macOS arm64 or Windows x86-64) from
    [Releases](https://github.com/raulcorreia7/bof3-tools/releases) and verify it with
    `sha256sum --check --ignore-missing SHA256SUMS.txt` or the adjacent `.sha256` file, or
    [build from source](docs/build.md).
@@ -57,28 +57,30 @@ Run `./bof3 assets types` for every asset type, and `./bof3 --help` for every co
 git clone https://github.com/raulcorreia7/bof3-tools.git
 cd bof3-tools
 make build      # links bof3 and bof3-edit into bin/
-just dev        # plain `blaze check`
-just check      # blaze check, clippy, cargo deny, layer check, cargo nextest
+just dev        # `blaze check` when installed, else `cargo check`
+just check      # format check, clippy, cargo deny, layer check, tests
 ```
 
-`just check` runs `blaze check`, `cargo clippy --workspace --all-targets -- -D warnings`,
-`cargo deny check` (4/4 OK), `python3 tools/check-layers.py` and `cargo nextest run --workspace`
-(recipes live in [`justfile`](justfile)). `make check` runs the equivalent Make gate with format
-checking.
+`just check` runs `cargo fmt --all --check`, `just lint` (clippy with warnings denied, `cargo deny check` and
+`python3 tools/check-layers.py`) and `just test`
+(`cargo nextest run --workspace` when `cargo-nextest` is installed, else `cargo test`). Recipes live
+in [`justfile`](justfile). `make check` runs the equivalent Make gate.
 
 Tests need no disc; retail cases skip without one (retail tests and `make check-retail` are in
 [CONTRIBUTING.md § Test data](CONTRIBUTING.md#test-data)). C and C++ consumers can link `bof3-ffi`
 (`cdylib`/`staticlib`) against [`crates/bof3-ffi/include/bof3_tools.h`](crates/bof3-ffi/include/bof3_tools.h)
 (64 `BOF3_API` symbols). The default `bof3` build is 100% C++-free; enabling `--features openbof-ffi`
-adds `bof3 openbof-verify` backed by a live C++23 `libopenbof_ffi.so`. Run `just ffi-parity`
-(`cargo test -p bof3-openbof-ffi --features live-ffi`) or `just cli-ffi-verify`
-(`cargo test -p bof3 --features openbof-ffi`) with `OPENBOF_FFI_DIR` and `BOF3_GOLDEN_DIR`. Next:
+adds `bof3 openbof-verify` backed by a live C++23 `libopenbof_ffi.so`. Run `just ffi-parity <ffi_dir> <golden_dir>`
+(`cargo test -p bof3-openbof-ffi --features live-ffi`) or `just cli-ffi-verify <ffi_dir> <golden_dir>`
+(`cargo test -p bof3 --features openbof-ffi`); the recipes export them as `OPENBOF_FFI_DIR` and
+`BOF3_GOLDEN_DIR`. Next:
 [build and test](docs/build.md), [crates](docs/crates.md), [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Requirements
 
-Rust 1.100 or later, `just`, `blaze`, `cargo-nextest`, `cargo-deny`, GNU make, a C compiler,
-`python3` and `pkg-config`. `bof3-edit` and `bof3player-gui` also need the Linux display libraries
+Rust 1.100 or later, `cargo-deny`, GNU make, a C compiler, `python3` and `pkg-config`. `just`,
+`blaze` and `cargo-nextest` are optional: `just` runs the justfile recipes, and the other two
+only speed up checks and tests. `bof3-edit` and `bof3player-gui` also need the Linux display libraries
 and a Vulkan driver. [Build and test](docs/build.md#requirements) lists the packages per
 distribution; `make doctor` shows what is missing for the Make targets.
 
