@@ -42,6 +42,10 @@ SCCACHE := $(shell command -v sccache 2>/dev/null || true)
 ifneq ($(SCCACHE),)
 export RUSTC_WRAPPER ?= $(SCCACHE)
 endif
+JOBS ?= $(BOF3_MAX_JOBS)
+ifneq ($(JOBS),)
+export CARGO_BUILD_JOBS ?= $(JOBS)
+endif
 NEXTEST := $(shell command -v cargo-nextest 2>/dev/null || true)
 TEST_RUN := $(if $(NEXTEST),cargo nextest run,cargo test)
 BLAZE := $(shell command -v blaze 2>/dev/null || true)
