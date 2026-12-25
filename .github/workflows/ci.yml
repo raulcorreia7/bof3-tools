@@ -36,17 +36,7 @@ jobs:
             && github.actor == github.repository_owner)
         )
       }}
-    runs-on: >-
-      ${{
-        (github.event_name != 'pull_request_target'
-          && github.actor == github.repository_owner
-          && (github.event_name != 'pull_request'
-            || github.event.pull_request.head.repo.full_name == github.repository)
-          && vars.USE_GITHUB_HOSTED_RUNNERS != 'true'
-          && vars.SELF_HOSTED_LINUX_RUNNER != '')
-        && vars.SELF_HOSTED_LINUX_RUNNER
-        || 'ubuntu-26.04'
-      }}
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -119,6 +109,7 @@ jobs:
             echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
             echo "SCCACHE_DIR=/cache/sccache" >> "$GITHUB_ENV"
           fi
+          echo "CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-8}" >> "$GITHUB_ENV"
       - if: needs.changes.outputs.code == 'true' && runner.environment != 'self-hosted'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - if: runner.environment != 'self-hosted'
@@ -181,6 +172,7 @@ jobs:
             echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
             echo "SCCACHE_DIR=/cache/sccache" >> "$GITHUB_ENV"
           fi
+          echo "CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-8}" >> "$GITHUB_ENV"
       - if: needs.changes.outputs.code == 'true' && runner.environment != 'self-hosted'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - if: needs.changes.outputs.code == 'true'
@@ -198,17 +190,7 @@ jobs:
             && github.actor == github.repository_owner)
         )
       }}
-    runs-on: >-
-      ${{
-        (github.event_name != 'pull_request_target'
-          && github.actor == github.repository_owner
-          && (github.event_name != 'pull_request'
-            || github.event.pull_request.head.repo.full_name == github.repository)
-          && vars.USE_GITHUB_HOSTED_RUNNERS != 'true'
-          && vars.SELF_HOSTED_LINUX_RUNNER != '')
-        && vars.SELF_HOSTED_LINUX_RUNNER
-        || 'ubuntu-26.04'
-      }}
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -269,18 +251,19 @@ jobs:
             echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
             echo "SCCACHE_DIR=/cache/sccache" >> "$GITHUB_ENV"
           fi
+          echo "CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-8}" >> "$GITHUB_ENV"
       - if: needs.changes.outputs.code == 'true' && runner.environment != 'self-hosted'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Build setup-only CLI
         if: needs.changes.outputs.code == 'true'
         run: |
           cargo build --locked --release -p bof3 --no-default-features
-          ./target/release/bof3 disc --help
-          ./target/release/bof3 emi --help
+          "${CARGO_TARGET_DIR:-target}/release/bof3" disc --help
+          "${CARGO_TARGET_DIR:-target}/release/bof3" emi --help
       - name: Build full assets CLI
         if: needs.changes.outputs.code == 'true'
         run: |
           cargo build --locked --release -p bof3
-          ./target/release/bof3 disc --help
-          ./target/release/bof3 emi --help
-          ./target/release/bof3 assets --help
+          "${CARGO_TARGET_DIR:-target}/release/bof3" disc --help
+          "${CARGO_TARGET_DIR:-target}/release/bof3" emi --help
+          "${CARGO_TARGET_DIR:-target}/release/bof3" assets --help
