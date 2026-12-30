@@ -5,102 +5,71 @@
 1.100, `LicenseRef-MITNC-1.0`, `publish = false`). Start with [README.md](README.md),
 [docs/README.md](docs/README.md), and [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## Workspace map and owners
+## Workspace map and entry points
 
-Every crate and its doc owner lives in [docs/crates.md](docs/crates.md) and
-[Cargo.toml](Cargo.toml). Primary entry points:
+Full crate ownership lives in [docs/crates.md](docs/crates.md) and [Cargo.toml](Cargo.toml).
+Primary entry points:
 
-- `cli/bof3` (binary `bof3`, entry `cli/bof3/src/main.rs`): `disc`, `emi`, `observe`, plus
-  `assets`, `text`, and `save` under default feature `assets`; optional `--features openbof-ffi`
-  adds `openbof-verify {memcard,emi,tim,vab}`. Reference: [docs/cli.md](docs/cli.md).
-- `cli/bof3-player` (crate `bof3player-app`, entries `cli/bof3-player/src/bin/bof3player.rs`,
-  `bof3player-tui.rs`, `bof3player-gui.rs`): audio CLI (`doctor`, `list`, `search`, `info`, `play`,
-  `render`, `export`, `verify`, `stats`, `music`), terminal browser, and `gpui` window (default
-  feature `gui`; `--no-default-features` omits `gpui`).
-- `gui/bof3-studio` (crate `bof3-studio`, binary `bof3-edit`, entry `gui/bof3-studio/src/main.rs`):
-  `gpui` desktop asset editor (default feature `gles` enables `psx-render/gles`). Coverage:
-  [docs/editor.md](docs/editor.md).
-- `crates/bof3-ffi`: C11 ABI (`cdylib`, `staticlib`, `rlib`) exporting 64 `BOF3_API` symbols in
-  [`crates/bof3-ffi/include/bof3_tools.h`](crates/bof3-ffi/include/bof3_tools.h)
-  (`BOF3_ABI_VERSION` 1.0.0).
-- `crates/bof3-openbof-ffi`: thin Rust consumer over the external `openbof/ffi.h` C11 ABI
-  (`ABI_VERSION = 2` in `crates/bof3-openbof-ffi/src/lib.rs`); zero runtime `[dependencies]`,
-  `unsafe extern "C"` gated behind `--features live-ffi`.
-- `crates/bof3-assets`: all-assets extraction (`docs/assets.md`), `codec` export/import table, and
-  offline deterministic cooking library (`bof3_assets::cook`, [docs/cook.md](docs/cook.md)).
-- `crates/bof3-formats`: self-contained format modules, registry, and coverage checks
-  ([ADR 0002](docs/adr/0002-self-contained-formats.md)).
-- `crates/bof3-observe`: scripted `psx-machine` route runner (`routes/*.toml`) writing draw
-  evidence caches under `build/cache/observe/`.
-- `crates/bof3-catalog`: pure rules over bytes (`archive`, `catalog`, `edits`, `ledger`, `spans`).
-- `crates/bof3-emi`, `crates/emi`: EMI container and game primitives (`no_std + alloc` without
-  `std`).
-- `crates/psx-formats`, `crates/psx-cd`, `crates/psx-audio`, `crates/psx-machine`,
-  `crates/psx-render`, `crates/bof3player`: PlayStation formats, disc I/O, SPU/XA audio, headless
-  machine, offscreen field renderer ([ADR 0003](docs/adr/0003-area-3d-rendering.md)), and player
-  library.
-- `vendor/stacksafe-macro`, `vendor/taffy`: excluded workspace patches required by `gpui = "=0.2.2"`
-  ([ADR 0001](docs/adr/0001-one-workspace-and-gpui.md)).
-- `data/bof3-names.json`: shipped track and bank names ([data/README.md](data/README.md)).
-
-## Public workflows
-
-- **Extract and rebuild discs/assets:** run `make build` to link `bin/bof3` and `bin/bof3-edit`.
-  Follow [docs/cli.md](docs/cli.md) for `disc`, `emi`, `assets extract`, `assets extract-all`,
-  `assets coverage`, `text`, `save`, and `observe`, and [docs/assets.md](docs/assets.md) for output
-  layout, Psy-Q files, and round-trip behavior.
-- **Cook offline assets:** call `bof3_assets::cook::{upload, indexed, sprites}` from Rust; there is
-  no `bof3` CLI subcommand for cooking. Format spec: [docs/cook.md](docs/cook.md).
-- **Edit assets:** run `bin/bof3-edit DISC_DIR PROJECT_DIR`. The disc folder stays read-only; edits
-  save under `PROJECT_DIR/edits/`. See [docs/editor.md](docs/editor.md).
-- **Verify against external C11 FFI:** pass `OPENBOF_FFI_DIR` (or `PKG_CONFIG_PATH` for
-  `openbof_ffi.pc`) and `BOF3_GOLDEN_DIR` when running `cargo test -p bof3-openbof-ffi --features
-  live-ffi` or `cargo test -p bof3 --features openbof-ffi`. Details:
+- `cli/bof3` (binary `bof3`): `disc`, `emi`, `observe`, plus `assets`, `text`, and `save` under
+  default feature `assets`; optional `--features openbof-ffi` adds `openbof-verify`. See
+  [docs/cli.md](docs/cli.md), [docs/assets.md](docs/assets.md), and [docs/cook.md](docs/cook.md).
+- `cli/bof3-player` (crate `bof3player-app`): `bof3player`, `bof3player-tui`, and `bof3player-gui`
+  (default feature `gui`; `--no-default-features` omits `gpui`).
+- `gui/bof3-studio` (crate `bof3-studio`, binary `bof3-edit`): GPUI desktop asset editor (default
+  feature `gles` enables `psx-render/gles`). See [docs/editor.md](docs/editor.md).
+- `crates/bof3-ffi`: C11 ABI (`cdylib`, `staticlib`, `rlib`) exporting `BOF3_API` symbols in
+  [`crates/bof3-ffi/include/bof3_tools.h`](crates/bof3-ffi/include/bof3_tools.h).
+- `crates/bof3-openbof-ffi`: thin Rust consumer over external `openbof/ffi.h` (`ABI_VERSION = 2`);
+  zero runtime `[dependencies]`, `unsafe extern "C"` gated behind `--features live-ffi`. See
   [crates/bof3-openbof-ffi/README.md](crates/bof3-openbof-ffi/README.md).
+- `vendor/stacksafe-macro`, `vendor/taffy`: excluded workspace patches for `gpui = "=0.2.2"`
+  ([ADR 0001](docs/adr/0001-one-workspace-and-gpui.md)).
 
 ## Build and check gates
 
-Exact recipe commands live in [`justfile`](justfile), [`Makefile`](Makefile), and
+Exact recipes live in [`justfile`](justfile), [`Makefile`](Makefile), and
 [docs/build.md](docs/build.md).
 
-```sh
-just check   # blaze check, just clippy, cargo deny check, layer check, cargo nextest
-make check   # cargo fmt --all --check, cargo clippy (--locked), cargo deny, layers, tests (--locked)
-```
-
-- `just check` does not run `cargo fmt`; `make check` does not run `blaze check`. Run `cargo fmt
-  --all --check` and `python3 tools/check-layers.py` at minimum for docs-only PRs, because CI runs
-  both even when code jobs are skipped ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)).
-- CI on pull requests runs only when the PR carries the `ci` or `full-ci` label.
-- Retail tests skip silently when `BOF3_DISC_DIR` or `BOF3_DISC_IMAGE` is unset. Run
-  `make check-retail` with both set so skips fail ([CONTRIBUTING.md](CONTRIBUTING.md#test-data)).
-- Release builds target `linux-x86_64` on `v[0-9]*` tags and require matching versions in
-  `cli/bof3/Cargo.toml` and `CHANGELOG.md` ([docs/ci.md](docs/ci.md),
-  [`.github/workflows/release.yml`](.github/workflows/release.yml)).
+- Iterate fast with `blaze check`, `blaze test`, and `blaze build`.
+- Verify final changes with `make check` (`cargo fmt --all --check`, `cargo clippy` with
+  `-D warnings` across `--workspace --all-targets --locked`, `cargo deny --locked check`,
+  `python3 tools/check-layers.py`, workspace tests) and `cargo build --release` /
+  `cargo test --release`.
+- Docs-only PRs must still pass `cargo fmt --all --check` and `python3 tools/check-layers.py`
+  ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). Pull requests run CI only when labeled
+  `ci` or `full-ci`.
+- Retail tests skip when `BOF3_DISC_DIR` or `BOF3_DISC_IMAGE` is unset; run `make check-retail`
+  with both set to fail on skips ([CONTRIBUTING.md](CONTRIBUTING.md#test-data)).
+- Release tags (`v[0-9]*`) require matching versions in `cli/bof3/Cargo.toml` and `CHANGELOG.md`
+  ([docs/ci.md](docs/ci.md)).
 
 ## Rules
 
+- Work in a dedicated topic branch and worktree under `../bof3-tools-<topic>` (never under `/tmp`,
+  which is RAM-backed `tmpfs` on Linux); run `git config --local core.fsmonitor false` in each
+  worktree and never edit `main` directly.
 - Commit no game data, disc images, extracted assets, or game text. Use synthetic fixtures in tests.
-- Keep crate layers strict: `psx-*` never depends on BoF3, app, or UI crates; `bof3player` never
-  depends on UI crates (`gpui`, `ratatui`, `cpal`); no crate depends on an app (`bof3`,
-  `bof3-studio`, `bof3player-app`). Verify with `python3 tools/check-layers.py`.
-- Keep `crates/bof3-ffi/include/bof3_tools.h` and [docs/crates.md](docs/crates.md#bof3-ffi) aligned
-  with every exported `BOF3_API` symbol. Guard every FFI entry point with `catch_unwind` and keep
-  opaque handle ownership and `bof3_free_bytes()` cleanup intact.
+- Keep crate layers strict (`python3 tools/check-layers.py`): `psx-*` never depends on BoF3, app,
+  or UI crates; `bof3player` never depends on UI crates (`gpui`, `ratatui`, `cpal`); no crate
+  depends on an app (`bof3`, `bof3-studio`, `bof3player-app`).
+- Keep `crates/bof3-ffi/include/bof3_tools.h` and [docs/crates.md](docs/crates.md#bof3-ffi) synced
+  with exported `BOF3_API` symbols. Guard every FFI entry point with `catch_unwind` and preserve
+  opaque handle ownership and `bof3_free_bytes()` cleanup.
 - Keep `bof3-openbof-ffi` free of runtime `[dependencies]` and gate all `unsafe extern "C"` linkage
-  behind `--features live-ffi`.
-- Keep format modules independent in `bof3-formats` (enforced by
-  `crates/bof3-formats/tests/independence.rs` per
-  [ADR 0002](docs/adr/0002-self-contained-formats.md)).
-- Keep the default `bof3` CLI free of C++ dependencies.
-- Use topic branches and dedicated Git worktrees; never amend, force-push, or rewrite history.
-- Keep changes scoped to the task; report unrelated issues instead of fixing them silently.
+  behind `--features live-ffi`. Keep default `bof3` CLI free of C++ dependencies, and keep
+  `bof3-formats` modules independent ([ADR 0002](docs/adr/0002-self-contained-formats.md)).
+- Visual changes in `bof3-edit` or `psx-render` require matched proofs in `bof3-previews`: compact
+  `>= 1280x720` `+faststart` H.264/AAC MP4 (`<= 3.5 MB`) with original engine `--audio-out` audio
+  only (never synthetic audio; `-an` only when genuinely silent) plus lossless WebP stills and 2x
+  crops, zero redundant GIFs, and never `bof3-status`.
+- Apply Boy Scout cleanup: delete dead or redundant files, tests, and scripts; avoid standalone
+  wrapper scripts when existing `Makefile`, `justfile`, or Cargo targets suffice.
+- Keep prose in present tense with sentence-case headings and one fact per home. Use zero em
+  dashes, zero en dashes, zero spaced double-hyphens, and zero AI co-author trailers. Never amend,
+  force-push, or rewrite history.
 
-## Writing and known limitations
+## Notes
 
-- Follow present tense, sentence-case headings, and direct phrasing. Avoid em dashes, en dashes,
-  changelog sections, "last updated" fields, and delivery-history narrative in docs. Put each fact
-  in one owning document and link to it elsewhere.
 - `dprint.json` is not configured here; Rust formatting uses [`rustfmt.toml`](rustfmt.toml).
-- `psx-render` GLES parity tests skip when no EGL display is available; software rasterization is
-  the reference backend.
+- `psx-render` GLES parity tests skip without an EGL display; software rasterization is the
+  reference backend.
