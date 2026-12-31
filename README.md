@@ -51,20 +51,26 @@ What you get out:
 Run `./bof3 assets types` for every asset type, and `./bof3 --help` for every command. Next:
 [command line](docs/cli.md), [asset output](docs/assets.md), [editor](docs/editor.md).
 
+## Previews
+
+- [BOF3 Previews workbench](https://raulcorreia7.github.io/bof3-previews/): live before/after previews for the tools, mod packs, and ports.
+- No preview image is committed in this repository.
+
 ## Developers
 
 ```sh
 git clone https://github.com/raulcorreia7/bof3-tools.git
 cd bof3-tools
+make setup      # rustfmt/clippy, locked fetch, and cargo-deny when missing
 make build      # links bof3 and bof3-edit into bin/
-just dev        # `blaze check` when installed, else `cargo check`
-just check      # format check, clippy, cargo deny, layer check, tests
+make check      # format check, clippy, cargo deny, layer check, tests
 ```
 
-`just check` runs `cargo fmt --all --check`, `just lint` (clippy with warnings denied, `cargo deny check` and
-`python3 tools/check-layers.py`) and `just test`
-(`cargo nextest run --workspace` when `cargo-nextest` is installed, else `cargo test`). Recipes live
-in [`justfile`](justfile). `make check` runs the equivalent Make gate.
+`make check` runs `cargo fmt --all --check`, `make lint` (clippy with warnings denied,
+`cargo deny check` and `python3 tools/check-layers.py`) and `make test`
+(`cargo nextest run --workspace --locked` when `cargo-nextest` is installed, else
+`cargo test --workspace --locked`). The equivalent `just` recipes live in [`justfile`](justfile);
+`just dev` is the fast workspace check.
 
 Tests need no disc; retail cases skip without one (retail tests and `make check-retail` are in
 [CONTRIBUTING.md § Test data](CONTRIBUTING.md#test-data)). C and C++ consumers can link `bof3-ffi`
