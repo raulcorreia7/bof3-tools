@@ -363,149 +363,22 @@ impl EnemyScaleSpec {
     }
 }
 
-/// Lightweight offline validator for `--!strict` Luau scripts.
+/// Offline `--!strict` Luau parser backed by `full_moon` (`features = ["luau"]`).
 ///
-/// Checks the `--!strict` directive, balanced block keywords (`function`/`if`/`for`/`while`/`do`
-/// vs `end`, `repeat` vs `until`), and balanced delimiters (`()`, `{}`, `[]`) outside comments and
-/// quoted strings. Returns warnings on success or a descriptive syntax error.
+/// Validates full Luau syntax (including typed annotations, `export type`, compound assignments,
+/// generalized iteration, interpolated strings, and block structure) and checks for the
+/// `--!strict` directive on line 1. Returns warnings on success or descriptive parse errors.
 pub fn validate_strict_luau(source: &str) -> Result<Vec<String>, String> {
     let mut warnings = Vec::new();
     let first_line = source.lines().next().unwrap_or("").trim();
     if first_line != "--!strict" {
         warnings.push("missing `--!strict` directive on line 1".to_string());
     }
-
-    let mut paren = 0i32;
-    let mut brace = 0i32;
-    let mut bracket = 0i32;
-    let mut block_depth = 0i32;
-    let mut repeat_depth = 0i32;
-
-    for (line_idx, raw_line) in source.lines().enumerate() {
-        let line_no = line_idx + 1;
-        let line = strip_luau_comment(raw_line);
-        let mut in_quote: Option<char> = None;
-        let mut escaped = false;
-        let mut word = String::new();
-
-        let flush_word = |w: &mut String, bd: &mut i32, rd: &mut i32| -> Result<(), String> {
-            if w.is_empty() {
-                return Ok(());
-            }
-            match w.as_str() {
-                "function" | "if" | "do" => *bd += 1,
-                "repeat" => *rd += 1,
-                "end" => {
-                    *bd -= 1;
-                    if *bd < 0 {
-                        return Err(format!("line {line_no}: unexpected `end` with no open block"));
-                    }
-                }
-                "until" => {
-                    *rd -= 1;
-                    if *rd < 0 {
-                        return Err(format!("line {line_no}: unexpected `until` with no matching `repeat`"));
-                    }
-                }
-                _ => {}
-            }
-            w.clear();
-            Ok(())
-        };
-
-        for ch in line.chars() {
-            if let Some(q) = in_quote {
-                if escaped {
-                    escaped = false;
-                } else if ch == '\\' {
-                    escaped = true;
-                } else if ch == q {
-                    in_quote = None;
-                }
-                continue;
-            }
-            if ch == '"' || ch == '\'' {
-                flush_word(&mut word, &mut block_depth, &mut repeat_depth)?;
-                in_quote = Some(ch);
-                continue;
-            }
-            if ch.is_ascii_alphanumeric() || ch == '_' {
-                word.push(ch);
-            } else {
-                flush_word(&mut word, &mut block_depth, &mut repeat_depth)?;
-                match ch {
-                    '(' => paren += 1,
-                    ')' => {
-                        paren -= 1;
-                        if paren < 0 {
-                            return Err(format!("line {line_no}: unmatched `)`"));
-                        }
-                    }
-                    '{' => brace += 1,
-                    '}' => {
-                        brace -= 1;
-                        if brace < 0 {
-                            return Err(format!("line {line_no}: unmatched `}}`"));
-                        }
-                    }
-                    '[' => bracket += 1,
-                    ']' => {
-                        bracket -= 1;
-                        if bracket < 0 {
-                            return Err(format!("line {line_no}: unmatched `]`"));
-                        }
-                    }
-                    _ => {}
-                }
-            }
-        }
-        flush_word(&mut word, &mut block_depth, &mut repeat_depth)?;
-        if in_quote.is_some() {
-            return Err(format!("line {line_no}: unterminated string literal"));
-        }
-    }
-
-    if paren != 0 {
-        return Err(format!("unbalanced parentheses (delta {paren})"));
-    }
-    if brace != 0 {
-        return Err(format!("unbalanced braces (delta {brace})"));
-    }
-    if bracket != 0 {
-        return Err(format!("unbalanced brackets (delta {bracket})"));
-    }
-    if block_depth != 0 {
-        return Err(format!("unclosed block keyword (`end` delta {block_depth})"));
-    }
-    if repeat_depth != 0 {
-        return Err(format!("unclosed `repeat` block (`until` delta {repeat_depth})"));
+    if let Err(errors) = full_moon::parse(source) {
+        let joined = errors.iter().map(ToString::to_string).collect::<Vec<_>>().join("; ");
+        return Err(joined);
     }
     Ok(warnings)
-}
-
-fn strip_luau_comment(line: &str) -> &str {
-    let mut in_quote: Option<u8> = None;
-    let mut escaped = false;
-    let bytes = line.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        let b = bytes[i];
-        if let Some(q) = in_quote {
-            if escaped {
-                escaped = false;
-            } else if b == b'\\' {
-                escaped = true;
-            } else if b == q {
-                in_quote = None;
-            }
-        } else if b == b'"' || b == b'\'' {
-            in_quote = Some(b);
-        } else if b == b'-' && i + 1 < bytes.len() && bytes[i + 1] == b'-' {
-            return &line[..i];
-        }
-        i += 1;
-    }
-    line
 }
 
 /// Built-in `--!strict` Luau template generators for rapid mod scaffolding.
@@ -590,6 +463,8 @@ mod tests {
         assert!(src.starts_with("--!strict"));
         assert!(!diff.is_empty());
         assert!(validate_strict_luau(&src).expect("valid luau").is_empty());
+        let typed_luau = "--!strict\nexport type Actor<T> = { id: number, data: T }\nlocal count: number = 0\ncount += 1\nreturn count\n";
+        assert!(validate_strict_luau(typed_luau).expect("valid typed luau").is_empty());
         assert!(validate_strict_luau("local function broken()\n  return 1\n").is_err());
         assert!(validate_strict_luau("return { a = 1 ").is_err());
         assert!(EnemyScaleSpec { hp_scale: -1.0, ..EnemyScaleSpec::default() }.validate().is_err());

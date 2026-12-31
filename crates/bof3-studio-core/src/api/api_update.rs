@@ -6,8 +6,7 @@
 use std::env;
 use std::fs;
 use std::path::PathBuf;
-use std::process::Command;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -147,14 +146,9 @@ fn load_manifest_json() -> Result<String, String> {
         return fs::read_to_string(local.trim()).map_err(|e| format!("read manifest: {e}"));
     }
     let url = env::var("BOF3_UPDATE_URL").ok().filter(|u| !u.trim().is_empty()).unwrap_or_else(|| "https://api.github.com/repos/raulcorreia7/bof3-tools/releases".to_string());
-    let output = Command::new("curl")
-        .args(["-fsSL", "--max-time", "3", "-H", "Accept: application/vnd.github+json", "-H", "User-Agent: bof3-edit", &url])
-        .output()
-        .map_err(|e| format!("network tool unavailable: {e}"))?;
-    if !output.status.success() {
-        return Err("could not reach release endpoint".to_string());
-    }
-    String::from_utf8(output.stdout).map_err(|_| "manifest was not valid UTF-8".to_string())
+    let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(3))).build().into();
+    let mut resp = agent.get(&url).header("Accept", "application/vnd.github+json").header("User-Agent", "bof3-edit").call().map_err(|e| format!("could not reach release endpoint: {e}"))?;
+    resp.body_mut().read_to_string().map_err(|e| format!("read release manifest: {e}"))
 }
 
 pub(crate) fn status() -> ApiResponse {

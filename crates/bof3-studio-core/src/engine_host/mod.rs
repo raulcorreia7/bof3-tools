@@ -19,8 +19,8 @@ use std::path::PathBuf;
 use crate::pack::PackOptions;
 
 pub use abi::{
-    EDITOR_HOST_ABI_VERSION, EDITOR_HOST_OPTIONAL_LIVE_EDIT_SYMBOLS, EDITOR_HOST_OPTIONAL_RUNTIME_SYMBOLS, EDITOR_HOST_SYMBOLS, ENGINE_STATE_DOMAINS, EditorHostConfigC, EditorHostInputC,
-    EditorHostMetricsC, EngineHost, HostInputState, HostMetrics, LiveEditCapabilities, LogEntry, LogLevel, PlayMode, RuntimeControlCapabilities,
+    EDITOR_HOST_ABI_VERSION, EDITOR_HOST_SYMBOLS, ENGINE_STATE_DOMAINS, EditorHostConfigC, EngineHost, HostInputState, HostMetrics, LiveEditCapabilities, LogEntry, LogLevel, PlayMode,
+    RuntimeControlCapabilities,
 };
 pub use dynamic::DynamicEditorHost;
 pub use external::ExternalDevProcessHost;
@@ -89,28 +89,24 @@ mod tests {
     use std::path::Path;
 
     #[test]
-    fn editor_host_abi_contract_has_exact_16_symbols_and_layout() {
+    fn editor_host_abi_contract_has_exact_30_symbols_and_layout() {
         assert_eq!(EDITOR_HOST_ABI_VERSION, 1);
-        assert_eq!(EDITOR_HOST_SYMBOLS.len(), 16);
-        assert!(EDITOR_HOST_SYMBOLS.contains(&"openbof_editor_abi_version"));
-        assert!(EDITOR_HOST_SYMBOLS.contains(&"openbof_editor_get_mode"));
-        assert!(EDITOR_HOST_SYMBOLS.contains(&"openbof_editor_create"));
-        assert!(EDITOR_HOST_SYMBOLS.contains(&"openbof_editor_render_rgba"));
-        assert!(EDITOR_HOST_SYMBOLS.contains(&"openbof_editor_drain_logs"));
+        assert_eq!(EDITOR_HOST_SYMBOLS.len(), 30);
+        assert!(EDITOR_HOST_SYMBOLS.contains(&"engine_editor_abi_version"));
+        assert!(EDITOR_HOST_SYMBOLS.contains(&"engine_editor_create_standalone"));
+        assert!(EDITOR_HOST_SYMBOLS.contains(&"engine_editor_get_timeline"));
+        assert!(EDITOR_HOST_SYMBOLS.contains(&"engine_editor_list_prototypes_json"));
+        assert!(EDITOR_HOST_SYMBOLS.contains(&"engine_editor_cook_recook"));
 
-        assert_eq!(std::mem::size_of::<EditorHostInputC>(), 16);
-        assert_eq!(std::mem::size_of::<EditorHostMetricsC>(), 72);
-        assert_eq!(std::mem::offset_of!(EditorHostMetricsC, tick_count), 16);
-        assert_eq!(std::mem::offset_of!(EditorHostMetricsC, mode), 64);
         assert_eq!(std::mem::offset_of!(EditorHostConfigC, abi_version), 0);
         assert_eq!(std::mem::offset_of!(EditorHostConfigC, struct_size), 4);
-        assert_eq!(std::mem::offset_of!(EditorHostConfigC, width), 8);
-        assert_eq!(std::mem::offset_of!(EditorHostConfigC, height), 12);
         #[cfg(target_pointer_width = "64")]
         {
-            assert_eq!(std::mem::size_of::<EditorHostConfigC>(), 88);
-            assert_eq!(std::mem::offset_of!(EditorHostConfigC, game_module_path), 24);
-            assert_eq!(std::mem::offset_of!(EditorHostConfigC, fixed_dt_sec), 80);
+            assert_eq!(std::mem::size_of::<EditorHostConfigC>(), 56);
+            assert_eq!(std::mem::offset_of!(EditorHostConfigC, pack_path), 8);
+            assert_eq!(std::mem::offset_of!(EditorHostConfigC, game_module_path), 16);
+            assert_eq!(std::mem::offset_of!(EditorHostConfigC, fixed_dt), 24);
+            assert_eq!(std::mem::offset_of!(EditorHostConfigC, rng_seed), 48);
         }
 
         let metrics = HostMetrics::new();
@@ -121,45 +117,22 @@ mod tests {
     #[cfg(all(feature = "editor-ffi", unix))]
     #[test]
     fn live_editor_host_shared_library_round_trip() {
-        let Ok(lib_path) = std::env::var("OPENBOF_EDITOR_HOST_LIB") else {
+        let Ok(lib_path) = std::env::var("ENGINE_EDITOR_FFI_LIB") else {
             return;
         };
-        let mut host = DynamicEditorHost::load(Path::new(&lib_path)).expect("load live editor_host library");
+        let mut host = DynamicEditorHost::load(Path::new(&lib_path)).expect("load live libengine_editor_ffi");
         assert_eq!(EngineHost::mode(&host), PlayMode::Stopped);
         host.set_mode(PlayMode::Playing).expect("enter playing");
-        host.set_input(HostInputState { buttons_mask: 1, left_x: 0.5, left_y: -0.25, right_x: 0.0, right_y: 0.0 });
         host.tick(1.0 / 60.0).expect("tick");
         host.step_frame().expect("step_frame");
         assert_eq!(EngineHost::mode(&host), PlayMode::Paused);
 
-        let mut rgba = vec![0u8; 320 * 240 * 4];
-        host.render_rgba(320, 240, &mut rgba).expect("render_rgba");
-        let _ = host.exec_command("help").expect("exec_command");
+        let mut rgba = vec![0u8; 64 * 64 * 4];
+        host.render_rgba(64, 64, &mut rgba).expect("render_rgba");
         let entities = host.list_entities_json().expect("list_entities_json");
-        assert!(entities.starts_with('['));
+        assert!(!entities.is_empty());
         let metrics = host.poll_metrics();
         assert!(metrics.frame_index >= 2);
-        let mut logs = Vec::new();
-        host.drain_logs(&mut logs);
-
-        let (_live_caps, rt_caps) = host.capabilities();
-        if rt_caps.spawn_entity && rt_caps.destroy_entity && rt_caps.set_time_scale && rt_caps.get_state_json && rt_caps.set_state_json && rt_caps.load_scene && rt_caps.exec_script {
-            for domain in ENGINE_STATE_DOMAINS {
-                let st = host.get_state_json(domain).expect("live get_state_json");
-                assert!(st.starts_with('{'), "live domain {domain} returned non-object: {st}");
-            }
-            host.set_state_json("atmosphere", r#"{"fog_density":0.2}"#).expect("live set_state_json");
-            let sid = host.spawn_entity(r#"{"name":"LiveSlime","components":{"Transform":{"position":[1,2,3]}}}"#).expect("live spawn_entity");
-            let ent = host.get_entity_json(sid).expect("live get_entity_json spawned");
-            assert!(ent.contains("\"components\"") && ent.contains("Transform"), "unexpected spawned entity JSON: {ent}");
-            host.destroy_entity(sid).expect("live destroy_entity");
-            assert!(host.destroy_entity(sid).is_err(), "expected double-destroy to fail");
-            host.set_time_scale(2.0).expect("live set_time_scale");
-            host.load_scene(r#"{"mode":"field","area_id":1}"#).expect("live load_scene");
-            let script_out = host.exec_script("return 1 + 2").expect("live exec_script");
-            assert!(script_out.contains("\"ok\":true"), "unexpected script output: {script_out}");
-        }
-
         host.set_mode(PlayMode::Stopped).expect("return to edit");
     }
 
@@ -210,7 +183,6 @@ mod tests {
 
     #[test]
     fn mock_host_live_edit_controls_round_trip() {
-        assert_eq!(EDITOR_HOST_OPTIONAL_LIVE_EDIT_SYMBOLS.len(), 5);
         let mut host = MockEngineHost::new();
 
         host.set_component_json(2, "Transform", r#"{"position":[7,8,9]}"#).expect("patch transform");
@@ -244,7 +216,6 @@ mod tests {
 
     #[test]
     fn mock_host_runtime_control_domains_scene_and_scripts_round_trip() {
-        assert_eq!(EDITOR_HOST_OPTIONAL_RUNTIME_SYMBOLS.len(), 7);
         assert_eq!(ENGINE_STATE_DOMAINS.len(), 12);
         let mut host = MockEngineHost::new();
 

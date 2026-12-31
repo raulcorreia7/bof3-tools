@@ -142,11 +142,12 @@ impl StudioState {
     }
 
     /// Renders a raw RGBA8 binary frame packet directly from `EngineHost` without PNG encoding overhead.
-    pub fn render_frame_rgba_packet(&self, width: u32, height: u32) -> Result<FramePacket, String> {
+    /// When `advance_tick` is true and the host is in `PlayMode::Playing`, advances one fixed 1/60s tick first.
+    pub fn render_frame_rgba_packet(&self, width: u32, height: u32, advance_tick: bool) -> Result<FramePacket, String> {
         let w = width.clamp(32, 640);
         let h = height.clamp(32, 360);
         let mut host = self.engine_host.lock().map_err(|_| "engine host lock poisoned".to_string())?;
-        if host.mode() == PlayMode::Playing {
+        if advance_tick && host.mode() == PlayMode::Playing {
             let _ = host.tick(1.0 / 60.0);
         }
         let m = host.poll_metrics();

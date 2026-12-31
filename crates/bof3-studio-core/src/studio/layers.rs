@@ -144,9 +144,11 @@ impl LayerStack {
         Ok(())
     }
 
-    /// Writes bytes once into the SHA-256 blob store and records an upsert in `layer_id` without
-    /// modifying the read-only base index.
-    pub fn put_in_layer(&mut self, ws: &Workspace, layer_id: &str, logical_path: &str, kind: &str, bytes: &[u8], meta: BTreeMap<String, String>) -> Result<LayerAsset, String> {
+    /// Writes bytes once into the SHA-256 blob store and returns a `LayerAsset` handle
+    /// without mutating `layer.ops`. Callers using `CommandHistory` should stage blobs with
+    /// this method and then commit the layer mutation through `StudioCommand::UpsertAsset`
+    /// so Undo accurately captures the pre-mutation layer entry.
+    pub fn stage_blob(&self, ws: &Workspace, layer_id: &str, logical_path: &str, kind: &str, bytes: &[u8], meta: BTreeMap<String, String>) -> Result<LayerAsset, String> {
         if self.layer(layer_id).is_none() {
             return Err(format!("unknown layer: {layer_id}"));
         }
@@ -158,7 +160,13 @@ impl LayerStack {
             }
             fs::write(&blob, bytes).map_err(|e| format!("write blob {}: {e}", blob.display()))?;
         }
-        let asset = LayerAsset { path: logical_path.to_string(), kind: kind.to_string(), sha256: digest, bytes: bytes.len() as u64, meta };
+        Ok(LayerAsset { path: logical_path.to_string(), kind: kind.to_string(), sha256: digest, bytes: bytes.len() as u64, meta })
+    }
+
+    /// Writes bytes once into the SHA-256 blob store and records an upsert in `layer_id` without
+    /// modifying the read-only base index.
+    pub fn put_in_layer(&mut self, ws: &Workspace, layer_id: &str, logical_path: &str, kind: &str, bytes: &[u8], meta: BTreeMap<String, String>) -> Result<LayerAsset, String> {
+        let asset = self.stage_blob(ws, layer_id, logical_path, kind, bytes, meta)?;
         let layer = self.layer_mut(layer_id).ok_or_else(|| format!("unknown layer: {layer_id}"))?;
         layer.ops.insert(logical_path.to_string(), LayerOp::Upsert(asset.clone()));
         Ok(asset)

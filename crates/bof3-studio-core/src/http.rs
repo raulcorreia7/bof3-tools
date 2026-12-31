@@ -142,10 +142,10 @@ async fn handle_engine_ws(socket: WebSocket, state: Arc<StudioState>, mut width:
     let mut ticker = tokio::time::interval(Duration::from_millis((1000 / hz).max(16)));
     let mut last_sig = None;
 
-    // Immediately emit an initial frame so clients render on connect without waiting for the first tick.
+    // Immediately emit an initial frame so clients render on connect without advancing simulation state.
     if let Ok(Ok(packet)) = tokio::task::spawn_blocking({
         let st = Arc::clone(&state);
-        move || st.render_frame_rgba_packet(width, height)
+        move || st.render_frame_rgba_packet(width, height, false)
     })
     .await
     {
@@ -161,7 +161,7 @@ async fn handle_engine_ws(socket: WebSocket, state: Arc<StudioState>, mut width:
                 let st = Arc::clone(&state);
                 let w = width;
                 let h = height;
-                let Ok(Ok(packet)) = tokio::task::spawn_blocking(move || st.render_frame_rgba_packet(w, h)).await else {
+                let Ok(Ok(packet)) = tokio::task::spawn_blocking(move || st.render_frame_rgba_packet(w, h, true)).await else {
                     continue;
                 };
                 if last_sig == Some(packet.signature) {
@@ -211,6 +211,29 @@ async fn handle_engine_ws(socket: WebSocket, state: Arc<StudioState>, mut width:
                                             }
                                         }).await;
                                         last_sig = None;
+                                    }
+                                }
+                                "replay" => {
+                                    let frames = cmd["frames"].as_u64().unwrap_or(1).clamp(1, 300);
+                                    for _ in 0..frames {
+                                        let st = Arc::clone(&state);
+                                        let w = width;
+                                        let h = height;
+                                        let Ok(Ok(packet)) = tokio::task::spawn_blocking(move || {
+                                            if let Ok(mut host) = st.engine_host.lock() {
+                                                let _ = host.step_frame();
+                                                st.invalidate_frame_cache();
+                                            }
+                                            st.render_frame_rgba_packet(w, h, false)
+                                        })
+                                        .await
+                                        else {
+                                            break;
+                                        };
+                                        last_sig = Some(packet.signature);
+                                        if sender.send(Message::Binary(Bytes::from(packet.to_wire_bytes()))).await.is_err() {
+                                            return;
+                                        }
                                     }
                                 }
                                 _ => {}
@@ -469,7 +492,7 @@ mod tests {
         assert!(b.starts_with(b"\x89PNG"));
 
         // Verify raw RGBA binary frame packet (zero PNG overhead)
-        let pkt = state.render_frame_rgba_packet(64, 64).expect("rgba packet");
+        let pkt = state.render_frame_rgba_packet(64, 64, false).expect("rgba packet");
         let wire = pkt.to_wire_bytes();
         assert_eq!(&wire[0..4], &FRAME_MAGIC);
         assert_eq!(u16::from_le_bytes([wire[4], wire[5]]), 64);
@@ -537,7 +560,7 @@ mod tests {
         let mut rgba_bytes = 0usize;
         for _ in 0..frame_iters {
             state.invalidate_frame_cache();
-            let pkt = state.render_frame_rgba_packet(320, 180).expect("rgba");
+            let pkt = state.render_frame_rgba_packet(320, 180, false).expect("rgba");
             rgba_bytes = pkt.to_wire_bytes().len();
         }
         let rgba_ms = t_rgba.elapsed().as_secs_f64() * 1000.0 / f64::from(frame_iters);
@@ -631,6 +654,57 @@ mod tests {
         assert_eq!(payload[12], FRAME_FORMAT_RGBA8);
 
         server_task.abort();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn engine_frame_get_is_idempotent_and_pbr_texture_undo_reverts_cleanly() {
+        let dir = std::env::temp_dir().join(format!("bof3-studio-core-wave2-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut ws = Workspace::open_or_create(&dir).expect("ws");
+        let png = synthetic_png();
+        ws.put_asset("textures/base.png", "texture", &png, None, None, BTreeMap::new()).expect("put base");
+        ws.save().expect("save");
+        let state = Arc::new(StudioState::from_workspace(ws, "127.0.0.1:0".into(), None));
+        let app = standalone_router(Arc::clone(&state));
+
+        // 1) GET /api/v1/studio/engine/frame must NEVER advance simulation ticks even while Playing.
+        let (status, _, _) = send_req(&app, "POST", "/api/v1/studio/engine/mode", Some(br#"{"action":"play"}"#)).await;
+        assert_eq!(status, StatusCode::OK);
+        let (_, _, b0) = send_req(&app, "GET", "/api/v1/studio/engine/status", None).await;
+        let st0: Value = serde_json::from_slice(&b0).expect("status 0");
+        let tick0 = st0["metrics"]["frame_index"].as_u64().unwrap_or(0);
+
+        let (s1, _, _) = send_req(&app, "GET", "/api/v1/studio/engine/frame?w=64&h=64", None).await;
+        let (s2, _, _) = send_req(&app, "GET", "/api/v1/studio/engine/frame?w=64&h=64", None).await;
+        assert_eq!(s1, StatusCode::OK);
+        assert_eq!(s2, StatusCode::OK);
+        let (_, _, b1) = send_req(&app, "GET", "/api/v1/studio/engine/status", None).await;
+        let st1: Value = serde_json::from_slice(&b1).expect("status 1");
+        assert_eq!(st1["metrics"]["frame_index"].as_u64().unwrap_or(999), tick0, "GET /engine/frame must not mutate simulation ticks");
+
+        // 2) save_texture followed by Undo must revert the added texture cleanly.
+        let save_req = json!({ "path": "textures/painted.png", "png_base64": base64_encode(&png) }).to_string();
+        let (status, _, _) = send_req(&app, "POST", "/api/v1/studio/texture", Some(save_req.as_bytes())).await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, _, _) = send_req(&app, "GET", "/api/v1/studio/asset?path=textures/painted.png", None).await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, _, _) = send_req(&app, "POST", "/api/v1/studio/history/undo", None).await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, _, _) = send_req(&app, "GET", "/api/v1/studio/asset?path=textures/painted.png", None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "Undo must remove texture created by save_texture");
+
+        // 3) pbr_generate followed by Undo must revert all generated channels cleanly.
+        let pbr_req = json!({ "stem": "undo_gem", "path": "textures/base.png" }).to_string();
+        let (status, _, _) = send_req(&app, "POST", "/api/v1/studio/pbr/generate", Some(pbr_req.as_bytes())).await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, _, _) = send_req(&app, "GET", "/api/v1/studio/asset?path=media/normals/undo_gem_n.png", None).await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, _, _) = send_req(&app, "POST", "/api/v1/studio/history/undo", None).await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, _, _) = send_req(&app, "GET", "/api/v1/studio/asset?path=media/normals/undo_gem_n.png", None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "Undo must remove PBR normal map created by pbr_generate");
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

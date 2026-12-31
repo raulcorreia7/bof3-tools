@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use bof3_studio_schema::{StudioHistoryResponse, StudioStatsResponse};
 use serde_json::{Value, json};
 
 use crate::pack::{PackOptions, export_layered_pack_pk4};
@@ -18,20 +19,20 @@ pub(crate) fn stats(state: &StudioState) -> ApiResponse {
     let Ok(history) = state.history.lock() else { return ApiResponse::error(500, "history lock poisoned") };
     let ds = ws.stats();
     let (layer_count, enabled_layers, layer_ops) = layers.summary_counts();
-    ApiResponse::ok_json(&json!({
-        "logical_assets": ds.logical_assets,
-        "unique_blobs": ds.unique_blobs,
-        "logical_bytes": ds.logical_bytes,
-        "stored_bytes": ds.stored_bytes,
-        "saved_bytes": ds.saved_bytes,
-        "layers": layer_count,
-        "enabled_layers": enabled_layers,
-        "layer_ops": layer_ops,
-        "undo_len": history.undo_len(),
-        "redo_len": history.redo_len(),
-        "dirty": history.is_dirty(),
-        "engine_host": state.engine_host_kind.label()
-    }))
+    ApiResponse::ok_json(&StudioStatsResponse {
+        logical_assets: ds.logical_assets,
+        unique_blobs: ds.unique_blobs,
+        logical_bytes: ds.logical_bytes,
+        stored_bytes: ds.stored_bytes,
+        saved_bytes: ds.saved_bytes,
+        layers: layer_count,
+        enabled_layers,
+        layer_ops,
+        undo_len: history.undo_len(),
+        redo_len: history.redo_len(),
+        dirty: history.is_dirty(),
+        engine_host: state.engine_host_kind.label().to_string(),
+    })
 }
 
 pub(crate) fn list_assets(state: &StudioState, query: &str) -> ApiResponse {
@@ -191,7 +192,7 @@ pub(crate) fn mutate_layers(state: &StudioState, body: &[u8]) -> ApiResponse {
 
 pub(crate) fn get_history(state: &StudioState) -> ApiResponse {
     let Ok(history) = state.history.lock() else { return ApiResponse::error(500, "history lock poisoned") };
-    ApiResponse::ok_json(&json!({ "dirty": history.is_dirty(), "undo": history.undo_labels(), "redo": history.redo_labels() }))
+    ApiResponse::ok_json(&StudioHistoryResponse { dirty: history.is_dirty(), undo: history.undo_labels(), redo: history.redo_labels() })
 }
 
 pub(crate) fn history_undo(state: &StudioState) -> ApiResponse {
