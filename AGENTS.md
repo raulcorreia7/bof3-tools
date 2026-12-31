@@ -75,3 +75,13 @@ Exact recipes live in [`justfile`](justfile), [`Makefile`](Makefile), and
 - `dprint.json` is not configured here; Rust formatting uses [`rustfmt.toml`](rustfmt.toml).
 - `psx-render` GLES parity tests skip without an EGL display; software rasterization is the
   reference backend.
+
+## Previewing changes and PR previews
+
+Run `make run-studio` or `bof3 studio` for a local Studio preview from repository data or your
+own disc, or follow the canonical fleet flow with `make preview`. Visual PR evidence lives in
+[bof3-previews](https://raulcorreia7.github.io/bof3-previews/) as pure data (`site.json`,
+`public/previews/catalog.json`, and track manifests for share, Open Graph, and reproduction)
+with zero code edits. CI publishes a PR preview summary and artifact; run
+`make preview-pr PR=<N>` to reproduce that bundle locally. Keep previews free of retail data,
+disc images, private repository names, runner names, and local paths.
