@@ -1,7 +1,6 @@
 //! Asset catalog, SHA-256 deduplication, non-destructive layers, undo/redo, search, workflows, and `.pk4` export.
 
 use std::collections::BTreeMap;
-use std::net::TcpStream;
 
 use serde_json::{Value, json};
 
@@ -10,40 +9,37 @@ use crate::studio::history::StudioCommand;
 use crate::studio::palette::CommandPalette;
 use crate::workflow::{WorkflowTask, chainner_template, comfyui_template};
 
-use super::{ServerState, mime_for_path, query_param, sanitize_id, validate_safe_rel_path, write_error, write_json, write_response};
+use super::api_common::parse_json_body;
+use super::{ApiResponse, StudioState, mime_for_path, query_param, sanitize_id, validate_safe_rel_path};
 
-pub(crate) fn stats(stream: &mut TcpStream, state: &ServerState) -> Result<(), String> {
-    let ws = state.workspace.lock().map_err(|_| "workspace lock poisoned".to_string())?;
-    let layers = state.layers.lock().map_err(|_| "layers lock poisoned".to_string())?;
-    let history = state.history.lock().map_err(|_| "history lock poisoned".to_string())?;
+pub(crate) fn stats(state: &StudioState) -> ApiResponse {
+    let Ok(ws) = state.workspace.lock() else { return ApiResponse::error(500, "workspace lock poisoned") };
+    let Ok(layers) = state.layers.lock() else { return ApiResponse::error(500, "layers lock poisoned") };
+    let Ok(history) = state.history.lock() else { return ApiResponse::error(500, "history lock poisoned") };
     let ds = ws.stats();
     let (layer_count, enabled_layers, layer_ops) = layers.summary_counts();
-    write_json(
-        stream,
-        "200 OK",
-        &json!({
-            "logical_assets": ds.logical_assets,
-            "unique_blobs": ds.unique_blobs,
-            "logical_bytes": ds.logical_bytes,
-            "stored_bytes": ds.stored_bytes,
-            "saved_bytes": ds.saved_bytes,
-            "layers": layer_count,
-            "enabled_layers": enabled_layers,
-            "layer_ops": layer_ops,
-            "undo_len": history.undo_len(),
-            "redo_len": history.redo_len(),
-            "dirty": history.is_dirty(),
-            "engine_host": state.engine_host_kind.label()
-        }),
-    )
+    ApiResponse::ok_json(&json!({
+        "logical_assets": ds.logical_assets,
+        "unique_blobs": ds.unique_blobs,
+        "logical_bytes": ds.logical_bytes,
+        "stored_bytes": ds.stored_bytes,
+        "saved_bytes": ds.saved_bytes,
+        "layers": layer_count,
+        "enabled_layers": enabled_layers,
+        "layer_ops": layer_ops,
+        "undo_len": history.undo_len(),
+        "redo_len": history.redo_len(),
+        "dirty": history.is_dirty(),
+        "engine_host": state.engine_host_kind.label()
+    }))
 }
 
-pub(crate) fn list_assets(stream: &mut TcpStream, state: &ServerState, query: &str) -> Result<(), String> {
+pub(crate) fn list_assets(state: &StudioState, query: &str) -> ApiResponse {
     let kind_filter = query_param(query, "kind").unwrap_or_default().to_ascii_lowercase();
     let text_filter = query_param(query, "q").unwrap_or_default().to_ascii_lowercase();
     let limit = query_param(query, "limit").and_then(|s| s.parse::<usize>().ok()).unwrap_or(500).min(5000);
-    let ws = state.workspace.lock().map_err(|_| "workspace lock poisoned".to_string())?;
-    let layers = state.layers.lock().map_err(|_| "layers lock poisoned".to_string())?;
+    let Ok(ws) = state.workspace.lock() else { return ApiResponse::error(500, "workspace lock poisoned") };
+    let Ok(layers) = state.layers.lock() else { return ApiResponse::error(500, "layers lock poisoned") };
     let effective = layers.effective_assets(&ws);
     let mut out = Vec::new();
     for (path, resolved) in effective {
@@ -65,39 +61,36 @@ pub(crate) fn list_assets(stream: &mut TcpStream, state: &ServerState, query: &s
             break;
         }
     }
-    write_json(stream, "200 OK", &out)
+    ApiResponse::ok_json(&out)
 }
 
-pub(crate) fn get_asset(stream: &mut TcpStream, state: &ServerState, query: &str) -> Result<(), String> {
+pub(crate) fn get_asset(state: &StudioState, query: &str) -> ApiResponse {
     let raw = query_param(query, "path").unwrap_or_default();
     let asset = match validate_safe_rel_path(&raw) {
         Ok(p) => p,
-        Err(err) => return write_error(stream, "400 Bad Request", &err),
+        Err(err) => return ApiResponse::error(400, &err),
     };
-    let ws = state.workspace.lock().map_err(|_| "workspace lock poisoned".to_string())?;
-    let layers = state.layers.lock().map_err(|_| "layers lock poisoned".to_string())?;
+    let Ok(ws) = state.workspace.lock() else { return ApiResponse::error(500, "workspace lock poisoned") };
+    let Ok(layers) = state.layers.lock() else { return ApiResponse::error(500, "layers lock poisoned") };
     match layers.read_effective_bytes(&ws, &asset) {
-        Ok(bytes) => {
-            let mime = mime_for_path(&asset);
-            write_response(stream, "200 OK", mime, &bytes)
-        }
-        Err(err) => write_error(stream, "404 Not Found", &err),
+        Ok(bytes) => ApiResponse::bytes(200, mime_for_path(&asset), bytes),
+        Err(err) => ApiResponse::error(404, &err),
     }
 }
 
-pub(crate) fn get_asset_hex(stream: &mut TcpStream, state: &ServerState, query: &str) -> Result<(), String> {
+pub(crate) fn get_asset_hex(state: &StudioState, query: &str) -> ApiResponse {
     let raw = query_param(query, "path").unwrap_or_default();
     let asset = match validate_safe_rel_path(&raw) {
         Ok(p) => p,
-        Err(err) => return write_error(stream, "400 Bad Request", &err),
+        Err(err) => return ApiResponse::error(400, &err),
     };
     let offset = query_param(query, "offset").and_then(|s| s.parse::<usize>().ok()).unwrap_or(0);
     let len = query_param(query, "len").and_then(|s| s.parse::<usize>().ok()).unwrap_or(512).clamp(16, 4096);
-    let ws = state.workspace.lock().map_err(|_| "workspace lock poisoned".to_string())?;
-    let layers = state.layers.lock().map_err(|_| "layers lock poisoned".to_string())?;
+    let Ok(ws) = state.workspace.lock() else { return ApiResponse::error(500, "workspace lock poisoned") };
+    let Ok(layers) = state.layers.lock() else { return ApiResponse::error(500, "layers lock poisoned") };
     let bytes = match layers.read_effective_bytes(&ws, &asset) {
         Ok(b) => b,
-        Err(err) => return write_error(stream, "404 Not Found", &err),
+        Err(err) => return ApiResponse::error(404, &err),
     };
     let start = offset.min(bytes.len());
     let end = (start + len).min(bytes.len());
@@ -122,11 +115,11 @@ pub(crate) fn get_asset_hex(stream: &mut TcpStream, state: &ServerState, query: 
     } else {
         "binary / raw"
     };
-    write_json(stream, "200 OK", &json!({ "path": asset, "total_bytes": bytes.len(), "offset": start, "length": slice.len(), "magic": magic, "hex_dump": lines.join("\n") }))
+    ApiResponse::ok_json(&json!({ "path": asset, "total_bytes": bytes.len(), "offset": start, "length": slice.len(), "magic": magic, "hex_dump": lines.join("\n") }))
 }
 
-pub(crate) fn dedup_groups(stream: &mut TcpStream, state: &ServerState) -> Result<(), String> {
-    let ws = state.workspace.lock().map_err(|_| "workspace lock poisoned".to_string())?;
+pub(crate) fn dedup_groups(state: &StudioState) -> ApiResponse {
+    let Ok(ws) = state.workspace.lock() else { return ApiResponse::error(500, "workspace lock poisoned") };
     let mut groups: BTreeMap<String, (u64, Vec<String>)> = BTreeMap::new();
     for rec in ws.index.assets.values() {
         let entry = groups.entry(rec.sha256.clone()).or_insert_with(|| (rec.bytes, Vec::new()));
@@ -141,25 +134,25 @@ pub(crate) fn dedup_groups(stream: &mut TcpStream, state: &ServerState) -> Resul
         .collect();
     list.sort_by(|a, b| b["count"].as_u64().cmp(&a["count"].as_u64()).then_with(|| b["saved_bytes"].as_u64().cmp(&a["saved_bytes"].as_u64())));
     list.truncate(100);
-    write_json(stream, "200 OK", &json!({ "stats": ws.stats(), "blobs": list }))
+    ApiResponse::ok_json(&json!({ "stats": ws.stats(), "blobs": list }))
 }
 
-pub(crate) fn get_layers(stream: &mut TcpStream, state: &ServerState) -> Result<(), String> {
-    let ws = state.workspace.lock().map_err(|_| "workspace lock poisoned".to_string())?;
-    let layers = state.layers.lock().map_err(|_| "layers lock poisoned".to_string())?;
+pub(crate) fn get_layers(state: &StudioState) -> ApiResponse {
+    let Ok(ws) = state.workspace.lock() else { return ApiResponse::error(500, "workspace lock poisoned") };
+    let Ok(layers) = state.layers.lock() else { return ApiResponse::error(500, "layers lock poisoned") };
     let diff = layers.diff_against_base(&ws);
-    write_json(stream, "200 OK", &json!({ "stack": &*layers, "diff": diff }))
+    ApiResponse::ok_json(&json!({ "stack": &*layers, "diff": diff }))
 }
 
-pub(crate) fn mutate_layers(stream: &mut TcpStream, state: &ServerState, body: &[u8]) -> Result<(), String> {
-    let req: Value = match serde_json::from_slice(body) {
+pub(crate) fn mutate_layers(state: &StudioState, body: &[u8]) -> ApiResponse {
+    let req = match parse_json_body::<Value>(body, "JSON") {
         Ok(v) => v,
-        Err(e) => return write_error(stream, "400 Bad Request", &format!("invalid JSON: {e}")),
+        Err(resp) => return resp,
     };
     let action = req["action"].as_str().unwrap_or("");
-    let ws = state.workspace.lock().map_err(|_| "workspace lock poisoned".to_string())?;
-    let mut layers = state.layers.lock().map_err(|_| "layers lock poisoned".to_string())?;
-    let mut history = state.history.lock().map_err(|_| "history lock poisoned".to_string())?;
+    let Ok(ws) = state.workspace.lock() else { return ApiResponse::error(500, "workspace lock poisoned") };
+    let Ok(mut layers) = state.layers.lock() else { return ApiResponse::error(500, "layers lock poisoned") };
+    let Ok(mut history) = state.history.lock() else { return ApiResponse::error(500, "history lock poisoned") };
     let result = match action {
         "add" => {
             let id = sanitize_id(req["id"].as_str().unwrap_or("layer"));
@@ -182,66 +175,68 @@ pub(crate) fn mutate_layers(stream: &mut TcpStream, state: &ServerState, body: &
         }
         "delete_asset" => {
             let layer_id = req["layer_id"].as_str().unwrap_or("user").to_string();
-            let path = validate_safe_rel_path(req["path"].as_str().unwrap_or(""))?;
-            history.execute(&mut layers, StudioCommand::DeleteAsset { layer_id, path })
+            match validate_safe_rel_path(req["path"].as_str().unwrap_or("")) {
+                Ok(path) => history.execute(&mut layers, StudioCommand::DeleteAsset { layer_id, path }),
+                Err(err) => Err(err),
+            }
         }
         other => Err(format!("unknown layer action: {other}")),
     };
     if let Err(err) = result {
-        return write_error(stream, "400 Bad Request", &err);
+        return ApiResponse::error(400, &err);
     }
     let _ = layers.save_to_workspace(&ws);
-    write_json(stream, "200 OK", &json!({ "ok": true, "diff": layers.diff_against_base(&ws) }))
+    ApiResponse::ok_json(&json!({ "ok": true, "diff": layers.diff_against_base(&ws) }))
 }
 
-pub(crate) fn get_history(stream: &mut TcpStream, state: &ServerState) -> Result<(), String> {
-    let history = state.history.lock().map_err(|_| "history lock poisoned".to_string())?;
-    write_json(stream, "200 OK", &json!({ "dirty": history.is_dirty(), "undo": history.undo_labels(), "redo": history.redo_labels() }))
+pub(crate) fn get_history(state: &StudioState) -> ApiResponse {
+    let Ok(history) = state.history.lock() else { return ApiResponse::error(500, "history lock poisoned") };
+    ApiResponse::ok_json(&json!({ "dirty": history.is_dirty(), "undo": history.undo_labels(), "redo": history.redo_labels() }))
 }
 
-pub(crate) fn history_undo(stream: &mut TcpStream, state: &ServerState) -> Result<(), String> {
-    let ws = state.workspace.lock().map_err(|_| "workspace lock poisoned".to_string())?;
-    let mut layers = state.layers.lock().map_err(|_| "layers lock poisoned".to_string())?;
-    let mut history = state.history.lock().map_err(|_| "history lock poisoned".to_string())?;
+pub(crate) fn history_undo(state: &StudioState) -> ApiResponse {
+    let Ok(ws) = state.workspace.lock() else { return ApiResponse::error(500, "workspace lock poisoned") };
+    let Ok(mut layers) = state.layers.lock() else { return ApiResponse::error(500, "layers lock poisoned") };
+    let Ok(mut history) = state.history.lock() else { return ApiResponse::error(500, "history lock poisoned") };
     match history.undo(&mut layers) {
         Ok(label) => {
             let _ = layers.save_to_workspace(&ws);
-            write_json(stream, "200 OK", &json!({ "undone": label, "undo_len": history.undo_len(), "redo_len": history.redo_len() }))
+            ApiResponse::ok_json(&json!({ "undone": label, "undo_len": history.undo_len(), "redo_len": history.redo_len() }))
         }
-        Err(err) => write_error(stream, "400 Bad Request", &err),
+        Err(err) => ApiResponse::error(400, &err),
     }
 }
 
-pub(crate) fn history_redo(stream: &mut TcpStream, state: &ServerState) -> Result<(), String> {
-    let ws = state.workspace.lock().map_err(|_| "workspace lock poisoned".to_string())?;
-    let mut layers = state.layers.lock().map_err(|_| "layers lock poisoned".to_string())?;
-    let mut history = state.history.lock().map_err(|_| "history lock poisoned".to_string())?;
+pub(crate) fn history_redo(state: &StudioState) -> ApiResponse {
+    let Ok(ws) = state.workspace.lock() else { return ApiResponse::error(500, "workspace lock poisoned") };
+    let Ok(mut layers) = state.layers.lock() else { return ApiResponse::error(500, "layers lock poisoned") };
+    let Ok(mut history) = state.history.lock() else { return ApiResponse::error(500, "history lock poisoned") };
     match history.redo(&mut layers) {
         Ok(label) => {
             let _ = layers.save_to_workspace(&ws);
-            write_json(stream, "200 OK", &json!({ "redone": label, "undo_len": history.undo_len(), "redo_len": history.redo_len() }))
+            ApiResponse::ok_json(&json!({ "redone": label, "undo_len": history.undo_len(), "redo_len": history.redo_len() }))
         }
-        Err(err) => write_error(stream, "400 Bad Request", &err),
+        Err(err) => ApiResponse::error(400, &err),
     }
 }
 
-pub(crate) fn search(stream: &mut TcpStream, state: &ServerState, query: &str) -> Result<(), String> {
+pub(crate) fn search(state: &StudioState, query: &str) -> ApiResponse {
     let q = query_param(query, "q").unwrap_or_default();
-    let ws = state.workspace.lock().map_err(|_| "workspace lock poisoned".to_string())?;
-    let layers = state.layers.lock().map_err(|_| "layers lock poisoned".to_string())?;
+    let Ok(ws) = state.workspace.lock() else { return ApiResponse::error(500, "workspace lock poisoned") };
+    let Ok(layers) = state.layers.lock() else { return ApiResponse::error(500, "layers lock poisoned") };
     let hits: Vec<Value> =
         CommandPalette::search_workspace(&q, &ws, &layers, 50).into_iter().map(|h| json!({ "path": h.path, "source_layer": h.source_layer, "kind": h.kind, "score": h.score })).collect();
-    write_json(stream, "200 OK", &hits)
+    ApiResponse::ok_json(&hits)
 }
 
-pub(crate) fn palette(stream: &mut TcpStream, query: &str) -> Result<(), String> {
+pub(crate) fn palette(query: &str) -> ApiResponse {
     let q = query_param(query, "q").unwrap_or_default();
     let pal = CommandPalette::new();
     let items: Vec<Value> = pal.filter(&q).into_iter().map(|e| json!({ "title": e.title, "category": e.category, "shortcut": e.shortcut })).collect();
-    write_json(stream, "200 OK", &items)
+    ApiResponse::ok_json(&items)
 }
 
-pub(crate) fn workflow(stream: &mut TcpStream, query: &str) -> Result<(), String> {
+pub(crate) fn workflow(query: &str) -> ApiResponse {
     let tool = query_param(query, "tool").unwrap_or_else(|| "comfyui".into());
     let task = match query_param(query, "task").as_deref() {
         Some("pbr_maps") => WorkflowTask::PbrMaps,
@@ -251,18 +246,18 @@ pub(crate) fn workflow(stream: &mut TcpStream, query: &str) -> Result<(), String
     };
     let input = query_param(query, "input").unwrap_or_else(|| "input.png".into());
     let value = if tool == "chainner" { chainner_template(task, "assets/", "out/", "model.pth") } else { comfyui_template(task, &input, 4, "4x-AnimeSharp.pth") };
-    write_json(stream, "200 OK", &value)
+    ApiResponse::ok_json(&value)
 }
 
-pub(crate) fn export_pk4_route(stream: &mut TcpStream, state: &ServerState, query: &str) -> Result<(), String> {
+pub(crate) fn export_pk4_route(state: &StudioState, query: &str) -> ApiResponse {
     let id = sanitize_id(&query_param(query, "id").unwrap_or_else(|| "custom-pack".into()));
     let name = query_param(query, "name").unwrap_or_else(|| "Custom BOF3 Pack".into());
-    let ws = state.workspace.lock().map_err(|_| "workspace lock poisoned".to_string())?;
-    let layers = state.layers.lock().map_err(|_| "layers lock poisoned".to_string())?;
+    let Ok(ws) = state.workspace.lock() else { return ApiResponse::error(500, "workspace lock poisoned") };
+    let Ok(layers) = state.layers.lock() else { return ApiResponse::error(500, "layers lock poisoned") };
     let out = ws.root.join("dist").join(format!("{id}.pk4"));
     let opts = PackOptions::assets_default(&id, &name, "1.0.0");
     match export_layered_pack_pk4(&ws, &layers, &out, &opts) {
-        Ok(report) => write_json(stream, "200 OK", &json!({ "path": out.display().to_string(), "entries": report.file_count, "total_bytes": report.total_bytes, "schema": 1 })),
-        Err(err) => write_error(stream, "400 Bad Request", &err),
+        Ok(report) => ApiResponse::ok_json(&json!({ "path": out.display().to_string(), "entries": report.file_count, "total_bytes": report.total_bytes, "schema": 1 })),
+        Err(err) => ApiResponse::error(400, &err),
     }
 }

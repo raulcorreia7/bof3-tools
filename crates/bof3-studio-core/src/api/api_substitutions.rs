@@ -1,8 +1,7 @@
 //! Modern replacement registry, `dev/` overlay sync, `.pk4` v2 export, RML validation,
-//! modern `--!strict` Luau prototypes, and Save Schema v2 HTTP API handlers.
+//! modern `--!strict` Luau prototypes, and Save Schema v2 API handlers.
 
 use std::collections::BTreeMap;
-use std::net::TcpStream;
 
 use serde_json::{Value, json};
 
@@ -13,65 +12,62 @@ use crate::studio::modern_validators::{ModernLuauKind, modern_luau_template, val
 use crate::studio::placeholder::{PLACEHOLDER_CELL_SIZE, PLACEHOLDER_SIZE, flat_normal_png, missing_texture_png};
 use crate::studio::substitutions::{FallbackChain, PbrCompanions, SubstitutionEntry, SubstitutionKind};
 
-use super::{ServerState, base64_decode, base64_encode, query_param, sanitize_id, validate_safe_rel_path, write_error, write_json, write_response};
+use super::api_common::parse_json_body;
+use super::{ApiResponse, StudioState, base64_decode, base64_encode, query_param, sanitize_id, validate_safe_rel_path};
 
-pub(crate) fn workspace_mode(stream: &mut TcpStream, state: &ServerState) -> Result<(), String> {
-    let ws = state.workspace.lock().map_err(|_| "workspace lock poisoned".to_string())?;
-    let subs = state.substitutions.lock().map_err(|_| "substitutions lock poisoned".to_string())?;
-    let cache = state.asset_cache.lock().map_err(|_| "cache lock poisoned".to_string())?;
+pub(crate) fn workspace_mode(state: &StudioState) -> ApiResponse {
+    let Ok(ws) = state.workspace.lock() else { return ApiResponse::error(500, "workspace lock poisoned") };
+    let Ok(subs) = state.substitutions.lock() else { return ApiResponse::error(500, "substitutions lock poisoned") };
+    let Ok(cache) = state.asset_cache.lock() else { return ApiResponse::error(500, "cache lock poisoned") };
     let mode = state.workspace_mode_unlocked(&ws);
-    write_json(
-        stream,
-        "200 OK",
-        &json!({
-            "mode": mode,
-            "disc_attached": state.disc_dir.is_some(),
-            "substitution_count": subs.entries.len(),
-            "workspace_root": ws.root.display().to_string(),
-            "cache": cache.metrics(),
-        }),
-    )
+    ApiResponse::ok_json(&json!({
+        "mode": mode,
+        "disc_attached": state.disc_dir.is_some(),
+        "substitution_count": subs.entries.len(),
+        "workspace_root": ws.root.display().to_string(),
+        "cache": cache.metrics(),
+    }))
 }
 
-pub(crate) fn list_substitutions(stream: &mut TcpStream, state: &ServerState, query: &str) -> Result<(), String> {
+pub(crate) fn list_substitutions(state: &StudioState, query: &str) -> ApiResponse {
     let kind = query_param(query, "kind").and_then(|s| if s.is_empty() { None } else { SubstitutionKind::from_label(&s) });
-    let subs = state.substitutions.lock().map_err(|_| "substitutions lock poisoned".to_string())?;
+    let Ok(subs) = state.substitutions.lock() else { return ApiResponse::error(500, "substitutions lock poisoned") };
     let entries: Vec<&SubstitutionEntry> = subs.list(kind);
-    write_json(stream, "200 OK", &json!({ "schema": subs.schema, "count": entries.len(), "entries": entries }))
+    ApiResponse::ok_json(&json!({ "schema": subs.schema, "count": entries.len(), "entries": entries }))
 }
 
-pub(crate) fn register_substitution(stream: &mut TcpStream, state: &ServerState, body: &[u8]) -> Result<(), String> {
-    let req: Value = match serde_json::from_slice(body) {
+pub(crate) fn register_substitution(state: &StudioState, body: &[u8]) -> ApiResponse {
+    let req = match parse_json_body::<Value>(body, "JSON") {
         Ok(v) => v,
-        Err(e) => return write_error(stream, "400 Bad Request", &format!("invalid JSON: {e}")),
+        Err(resp) => return resp,
     };
     let id = req["id"].as_str().unwrap_or("").trim().to_string();
     let Some(kind) = req["kind"].as_str().and_then(SubstitutionKind::from_label) else {
-        return write_error(stream, "400 Bad Request", "invalid or missing substitution kind");
+        return ApiResponse::error(400, "invalid or missing substitution kind");
     };
     let path = match validate_safe_rel_path(req["path"].as_str().unwrap_or("")) {
         Ok(p) => p,
-        Err(e) => return write_error(stream, "400 Bad Request", &e),
+        Err(e) => return ApiResponse::error(400, &e),
     };
     let replaces = req["replaces"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
 
-    let mut ws = state.workspace.lock().map_err(|_| "workspace lock poisoned".to_string())?;
+    let Ok(mut ws) = state.workspace.lock() else { return ApiResponse::error(500, "workspace lock poisoned") };
     let bytes = if let Some(b64) = req["data_base64"].as_str() {
         match base64_decode(b64) {
             Ok(b) => b,
-            Err(e) => return write_error(stream, "400 Bad Request", &e),
+            Err(e) => return ApiResponse::error(400, &e),
         }
     } else if let Some(text) = req["content"].as_str() {
         text.as_bytes().to_vec()
     } else if let Ok(existing) = ws.read_asset(&path) {
         existing
     } else {
-        return write_error(stream, "400 Bad Request", "provide `data_base64`, `content`, or an existing workspace `path`");
+        return ApiResponse::error(400, "provide `data_base64`, `content`, or an existing workspace `path`");
     };
 
     let mut entry = match SubstitutionEntry::from_bytes(&id, kind, &path, replaces, &bytes) {
         Ok(e) => e,
-        Err(e) => return write_error(stream, "400 Bad Request", &e),
+        Err(e) => return ApiResponse::error(400, &e),
     };
     if let Some(comp) = req.get("companions") {
         entry.companions = PbrCompanions {
@@ -93,53 +89,55 @@ pub(crate) fn register_substitution(stream: &mut TcpStream, state: &ServerState,
         }
     }
     if let Err(err) = entry.validate() {
-        return write_error(stream, "400 Bad Request", &err);
+        return ApiResponse::error(400, &err);
     }
 
     let _ = ws.put_asset(&path, kind.label(), &bytes, None, None, entry.meta.clone());
     let _ = ws.save();
-    let mut subs = state.substitutions.lock().map_err(|_| "substitutions lock poisoned".to_string())?;
+    let Ok(mut subs) = state.substitutions.lock() else { return ApiResponse::error(500, "substitutions lock poisoned") };
     if let Err(err) = subs.register(entry.clone()) {
-        return write_error(stream, "400 Bad Request", &err);
+        return ApiResponse::error(400, &err);
     }
     if let Err(err) = subs.save_to_workspace(&ws) {
-        return write_error(stream, "500 Internal Server Error", &err);
+        return ApiResponse::error(500, &err);
     }
     if let Ok(mut cache) = state.asset_cache.lock() {
         cache.invalidate_path(&path);
     }
-    write_json(stream, "200 OK", &json!({ "ok": true, "entry": entry }))
+    ApiResponse::ok_json(&json!({ "ok": true, "entry": entry }))
 }
 
-pub(crate) fn remove_substitution(stream: &mut TcpStream, state: &ServerState, body: &[u8]) -> Result<(), String> {
-    let req: Value = match serde_json::from_slice(body) {
+pub(crate) fn remove_substitution(state: &StudioState, body: &[u8]) -> ApiResponse {
+    let req = match parse_json_body::<Value>(body, "JSON") {
         Ok(v) => v,
-        Err(e) => return write_error(stream, "400 Bad Request", &format!("invalid JSON: {e}")),
+        Err(resp) => return resp,
     };
     let id = req["id"].as_str().unwrap_or("");
-    let ws = state.workspace.lock().map_err(|_| "workspace lock poisoned".to_string())?;
-    let mut subs = state.substitutions.lock().map_err(|_| "substitutions lock poisoned".to_string())?;
+    let Ok(ws) = state.workspace.lock() else { return ApiResponse::error(500, "workspace lock poisoned") };
+    let Ok(mut subs) = state.substitutions.lock() else { return ApiResponse::error(500, "substitutions lock poisoned") };
     let removed_path = subs.get(id).map(|e| e.path.clone());
     let removed = subs.remove(id);
     if removed {
-        subs.save_to_workspace(&ws)?;
+        if let Err(err) = subs.save_to_workspace(&ws) {
+            return ApiResponse::error(500, &err);
+        }
         if let Some(p) = removed_path
             && let Ok(mut cache) = state.asset_cache.lock()
         {
             cache.invalidate_path(&p);
         }
     }
-    write_json(stream, "200 OK", &json!({ "ok": true, "removed": removed, "remaining": subs.entries.len() }))
+    ApiResponse::ok_json(&json!({ "ok": true, "removed": removed, "remaining": subs.entries.len() }))
 }
 
-pub(crate) fn dev_sync(stream: &mut TcpStream, state: &ServerState) -> Result<(), String> {
-    let ws = state.workspace.lock().map_err(|_| "workspace lock poisoned".to_string())?;
-    let layers = state.layers.lock().map_err(|_| "layers lock poisoned".to_string())?;
-    let subs = state.substitutions.lock().map_err(|_| "substitutions lock poisoned".to_string())?;
-    let mut host = state.engine_host.lock().map_err(|_| "engine host lock poisoned".to_string())?;
+pub(crate) fn dev_sync(state: &StudioState) -> ApiResponse {
+    let Ok(ws) = state.workspace.lock() else { return ApiResponse::error(500, "workspace lock poisoned") };
+    let Ok(layers) = state.layers.lock() else { return ApiResponse::error(500, "layers lock poisoned") };
+    let Ok(subs) = state.substitutions.lock() else { return ApiResponse::error(500, "substitutions lock poisoned") };
+    let Ok(mut host) = state.engine_host.lock() else { return ApiResponse::error(500, "engine host lock poisoned") };
     let report = match sync_to_dev_overlay(&ws, &layers, &subs, host.as_mut()) {
         Ok(r) => r,
-        Err(e) => return write_error(stream, "400 Bad Request", &e),
+        Err(e) => return ApiResponse::error(400, &e),
     };
     if let Ok(mut cache) = state.asset_cache.lock() {
         for p in &report.reloaded_paths {
@@ -147,45 +145,45 @@ pub(crate) fn dev_sync(stream: &mut TcpStream, state: &ServerState) -> Result<()
         }
     }
     state.invalidate_frame_cache();
-    write_json(stream, "200 OK", &report)
+    ApiResponse::ok_json(&report)
 }
 
-pub(crate) fn export_pk4_v2_route(stream: &mut TcpStream, state: &ServerState, body: &[u8]) -> Result<(), String> {
+pub(crate) fn export_pk4_v2_route(state: &StudioState, body: &[u8]) -> ApiResponse {
     let opts: PackOptionsV2 = if body.is_empty() {
         PackOptionsV2::default_for("custom-pack", "Custom BOF3 Pack", "1.0.0")
     } else {
-        match serde_json::from_slice(body) {
+        match parse_json_body::<PackOptionsV2>(body, "PackOptionsV2") {
             Ok(v) => v,
-            Err(e) => return write_error(stream, "400 Bad Request", &format!("invalid PackOptionsV2: {e}")),
+            Err(resp) => return resp,
         }
     };
-    let ws = state.workspace.lock().map_err(|_| "workspace lock poisoned".to_string())?;
-    let layers = state.layers.lock().map_err(|_| "layers lock poisoned".to_string())?;
-    let subs = state.substitutions.lock().map_err(|_| "substitutions lock poisoned".to_string())?;
+    let Ok(ws) = state.workspace.lock() else { return ApiResponse::error(500, "workspace lock poisoned") };
+    let Ok(layers) = state.layers.lock() else { return ApiResponse::error(500, "layers lock poisoned") };
+    let Ok(subs) = state.substitutions.lock() else { return ApiResponse::error(500, "substitutions lock poisoned") };
     let safe_id = sanitize_id(&opts.id);
     let out = ws.root.join("dist").join(format!("{safe_id}-v2.pk4"));
     match export_pk4_v2(&ws, &layers, &subs, &out, &opts) {
-        Ok(report) => write_json(stream, "200 OK", &json!({ "path": out.display().to_string(), "report": report })),
-        Err(err) => write_error(stream, "400 Bad Request", &err),
+        Ok(report) => ApiResponse::ok_json(&json!({ "path": out.display().to_string(), "report": report })),
+        Err(err) => ApiResponse::error(400, &err),
     }
 }
 
-pub(crate) fn rml_validate_route(stream: &mut TcpStream, body: &[u8]) -> Result<(), String> {
-    let req: Value = match serde_json::from_slice(body) {
+pub(crate) fn rml_validate_route(body: &[u8]) -> ApiResponse {
+    let req = match parse_json_body::<Value>(body, "JSON") {
         Ok(v) => v,
-        Err(e) => return write_error(stream, "400 Bad Request", &format!("invalid JSON: {e}")),
+        Err(resp) => return resp,
     };
     let source = req["source"].as_str().unwrap_or("");
-    write_json(stream, "200 OK", &validate_rml(source))
+    ApiResponse::ok_json(&validate_rml(source))
 }
 
-pub(crate) fn save_v2_inspect_route(stream: &mut TcpStream, body: &[u8]) -> Result<(), String> {
+pub(crate) fn save_v2_inspect_route(body: &[u8]) -> ApiResponse {
     let req: Value = if body.is_empty() {
         json!({ "demo": true })
     } else {
-        match serde_json::from_slice(body) {
+        match parse_json_body::<Value>(body, "JSON") {
             Ok(v) => v,
-            Err(e) => return write_error(stream, "400 Bad Request", &format!("invalid JSON: {e}")),
+            Err(resp) => return resp,
         }
     };
     let bytes = if req["demo"].as_bool() == Some(true) {
@@ -193,27 +191,27 @@ pub(crate) fn save_v2_inspect_route(stream: &mut TcpStream, body: &[u8]) -> Resu
     } else if let Some(b64) = req["data_base64"].as_str() {
         match base64_decode(b64) {
             Ok(b) => b,
-            Err(e) => return write_error(stream, "400 Bad Request", &e),
+            Err(e) => return ApiResponse::error(400, &e),
         }
     } else {
         demo_save_v2()
     };
     let expected_mods: Vec<String> = req["expected_mods"].as_array().map(|arr| arr.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
     match inspect_save_v2(&bytes, &expected_mods) {
-        Ok(report) => write_json(stream, "200 OK", &json!({ "report": report, "data_base64": base64_encode(&bytes) })),
-        Err(err) => write_error(stream, "400 Bad Request", &err),
+        Ok(report) => ApiResponse::ok_json(&json!({ "report": report, "data_base64": base64_encode(&bytes) })),
+        Err(err) => ApiResponse::error(400, &err),
     }
 }
 
-pub(crate) fn save_v2_patch_route(stream: &mut TcpStream, body: &[u8]) -> Result<(), String> {
-    let req: Value = match serde_json::from_slice(body) {
+pub(crate) fn save_v2_patch_route(body: &[u8]) -> ApiResponse {
+    let req = match parse_json_body::<Value>(body, "JSON") {
         Ok(v) => v,
-        Err(e) => return write_error(stream, "400 Bad Request", &format!("invalid JSON: {e}")),
+        Err(resp) => return resp,
     };
     let bytes = if let Some(b64) = req["data_base64"].as_str() {
         match base64_decode(b64) {
             Ok(b) => b,
-            Err(e) => return write_error(stream, "400 Bad Request", &e),
+            Err(e) => return ApiResponse::error(400, &e),
         }
     } else {
         demo_save_v2()
@@ -230,25 +228,27 @@ pub(crate) fn save_v2_patch_route(stream: &mut TcpStream, body: &[u8]) -> Result
     let expected_mods: Vec<String> = req["expected_mods"].as_array().map(|arr| arr.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
     let patched = match patch_save_v2(&bytes, &upserts, &removals, mods) {
         Ok(p) => p,
-        Err(e) => return write_error(stream, "400 Bad Request", &e),
+        Err(e) => return ApiResponse::error(400, &e),
     };
-    let report = inspect_save_v2(&patched, &expected_mods)?;
-    write_json(stream, "200 OK", &json!({ "ok": true, "report": report, "data_base64": base64_encode(&patched) }))
+    match inspect_save_v2(&patched, &expected_mods) {
+        Ok(report) => ApiResponse::ok_json(&json!({ "ok": true, "report": report, "data_base64": base64_encode(&patched) })),
+        Err(err) => ApiResponse::error(400, &err),
+    }
 }
 
-pub(crate) fn luau_modern_template_route(stream: &mut TcpStream, query: &str) -> Result<(), String> {
+pub(crate) fn luau_modern_template_route(query: &str) -> ApiResponse {
     let kind = ModernLuauKind::from_label(&query_param(query, "kind").unwrap_or_default());
     let mod_id = sanitize_id(&query_param(query, "mod_id").unwrap_or_else(|| "demo.mod".into()));
     let proto_id = sanitize_id(&query_param(query, "id").unwrap_or_else(|| "custom".into()));
     let (path, source, summary) = modern_luau_template(kind, &mod_id, &proto_id);
-    write_json(stream, "200 OK", &json!({ "path": path, "source": source, "summary": summary }))
+    ApiResponse::ok_json(&json!({ "path": path, "source": source, "summary": summary }))
 }
 
-pub(crate) fn placeholder_texture_route(stream: &mut TcpStream, query: &str) -> Result<(), String> {
+pub(crate) fn placeholder_texture_route(query: &str) -> ApiResponse {
     let kind = query_param(query, "kind").unwrap_or_default();
     let png = if kind == "normal" { flat_normal_png(PLACEHOLDER_SIZE) } else { missing_texture_png(PLACEHOLDER_SIZE, PLACEHOLDER_CELL_SIZE) };
     match png {
-        Some(bytes) => write_response(stream, "200 OK", "image/png", &bytes),
-        None => write_error(stream, "500 Internal Server Error", "failed to encode placeholder texture"),
+        Some(bytes) => ApiResponse::bytes(200, "image/png", bytes),
+        None => ApiResponse::error(500, "failed to encode placeholder texture"),
     }
 }

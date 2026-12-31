@@ -1,6 +1,6 @@
 [package]
 name = "bof3-studio"
-description = "Asset editor for the EMI archives of Breath of Fire III: browse, view and edit every entry without touching the disc files."
+description = "Asset editor CLI (`bof3-edit`) and optional native GPUI window for Breath of Fire III."
 version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
@@ -13,21 +13,17 @@ name = "bof3-edit"
 path = "src/main.rs"
 
 [dependencies]
+bof3-studio-core = { workspace = true, features = ["http"] }
 bof3-catalog.workspace = true
 bof3-emi = { workspace = true, features = ["std"] }
 bof3-formats.workspace = true
 bof3-assets.workspace = true
-bof3-openbof-ffi = { workspace = true, optional = true }
 bof3-observe = { workspace = true, optional = true }
 bof3player = { workspace = true, features = ["std"] }
 psx-formats = { workspace = true, features = ["std"] }
-serde.workspace = true
 serde_json.workspace = true
-sha2.workspace = true
-toml = { workspace = true, features = ["display"] }
 gpui = { workspace = true, optional = true }
 psx-render = { workspace = true, optional = true }
-# Image encoding/decoding for PNG textures and spritesheets.
 image = { workspace = true, features = ["png"] }
 cpal = { workspace = true, optional = true }
 rubato = { workspace = true, optional = true }
@@ -41,7 +37,7 @@ gpui = ["dep:gpui", "dep:psx-render", "dep:bof3-observe", "dep:cpal", "dep:rubat
 # Enables gpui's test-support harness (`#[gpui::test]` / `TestAppContext`).
 gpui-test = ["gpui", "gpui/test-support"]
 # Optional dynamic C11 editor host ABI v1 loader (zero mandatory C++ dependency).
-editor-ffi = ["dep:bof3-openbof-ffi"]
+editor-ffi = ["bof3-studio-core/editor-ffi"]
 
 [lints]
 workspace = true
