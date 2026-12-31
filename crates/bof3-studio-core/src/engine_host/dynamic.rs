@@ -62,6 +62,11 @@ impl DynamicEditorHost {
         Err(format!("dynamic engine_editor loading ({}) requires building with --features editor-ffi on Unix", path.display()))
     }
 
+    #[cfg(all(feature = "editor-ffi", unix))]
+    pub fn has_render_rgba(&self) -> bool {
+        self.lib.has_render_rgba()
+    }
+
     pub fn mode(&self) -> PlayMode {
         self.mode
     }
@@ -97,6 +102,7 @@ impl EngineHost for DynamicEditorHost {
     }
 
     fn step_frame(&mut self) -> Result<(), String> {
+        self.lib.set_play_state(ENGINE_EDITOR_PLAY_PAUSED)?;
         self.lib.step_ticks(1)?;
         self.mode = PlayMode::Paused;
         Ok(())
