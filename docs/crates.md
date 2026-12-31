@@ -1,8 +1,9 @@
 # Library crates
 
-Seventeen crates in one unified workspace: fourteen libraries (including the `psx-*`, `emi`,
-`bof3player` and `bof3-openbof-ffi` crates), two app crates (`cli/bof3` and `cli/bof3-player`)
-and the desktop asset editor (`gui/bof3-studio`).
+Twenty crates in one unified workspace: seventeen libraries (including the `psx-*`, `emi`,
+`bof3player`, `bof3-studio-core`, `bof3-studio-schema`, `bof3-studio-wasm`, and
+`bof3-openbof-ffi` crates), two app crates (`cli/bof3` and `cli/bof3-player`), and the headless
+Axum Studio server and CLI (`gui/bof3-studio`).
 
 | Crate | Path | What it is |
 | --- | --- | --- |
@@ -18,11 +19,14 @@ and the desktop asset editor (`gui/bof3-studio`).
 | `bof3-observe` | `crates/bof3-observe` | Runs the disc on a route in `psx-machine` and records how the game draws each texture. |
 | `bof3-catalog` | `crates/bof3-catalog` | The editor's rules over bytes: the game catalog, the table record layouts, the edit store and the rebuild plan. |
 | `bof3-ffi` | `crates/bof3-ffi` | C11 ABI bindings (`cdylib`, `staticlib`, `rlib`) and [include/bof3_tools.h](../crates/bof3-ffi/include/bof3_tools.h): 64 `BOF3_API` symbols over the disc, EMI, format, catalog and asset decoders. |
-| `bof3-openbof-ffi` | `crates/bof3-openbof-ffi` | Thin Rust consumer over the coarse OpenBOF C11 ABI (`openbof/ffi.h`, `libopenbof_ffi.so`); `live-ffi` enables linking. |
+| `bof3-openbof-ffi` | `crates/bof3-openbof-ffi` | Thin Rust consumer over the coarse OpenBOF C11 ABI (`openbof/ffi.h`, `libopenbof_ffi.so`) and `engine_editor_*` ABI v1; `live-ffi` enables linking. |
+| `bof3-studio-core` | `crates/bof3-studio-core` | Headless Studio domain engine, `--data-dir` auto-discovery, non-destructive workspace, transport-agnostic API, and Axum HTTP/WebSocket (`B3FR`) router. |
+| `bof3-studio-schema` | `crates/bof3-studio-schema` | Shared `ts-rs` TypeScript schema types for the Studio HTTP and WebSocket API. |
+| `bof3-studio-wasm` | `crates/bof3-studio-wasm` | Pure-Rust `wasm32-unknown-unknown` browser modpack cookers (game data `.pk4`, texture layers, BGR555 CLUT palettes, character packs, and pack mixing). |
 | `psx-render` | `crates/psx-render` | Draws field scenes with the GPU's texturing rules, offscreen through OpenGL ES (the `gles` feature) or in software ([ADR 0003](adr/0003-area-3d-rendering.md)). |
 | `bof3` | `cli/bof3` | The `bof3` command line; argument parsing and printing only (optional `--features openbof-ffi` adds `openbof-verify`). |
-| `bof3player-app` | `cli/bof3-player` | The `bof3player` CLI, `bof3player-tui` terminal browser and `bof3player-gui` window (`gui` feature, default on) over `bof3player`. |
-| `bof3-studio` | `gui/bof3-studio` | The `bof3-edit` desktop asset editor ([editor](editor.md)). |
+| `bof3player-app` | `cli/bof3-player` | The headless `bof3player` CLI and `bof3player-tui` terminal audio browser over `bof3player`. |
+| `bof3-studio` | `gui/bof3-studio` | The `bof3-edit` headless Axum Studio server and asset CLI ([editor](editor.md)). |
 
 Every first-party crate is `LicenseRef-MITNC-1.0` (`publish = false`); `cargo deny check` keeps
 third-party dependencies permissive (`[licenses.private] ignore = true` skips first-party crates).

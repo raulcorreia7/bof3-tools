@@ -39,10 +39,16 @@ pub fn capabilities_payload(state: &StudioState) -> CapabilitiesResponse {
 /// Dispatches any Studio API request (whether prefixed with `/api/v1/studio/`, `/api/`, or bare route).
 pub fn dispatch(state: &StudioState, req: &ApiRequest) -> ApiResponse {
     if req.method == "GET" && (req.path == "/api/v1/health" || req.path == "/health") {
+        let layout = state.data_layout.as_ref();
         return ApiResponse::ok_json(&json!({
             "ok": true,
             "studio": true,
+            "data_dir": layout.is_some(),
             "disc": state.disc_dir.is_some(),
+            "mods": layout.is_some_and(|d| d.mods_dir.is_some()),
+            "saves": layout.is_some_and(|d| d.saves_dir.is_some()),
+            "vfs": layout.is_some_and(|d| d.vfs_dir.is_some()),
+            "slices": layout.is_some_and(|d| d.slices_dir.is_some()),
             "engine": state.engine_host_kind.label()
         }));
     }

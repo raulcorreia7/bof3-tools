@@ -3,16 +3,25 @@
 What `bof3-studio` (`gui/bof3-studio`, binary `bof3-edit`) offers for each EMI entry format that
 `bof3_formats::classify` knows.
 
-## Cross-platform web Studio (default)
+## Cross-platform Axum Studio (default)
 
-By default, `bof3-edit` runs with zero GPU or Vulkan requirement and serves a 10-panel HTTP/Canvas2D
-Studio UI covering Catalog & Dedup, 2D Sprite & PBR, 3D Area Viewport, Data Tables, Text & L10n,
-Lighting & Weather, Audio & Media (XA/STR/CD-DA), Save / MemCard (`.mcr`/`.mcd`/`.srm`), Luau & Hex,
-and Live Engine (`EngineHostFactory::auto_connect()`):
+By default, `bof3-edit` runs headless with zero GPU or Vulkan requirement and serves an Axum 0.8
+HTTP + binary WebSocket (`B3FR`) + SSE Studio API (`/api/v1/studio/*`) consumed by the converged
+Svelte 5 Studio workbench in [BOF3 Previews](https://raulcorreia7.github.io/bof3-previews/). It
+covers Catalog & Dedup, 2D Sprite & PBR, 3D Area Viewport, Data Tables, Text & L10n, Lighting &
+Weather, Audio & Media (XA/STR/CD-DA), Save / MemCard (`.mcr`/`.mcd`/`.srm`), Luau (`full_moon` AST
+validation) & Hex, and Live Engine (`EngineHostFactory::auto_connect()`):
 
 ```sh
-# Launch the local HTTP/Canvas2D Artist Studio (opens on any OS/browser)
-bin/bof3-edit serve --disc build/disc --workspace my-workspace --open
+# Zero-friction launch using one unified data folder (auto-discovers disc/, mods/, saves/, vfs/, slices/, projects/)
+bin/bof3-edit serve --data-dir ./bof3-data --open
+
+# Or set BOF3_DATA_DIR once in your shell
+export BOF3_DATA_DIR=./bof3-data
+bin/bof3-edit serve --open
+
+# Explicit flags always override --data-dir / BOF3_DATA_DIR
+bin/bof3-edit serve --disc build/disc --workspace my-workspace --bind 127.0.0.1:8765 --open
 
 # Convert legacy EMI/TIM archives into a SHA-256 content-addressed deduplicated workspace
 bin/bof3-edit export build/disc my-workspace
@@ -31,23 +40,18 @@ bin/bof3-edit workflow chainner pbr_maps assets/ model.pth
 bin/bof3-edit pack my-workspace dist/custom-pack.pk4 custom-pack "Custom Pack" 1.0.0
 ```
 
-## Optional native GPUI window
+## Optional C11 live editor FFI host
 
-To include the optional native Vulkan GPUI desktop window (`bin/bof3-edit gui DISC_DIR PROJECT_DIR`),
-build with `--features gpui` (add `editor-ffi` to enable dynamic loading of an external C11
-`editor_host` shared library via `OPENBOF_EDITOR_HOST`, falling back automatically to
-`BOF3_DEV_HOST_EXE` or the offline mock host):
+Enable `--features editor-ffi` to dynamically load an external C11 `engine_editor_*` ABI v1 shared
+library via `OPENBOF_EDITOR_HOST`, falling back automatically to `BOF3_DEV_HOST_EXE` or the
+offline mock host:
 
 ```sh
-cargo build --release --locked -p bof3-studio --features gpui
-cargo build --release --locked -p bof3-studio --features gpui,editor-ffi
+cargo build --release --locked -p bof3-studio --features editor-ffi
 ```
 
-The GPUI shell provides the classic asset views below plus toggleable Studio dock panels (**Studio**
-button or `Ctrl+K` Command Palette) for overlay layers and command history, project scaffolding,
-structured editors (lighting/weather presets, data tables, localization, enemy scaling, Luau
-templates), PBR map generation (`_n`, `_orm`, `_e`), PS1 memory card inspection, and disc media
-scanning (XA, STR, CD-DA).
+The legacy GPUI desktop window has been retired in favor of the headless Axum server and the
+converged browser Studio workbench (plus pure-Rust `bof3-studio-wasm` modpack cookers).
 
 The row is
 finished when it has a view, an edit where the format allows one, a byte-exact save, and a test that

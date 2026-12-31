@@ -48,16 +48,17 @@ pub fn standalone_router(state: Arc<StudioState>) -> Router {
 
 /// Serves the Studio API and optional static Svelte bundle on `bind`.
 pub fn serve(workspace: Workspace, bind: &str, open_browser: bool) -> Result<(), String> {
-    serve_with_options(workspace, ServeOptions { bind: bind.to_string(), open_browser, disc_dir: None, static_dir: None })
+    serve_with_options(workspace, ServeOptions { bind: bind.to_string(), open_browser, ..ServeOptions::default() })
 }
 
 /// Serves the Studio API with an optional retail disc overlay directory.
 pub fn serve_with_disc(workspace: Workspace, bind: &str, open_browser: bool, disc_dir: Option<std::path::PathBuf>) -> Result<(), String> {
-    serve_with_options(workspace, ServeOptions { bind: bind.to_string(), open_browser, disc_dir, static_dir: None })
+    serve_with_options(workspace, ServeOptions { bind: bind.to_string(), open_browser, disc_dir, ..ServeOptions::default() })
 }
 
 /// Runs the multi-threaded Tokio + Axum Studio server until Ctrl-C / SIGTERM.
-pub fn serve_with_options(workspace: Workspace, opts: ServeOptions) -> Result<(), String> {
+pub fn serve_with_options(workspace: Workspace, mut opts: ServeOptions) -> Result<(), String> {
+    let data_layout = opts.resolve_data_dir();
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().map_err(|e| format!("build Tokio runtime: {e}"))?;
     rt.block_on(async move {
         let listener = TcpListener::bind(&opts.bind).await.map_err(|e| format!("bind {}: {e}", opts.bind))?;
@@ -68,7 +69,7 @@ pub fn serve_with_options(workspace: Workspace, opts: ServeOptions) -> Result<()
         if opts.open_browser {
             open_url(&url);
         }
-        let state = Arc::new(StudioState::from_workspace_with_options(workspace, local_addr.to_string(), None, opts.disc_dir, opts.static_dir));
+        let state = Arc::new(StudioState::from_workspace_with_options(workspace, local_addr.to_string(), None, opts.disc_dir, opts.static_dir).with_data_dirs(data_layout));
         let app = standalone_router(state);
         let listener = listener.tap_io(|socket| {
             let _ = socket.set_nodelay(true);

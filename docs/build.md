@@ -1,8 +1,8 @@
 # Build and test
 
-How to build and check the unified 17-crate Rust workspace (`bof3-tools`, `bof3-player`,
-`bof3-studio` and `bof3-openbof-ffi`), including `bof3`, `bof3player`, `bof3-edit`, `bof3-ffi`
-and `bof3-openbof-ffi`. For a ready-made binary, use a
+How to build and check the unified 20-crate Rust workspace (`bof3`, `bof3-player`,
+`bof3-studio-core`, `bof3-studio-schema`, `bof3-studio-wasm`, `bof3-edit`, `bof3-ffi`,
+and `bof3-openbof-ffi`). For a ready-made binary, use a
 [release archive](https://github.com/raulcorreia7/bof3-tools/releases) instead.
 
 ## Requirements
@@ -15,22 +15,14 @@ and `bof3-openbof-ffi`. For a ready-made binary, use a
 | `cargo-nextest` | any recent | runs workspace tests (`cargo nextest run --workspace` / `just test`) |
 | `cargo-deny` | any | `cargo install cargo-deny --locked` (policy check: 4/4 OK) |
 | Git, GNU make, a C compiler, `pkg-config`, `python3` | any recent | your distribution's packages |
-| System libraries | Linux only | listed below |
+| `wasm32-unknown-unknown` target | optional | `rustup target add wasm32-unknown-unknown` for `bof3-studio-wasm` |
 | The disc | US release, serial SLUS-00422 | your own dump: a Redump-verified CUE sheet and its two BIN tracks in one folder |
 
-Linux system libraries for `bof3-edit` (`gui/bof3-studio`) and `bof3player-gui`
-(`cli/bof3-player`): `make build` builds `bof3` and `bof3-edit`, while `cargo build -p bof3` builds
-the `bof3` CLI with only a C compiler and `cargo build -p bof3player-app --no-default-features`
-builds the CLI and TUI player without `gpui`.
-
-| Distribution | Packages |
-| --- | --- |
-| Debian, Ubuntu | `build-essential pkg-config libasound2-dev libfontconfig1-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libvulkan-dev` |
-| Arch | `base-devel alsa-lib fontconfig wayland libxkbcommon libxkbcommon-x11 libxcb vulkan-icd-loader` |
-
-`bof3-edit` and `bof3player-gui` render with [gpui](https://crates.io/crates/gpui) and need a
-Vulkan driver at run time. Run `make doctor` to check which host tools the Makefile targets need,
-or `make setup` to fetch locked dependencies and install `cargo-deny`.
+All binaries (`bof3`, `bof3-edit`, `bof3player`, `bof3player-tui`) build headless with zero GPU,
+Vulkan, or display-server dependencies. On Linux, `bof3player` only needs ALSA headers
+(`libasound2-dev` on Debian/Ubuntu, `alsa-lib` on Arch) when compiling audio playback. Run
+`make doctor` to check which host tools the Makefile targets need, or `make setup` to fetch locked
+dependencies and install `cargo-deny`.
 
 Keep your disc dump outside Git.
 
@@ -83,7 +75,7 @@ just check
 
 | Recipe | Command | What it verifies |
 | --- | --- | --- |
-| `just dev` | `blaze check` | Fast type and borrow check across all 17 crates |
+| `just dev` | `blaze check` | Fast type and borrow check across all 20 crates |
 | `just clippy` | `cargo clippy --workspace --all-targets -- -D warnings` | Lint check with warnings denied |
 | `just deny` | `cargo deny check` | Advisories, bans, licenses and sources (4/4 OK; `[licenses.private] ignore = true` skips first-party `LicenseRef-MITNC-1.0` crates) |
 | `just layers` | `python3 tools/check-layers.py` | Crate layering boundaries (`layers ok`) |
