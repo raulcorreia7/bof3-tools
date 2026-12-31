@@ -86,7 +86,7 @@ pub(crate) fn pbr_generate(state: &StudioState, body: &[u8]) -> ApiResponse {
         meta.insert("height".into(), generated.height.to_string());
         meta.insert("pbr.channel".into(), ch.into());
         meta.insert("pbr.stem".into(), stem.clone());
-        if let Ok(asset) = layers.put_in_layer(&ws, &layer_id, &logical, kind, bytes, meta) {
+        if let Ok(asset) = layers.stage_blob(&ws, &layer_id, &logical, kind, bytes, meta) {
             let _ = history.execute(&mut layers, StudioCommand::UpsertAsset { layer_id: layer_id.clone(), path: logical, new_asset: asset });
         }
     }
@@ -132,11 +132,13 @@ pub(crate) fn save_texture(state: &StudioState, body: &[u8]) -> ApiResponse {
     let Ok(ws) = state.workspace.lock() else { return ApiResponse::error(500, "workspace lock poisoned") };
     let Ok(mut layers) = state.layers.lock() else { return ApiResponse::error(500, "layers lock poisoned") };
     let Ok(mut history) = state.history.lock() else { return ApiResponse::error(500, "history lock poisoned") };
-    let asset = match layers.put_in_layer(&ws, &layer_id, &path, "texture", &png, meta) {
+    let asset = match layers.stage_blob(&ws, &layer_id, &path, "texture", &png, meta) {
         Ok(a) => a,
         Err(e) => return ApiResponse::error(400, &e),
     };
-    let _ = history.execute(&mut layers, StudioCommand::UpsertAsset { layer_id, path: path.clone(), new_asset: asset });
+    if let Err(e) = history.execute(&mut layers, StudioCommand::UpsertAsset { layer_id, path: path.clone(), new_asset: asset }) {
+        return ApiResponse::error(400, &e);
+    }
     let _ = layers.save_to_workspace(&ws);
     ApiResponse::ok_json(&json!({ "ok": true, "path": path, "width": img.width(), "height": img.height() }))
 }

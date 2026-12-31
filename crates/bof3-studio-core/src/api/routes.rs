@@ -2,6 +2,7 @@
 
 use std::borrow::Cow;
 
+use bof3_studio_schema::CapabilitiesResponse;
 use serde_json::json;
 
 use super::{ApiRequest, ApiResponse, StudioState, api_assets, api_editors, api_engine, api_media, api_substitutions, api_update};
@@ -21,18 +22,18 @@ fn normalize_studio_path(path: &str) -> Cow<'_, str> {
     }
 }
 
-/// Builds the standard `/api/v1/capabilities` payload for `state`.
-pub fn capabilities_payload(state: &StudioState) -> serde_json::Value {
-    json!({
-        "schema": 1,
-        "studio": true,
-        "workspaces": WORKSPACES,
-        "engine_backend": state.engine_host_kind.label(),
-        "disc_attached": state.disc_dir.is_some(),
-        "static_ui": state.static_dir.is_some(),
-        "binary_ws": true,
-        "sse_events": true
-    })
+/// Builds the typed `/api/v1/capabilities` payload for `state`.
+pub fn capabilities_payload(state: &StudioState) -> CapabilitiesResponse {
+    CapabilitiesResponse {
+        schema: 1,
+        studio: true,
+        workspaces: WORKSPACES.iter().map(|s| (*s).to_string()).collect(),
+        engine_backend: Some(state.engine_host_kind.label().to_string()),
+        disc_attached: state.disc_dir.is_some(),
+        static_ui: state.static_dir.is_some(),
+        binary_ws: true,
+        sse_events: true,
+    }
 }
 
 /// Dispatches any Studio API request (whether prefixed with `/api/v1/studio/`, `/api/`, or bare route).

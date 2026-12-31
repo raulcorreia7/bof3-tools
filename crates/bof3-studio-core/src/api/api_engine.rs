@@ -61,9 +61,8 @@ pub(crate) fn frame_png(state: &StudioState, query: &str) -> ApiResponse {
         Ok(h) => h,
         Err(resp) => return resp,
     };
-    if host.mode() == PlayMode::Playing {
-        let _ = host.tick(1.0 / 30.0);
-    }
+    // Pure read-only GET: never advance simulation ticks on HTTP GET.
+    // Simulation advances exclusively via WS frame loop or POST /api/v1/studio/engine/mode.
     let m = host.poll_metrics();
     let Ok(mut fc) = state.frame_cache.lock() else {
         return ApiResponse::error(500, "frame cache lock poisoned");

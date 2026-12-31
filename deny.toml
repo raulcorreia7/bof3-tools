@@ -13,10 +13,9 @@ allow = [
     "Zlib",
     "Unicode-3.0",
     "ISC",
-    # gpui's font, shader and image crates; the same list as bof3-player.
     "MPL-2.0",
     "CC0-1.0",
-    "NCSA",
+    "CDLA-Permissive-2.0",
 ]
 
 [licenses.private]
@@ -34,17 +33,7 @@ unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 
 [advisories]
-# Crates that gpui (the editor's toolkit) pulls in and that are flagged unmaintained, not vulnerable.
-# Remove an entry when gpui drops the crate; docs/adr/0001-one-workspace-and-gpui.md has the list.
 ignore = [
-    { id = "RUSTSEC-2025-0052", reason = "async-std, via gpui; unmaintained, no vulnerability" },
-    { id = "RUSTSEC-2024-0384", reason = "instant, via gpui; unmaintained, no vulnerability" },
-    { id = "RUSTSEC-2026-0441", reason = "pin-utils, via gpui; unmaintained, no vulnerability" },
-    { id = "RUSTSEC-2024-0436", reason = "paste, via gpui; unmaintained, no vulnerability" },
-    { id = "RUSTSEC-2025-0134", reason = "rustls-pemfile, via gpui; unmaintained, no vulnerability" },
-    { id = "RUSTSEC-2026-0206", reason = "rustybuzz, via gpui; unmaintained, no vulnerability" },
-    { id = "RUSTSEC-2026-0192", reason = "ttf-parser, via gpui; unmaintained, no vulnerability" },
-    { id = "RUSTSEC-2026-0371", reason = "zbus_names, via gpui's D-Bus link; unmaintained, no vulnerability" },
-    { id = "RUSTSEC-2026-0370", reason = "zvariant, via gpui's D-Bus link; unmaintained, no vulnerability" },
-    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive, via gpui's D-Bus link; unmaintained, no vulnerability" },
+    # full_moon 3.2.0 (Luau AST parser) transitively uses archived proc-macro helper paste 1.0.15 (unmaintained, non-security).
+    "RUSTSEC-2024-0436",
 ]

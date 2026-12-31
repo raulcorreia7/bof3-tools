@@ -1,6 +1,6 @@
 [package]
 name = "bof3-studio"
-description = "Asset editor CLI (`bof3-edit`) and optional native GPUI window for Breath of Fire III."
+description = "Headless asset editor CLI and Axum Studio server (`bof3-edit`) for Breath of Fire III."
 version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
@@ -14,28 +14,13 @@ path = "src/main.rs"
 
 [dependencies]
 bof3-studio-core = { workspace = true, features = ["http"] }
-bof3-catalog.workspace = true
 bof3-emi = { workspace = true, features = ["std"] }
 bof3-formats.workspace = true
-bof3-assets.workspace = true
-bof3-observe = { workspace = true, optional = true }
-bof3player = { workspace = true, features = ["std"] }
 psx-formats = { workspace = true, features = ["std"] }
 serde_json.workspace = true
-gpui = { workspace = true, optional = true }
-psx-render = { workspace = true, optional = true }
-image = { workspace = true, features = ["png"] }
-cpal = { workspace = true, optional = true }
-rubato = { workspace = true, optional = true }
 
 [features]
 default = []
-# Draws the area view through offscreen OpenGL ES when gpui is enabled.
-gles = ["dep:psx-render", "psx-render/gles"]
-# Optional native GPUI desktop window (requires Vulkan).
-gpui = ["dep:gpui", "dep:psx-render", "dep:bof3-observe", "dep:cpal", "dep:rubato"]
-# Enables gpui's test-support harness (`#[gpui::test]` / `TestAppContext`).
-gpui-test = ["gpui", "gpui/test-support"]
 # Optional dynamic C11 editor host ABI v1 loader (zero mandatory C++ dependency).
 editor-ffi = ["bof3-studio-core/editor-ffi"]
 

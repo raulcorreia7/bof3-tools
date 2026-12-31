@@ -1,209 +1,208 @@
-//! C11 `editor_host` ABI v1 types, symbol tables, and optional dynamic loader.
+//! C11 `engine_editor` ABI v1 types, symbol tables, and dynamic loader for `libengine_editor_ffi.so`.
 //!
-//! Resolves the 16 required ABI v1 symbols and optionally resolves the 5 additive
-//! bidirectional live-edit symbols plus the 7 additive runtime-control symbols via
-//! `dlsym` so older `libopenbof_editor_host` shared libraries continue to load cleanly.
+//! Aligned directly to `sdk/editor_ffi.h` (ABI v1): binds the 30 `engine_editor_*` symbols
+//! and optionally resolves `engine_editor_render_rgba` via `dlsym` when present.
 
 use std::path::Path;
 
-/// Version of the C11 `editor_host` dynamic library ABI.
-pub const EDITOR_HOST_ABI_VERSION: u32 = 1;
+/// Version of the C11 `engine_editor` dynamic library ABI (`ENGINE_EDITOR_ABI_VERSION`).
+pub const ENGINE_EDITOR_ABI_VERSION: u32 = 1;
 
-/// Required C11 ABI v1 symbol table (16 symbols).
-pub const REQUIRED_EDITOR_HOST_SYMBOLS: [&str; 16] = [
-    "openbof_editor_abi_version",
-    "openbof_editor_create",
-    "openbof_editor_destroy",
-    "openbof_editor_set_mode",
-    "openbof_editor_get_mode",
-    "openbof_editor_tick",
-    "openbof_editor_step_frame",
-    "openbof_editor_hot_reload",
-    "openbof_editor_render_rgba",
-    "openbof_editor_set_input",
-    "openbof_editor_exec_command",
-    "openbof_editor_list_entities_json",
-    "openbof_editor_get_entity_json",
-    "openbof_editor_set_entity_json",
-    "openbof_editor_poll_metrics",
-    "openbof_editor_drain_logs",
+/// Exact C11 ABI v1 symbol table exported by `libengine_editor_ffi.so` (30 symbols).
+pub const REQUIRED_ENGINE_EDITOR_SYMBOLS: [&str; 30] = [
+    "engine_editor_abi_version",
+    "engine_editor_last_error",
+    "engine_editor_attach",
+    "engine_editor_create_standalone",
+    "engine_editor_detach",
+    "engine_editor_destroy",
+    "engine_editor_host_handle",
+    "engine_editor_set_play_state",
+    "engine_editor_step_ticks",
+    "engine_editor_rewind_to_tick",
+    "engine_editor_step_back",
+    "engine_editor_get_timeline",
+    "engine_editor_list_prototypes_json",
+    "engine_editor_stage_patch_prototype_json",
+    "engine_editor_commit_prototypes",
+    "engine_editor_export_prototypes_toml",
+    "engine_editor_vfs_list_json",
+    "engine_editor_vfs_read",
+    "engine_editor_vfs_put_override",
+    "engine_editor_vfs_clear_override",
+    "engine_editor_export_override_pack",
+    "engine_editor_get_camera",
+    "engine_editor_set_camera_override",
+    "engine_editor_query_domain_json",
+    "engine_editor_exec_command",
+    "engine_editor_luau_eval",
+    "engine_editor_luau_reload_mod",
+    "engine_editor_luau_take_rule_error",
+    "engine_editor_cook_inspect_json",
+    "engine_editor_cook_recook",
 ];
 
-/// Optional additive live-edit C11 symbols resolved via `dlsym` when present.
-pub const OPTIONAL_LIVE_EDIT_SYMBOLS: [&str; 5] =
-    ["openbof_editor_set_component_json", "openbof_editor_reload_asset", "openbof_editor_trigger_feedback_cue", "openbof_editor_list_subsystems", "openbof_editor_select_subsystem"];
+/// Optional additive RGBA framebuffer render symbol resolved via `dlsym` when present.
+pub const OPTIONAL_RENDER_RGBA_SYMBOL: &str = "engine_editor_render_rgba";
 
-/// Optional additive runtime-control C11 symbols resolved via `dlsym` when present.
-pub const OPTIONAL_RUNTIME_CONTROL_SYMBOLS: [&str; 7] = [
-    "openbof_editor_exec_script",
-    "openbof_editor_spawn_entity",
-    "openbof_editor_destroy_entity",
-    "openbof_editor_load_scene",
-    "openbof_editor_get_state_json",
-    "openbof_editor_set_state_json",
-    "openbof_editor_set_time_scale",
-];
+pub const ENGINE_EDITOR_OK: i32 = 0;
+pub const ENGINE_EDITOR_INVALID_ARGUMENT: i32 = 1;
+pub const ENGINE_EDITOR_ABI_MISMATCH: i32 = 2;
+pub const ENGINE_EDITOR_THREAD_ERROR: i32 = 3;
+pub const ENGINE_EDITOR_NOT_FOUND: i32 = 4;
+pub const ENGINE_EDITOR_BUFFER_TOO_SMALL: i32 = 5;
+pub const ENGINE_EDITOR_INVALID_STATE: i32 = 6;
+pub const ENGINE_EDITOR_PARSE_ERROR: i32 = 7;
+pub const ENGINE_EDITOR_SCRIPT_ERROR: i32 = 8;
+pub const ENGINE_EDITOR_IO_ERROR: i32 = 9;
+pub const ENGINE_EDITOR_INTERNAL_ERROR: i32 = 10;
 
-pub const EDITOR_STATUS_OK: i32 = 0;
-pub const EDITOR_STATUS_INVALID_ARGUMENT: i32 = 1;
-pub const EDITOR_STATUS_NOT_READY: i32 = 2;
-pub const EDITOR_STATUS_BUFFER_TOO_SMALL: i32 = 3;
-pub const EDITOR_STATUS_INVALID_TRANSITION: i32 = 4;
-pub const EDITOR_STATUS_LOAD_FAILED: i32 = 5;
-pub const EDITOR_STATUS_INTERNAL_ERROR: i32 = 6;
-pub const EDITOR_STATUS_NOT_FOUND: i32 = 7;
+pub const ENGINE_EDITOR_PLAY_STOPPED: u32 = 0;
+pub const ENGINE_EDITOR_PLAY_PAUSED: u32 = 1;
+pub const ENGINE_EDITOR_PLAY_RUNNING: u32 = 2;
 
-pub const EDITOR_RELOAD_ALL: u32 = 0x0F;
-
-/// Exact C11 `openbof_editor_config_t` layout (88 bytes on 64-bit).
+/// Exact C11 `engine_editor_config_t` layout (56 bytes on 64-bit).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
-pub struct OpenbofEditorConfig {
+pub struct EngineEditorConfig {
     pub abi_version: u32,
     pub struct_size: u32,
-    pub width: u32,
-    pub height: u32,
-    pub flags: u32,
-    pub reserved: u32,
+    pub pack_path: *const core::ffi::c_char,
     pub game_module_path: *const core::ffi::c_char,
-    pub shader_dir: *const core::ffi::c_char,
-    pub asset_dirs: *const *const core::ffi::c_char,
-    pub asset_dir_count: usize,
-    pub mod_dirs: *const *const core::ffi::c_char,
-    pub mod_dir_count: usize,
-    pub profile_dir: *const core::ffi::c_char,
-    pub fixed_dt_sec: f64,
+    pub fixed_dt: f64,
+    pub rewind_capacity: u32,
+    pub viewport_width: u32,
+    pub viewport_height: u32,
+    pub rng_seed: u64,
 }
 
-impl OpenbofEditorConfig {
-    pub const fn headless(width: u32, height: u32) -> Self {
+impl EngineEditorConfig {
+    pub const fn standalone(width: u32, height: u32) -> Self {
         Self {
-            abi_version: EDITOR_HOST_ABI_VERSION,
+            abi_version: ENGINE_EDITOR_ABI_VERSION,
             struct_size: core::mem::size_of::<Self>() as u32,
-            width,
-            height,
-            flags: 1u32 << 1, // OPENBOF_EDITOR_CONFIG_FLAG_HEADLESS
-            reserved: 0,
+            pack_path: core::ptr::null(),
             game_module_path: core::ptr::null(),
-            shader_dir: core::ptr::null(),
-            asset_dirs: core::ptr::null(),
-            asset_dir_count: 0,
-            mod_dirs: core::ptr::null(),
-            mod_dir_count: 0,
-            profile_dir: core::ptr::null(),
-            fixed_dt_sec: 1.0 / 60.0,
+            fixed_dt: 1.0 / 60.0,
+            rewind_capacity: 120,
+            viewport_width: width,
+            viewport_height: height,
+            rng_seed: 1,
         }
     }
 }
 
-/// Exact C11 `openbof_editor_input_t` layout (16 bytes).
+/// Exact C11 `engine_editor_timeline_t` layout (64 bytes).
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct OpenbofEditorInput {
-    pub held_mask: u32,
-    pub pressed_mask: u32,
-    pub move_x: f32,
-    pub move_y: f32,
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EngineEditorTimeline {
+    pub struct_size: u32,
+    pub play_state: u32,
+    pub current_tick: u64,
+    pub oldest_tick: u64,
+    pub latest_tick: u64,
+    pub snapshot_count: u64,
+    pub snapshot_capacity: u64,
+    pub compressed_bytes: u64,
+    pub has_snapshots: u8,
+    pub reserved: [u8; 7],
 }
 
-/// Exact C11 `openbof_editor_metrics_t` layout (72 bytes).
+impl EngineEditorTimeline {
+    pub const fn zeroed() -> Self {
+        Self {
+            struct_size: core::mem::size_of::<Self>() as u32,
+            play_state: ENGINE_EDITOR_PLAY_STOPPED,
+            current_tick: 0,
+            oldest_tick: 0,
+            latest_tick: 0,
+            snapshot_count: 0,
+            snapshot_capacity: 0,
+            compressed_bytes: 0,
+            has_snapshots: 0,
+            reserved: [0; 7],
+        }
+    }
+}
+
+/// Exact C11 `engine_editor_camera_t` layout (80 bytes).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct OpenbofEditorMetrics {
-    pub frame_time_ms: f64,
-    pub avg_frame_time_ms: f64,
-    pub tick_count: u64,
-    pub entity_count: u64,
-    pub memory_bytes: u64,
-    pub hot_reload_count: u64,
-    pub game_reload_generation: u64,
-    pub viewport_width: u32,
-    pub viewport_height: u32,
-    pub mode: u32,
+pub struct EngineEditorCamera {
+    pub struct_size: u32,
     pub reserved: u32,
+    pub target: [f32; 3],
+    pub angles: [f32; 3],
+    pub rotation: [f32; 4],
+    pub distance: f32,
+    pub focal_length: f32,
+    pub near_plane: f32,
+    pub far_plane: f32,
+    pub cut_epoch: u64,
+    pub allow_widescreen: u8,
+    pub active: u8,
+    pub override_enabled: u8,
+    pub reserved_flags: [u8; 5],
 }
 
-/// Tracks which optional additive live-edit symbols were exported by the loaded library.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct LiveEditCapabilities {
-    pub set_component_json: bool,
-    pub reload_asset: bool,
-    pub trigger_feedback_cue: bool,
-    pub list_subsystems: bool,
-    pub select_subsystem: bool,
-}
-
-impl LiveEditCapabilities {
-    pub const fn any(self) -> bool {
-        self.set_component_json || self.reload_asset || self.trigger_feedback_cue || self.list_subsystems || self.select_subsystem
-    }
-
-    pub const fn all(self) -> bool {
-        self.set_component_json && self.reload_asset && self.trigger_feedback_cue && self.list_subsystems && self.select_subsystem
-    }
-}
-
-/// Tracks which optional additive runtime-control symbols were exported by the loaded library.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct RuntimeControlCapabilities {
-    pub exec_script: bool,
-    pub spawn_entity: bool,
-    pub destroy_entity: bool,
-    pub load_scene: bool,
-    pub get_state_json: bool,
-    pub set_state_json: bool,
-    pub set_time_scale: bool,
-}
-
-impl RuntimeControlCapabilities {
-    pub const fn any(self) -> bool {
-        self.exec_script || self.spawn_entity || self.destroy_entity || self.load_scene || self.get_state_json || self.set_state_json || self.set_time_scale
-    }
-
-    pub const fn all(self) -> bool {
-        self.exec_script && self.spawn_entity && self.destroy_entity && self.load_scene && self.get_state_json && self.set_state_json && self.set_time_scale
+impl EngineEditorCamera {
+    pub const fn zeroed() -> Self {
+        Self {
+            struct_size: core::mem::size_of::<Self>() as u32,
+            reserved: 0,
+            target: [0.0; 3],
+            angles: [0.0; 3],
+            rotation: [0.0, 0.0, 0.0, 1.0],
+            distance: 0.0,
+            focal_length: 0.0,
+            near_plane: 0.1,
+            far_plane: 1000.0,
+            cut_epoch: 0,
+            allow_widescreen: 0,
+            active: 0,
+            override_enabled: 0,
+            reserved_flags: [0; 5],
+        }
     }
 }
 
 #[cfg(unix)]
-struct EditorHostVTable {
+struct EngineEditorVTable {
     abi_version: unsafe extern "C" fn() -> u32,
-    create: unsafe extern "C" fn(*const OpenbofEditorConfig, *mut *mut core::ffi::c_void) -> i32,
+    last_error: unsafe extern "C" fn(*const core::ffi::c_void) -> *const core::ffi::c_char,
+    create_standalone: unsafe extern "C" fn(*const EngineEditorConfig, *mut *mut core::ffi::c_void) -> i32,
     destroy: unsafe extern "C" fn(*mut core::ffi::c_void),
-    set_mode: unsafe extern "C" fn(*mut core::ffi::c_void, u32) -> i32,
-    get_mode: unsafe extern "C" fn(*const core::ffi::c_void, *mut u32) -> i32,
-    tick: unsafe extern "C" fn(*mut core::ffi::c_void, f64) -> i32,
-    step_frame: unsafe extern "C" fn(*mut core::ffi::c_void) -> i32,
-    hot_reload: unsafe extern "C" fn(*mut core::ffi::c_void, u32) -> i32,
-    render_rgba: unsafe extern "C" fn(*mut core::ffi::c_void, *mut u8, usize, *mut u32, *mut u32) -> i32,
-    set_input: unsafe extern "C" fn(*mut core::ffi::c_void, *const OpenbofEditorInput) -> i32,
+    set_play_state: unsafe extern "C" fn(*mut core::ffi::c_void, u32) -> i32,
+    step_ticks: unsafe extern "C" fn(*mut core::ffi::c_void, u32) -> i32,
+    rewind_to_tick: unsafe extern "C" fn(*mut core::ffi::c_void, u64, *mut u64) -> i32,
+    step_back: unsafe extern "C" fn(*mut core::ffi::c_void, *mut u64) -> i32,
+    get_timeline: unsafe extern "C" fn(*const core::ffi::c_void, *mut EngineEditorTimeline) -> i32,
+    list_prototypes_json: unsafe extern "C" fn(*const core::ffi::c_void, *mut core::ffi::c_char, usize, *mut usize) -> i32,
+    stage_patch_prototype_json: unsafe extern "C" fn(*mut core::ffi::c_void, *const core::ffi::c_char, *const core::ffi::c_char, *const core::ffi::c_char) -> i32,
+    commit_prototypes: unsafe extern "C" fn(*mut core::ffi::c_void) -> i32,
+    export_prototypes_toml: unsafe extern "C" fn(*const core::ffi::c_void, *mut core::ffi::c_char, usize, *mut usize) -> i32,
+    vfs_list_json: unsafe extern "C" fn(*const core::ffi::c_void, *const core::ffi::c_char, *mut core::ffi::c_char, usize, *mut usize) -> i32,
+    vfs_read: unsafe extern "C" fn(*const core::ffi::c_void, *const core::ffi::c_char, *mut u8, usize, *mut usize) -> i32,
+    vfs_put_override: unsafe extern "C" fn(*mut core::ffi::c_void, *const core::ffi::c_char, *const u8, usize) -> i32,
+    vfs_clear_override: unsafe extern "C" fn(*mut core::ffi::c_void, *const core::ffi::c_char) -> i32,
+    export_override_pack: unsafe extern "C" fn(*const core::ffi::c_void, *const core::ffi::c_char, *const core::ffi::c_char, *const core::ffi::c_char, *const core::ffi::c_char) -> i32,
+    get_camera: unsafe extern "C" fn(*const core::ffi::c_void, *mut EngineEditorCamera) -> i32,
+    set_camera_override: unsafe extern "C" fn(*mut core::ffi::c_void, *const EngineEditorCamera) -> i32,
+    query_domain_json: unsafe extern "C" fn(*const core::ffi::c_void, *const core::ffi::c_char, *mut core::ffi::c_char, usize, *mut usize) -> i32,
     exec_command: unsafe extern "C" fn(*mut core::ffi::c_void, *const core::ffi::c_char, *mut core::ffi::c_char, usize, *mut usize) -> i32,
-    list_entities_json: unsafe extern "C" fn(*const core::ffi::c_void, *mut core::ffi::c_char, usize, *mut usize) -> i32,
-    get_entity_json: unsafe extern "C" fn(*const core::ffi::c_void, u64, *mut core::ffi::c_char, usize, *mut usize) -> i32,
-    set_entity_json: unsafe extern "C" fn(*mut core::ffi::c_void, u64, *const core::ffi::c_char) -> i32,
-    poll_metrics: unsafe extern "C" fn(*const core::ffi::c_void, *mut OpenbofEditorMetrics) -> i32,
-    drain_logs: unsafe extern "C" fn(*mut core::ffi::c_void, *mut core::ffi::c_char, usize, *mut usize) -> i32,
-    // Optional additive live-edit symbols (None on older ABI v1 libraries).
-    set_component_json: Option<unsafe extern "C" fn(*mut core::ffi::c_void, u64, *const core::ffi::c_char, *const core::ffi::c_char) -> i32>,
-    reload_asset: Option<unsafe extern "C" fn(*mut core::ffi::c_void, *const core::ffi::c_char) -> i32>,
-    trigger_feedback_cue: Option<unsafe extern "C" fn(*mut core::ffi::c_void, *const core::ffi::c_char, f32, u32) -> i32>,
-    list_subsystems: Option<unsafe extern "C" fn(*const core::ffi::c_void, *mut core::ffi::c_char, usize, *mut usize) -> i32>,
-    select_subsystem: Option<unsafe extern "C" fn(*mut core::ffi::c_void, *const core::ffi::c_char, *const core::ffi::c_char) -> i32>,
-    // Optional additive runtime-control symbols (None on older ABI v1 libraries).
-    exec_script: Option<unsafe extern "C" fn(*mut core::ffi::c_void, *const core::ffi::c_char, *mut core::ffi::c_char, usize, *mut usize) -> i32>,
-    spawn_entity: Option<unsafe extern "C" fn(*mut core::ffi::c_void, *const core::ffi::c_char, *mut u64) -> i32>,
-    destroy_entity: Option<unsafe extern "C" fn(*mut core::ffi::c_void, u64) -> i32>,
-    load_scene: Option<unsafe extern "C" fn(*mut core::ffi::c_void, *const core::ffi::c_char) -> i32>,
-    get_state_json: Option<unsafe extern "C" fn(*const core::ffi::c_void, *const core::ffi::c_char, *mut core::ffi::c_char, usize, *mut usize) -> i32>,
-    set_state_json: Option<unsafe extern "C" fn(*mut core::ffi::c_void, *const core::ffi::c_char, *const core::ffi::c_char) -> i32>,
-    set_time_scale: Option<unsafe extern "C" fn(*mut core::ffi::c_void, f64) -> i32>,
+    luau_eval: unsafe extern "C" fn(*mut core::ffi::c_void, *const core::ffi::c_char, *const core::ffi::c_char, *const core::ffi::c_char) -> i32,
+    luau_reload_mod: unsafe extern "C" fn(*mut core::ffi::c_void, *const core::ffi::c_char, *const core::ffi::c_char) -> i32,
+    luau_take_rule_error: unsafe extern "C" fn(*mut core::ffi::c_void, *mut core::ffi::c_char, usize, *mut usize) -> i32,
+    cook_inspect_json: unsafe extern "C" fn(*const core::ffi::c_void, *mut core::ffi::c_char, usize, *mut usize) -> i32,
+    cook_recook: unsafe extern "C" fn(*mut core::ffi::c_void, *const core::ffi::c_char) -> i32,
+    render_rgba: Option<unsafe extern "C" fn(*mut core::ffi::c_void, *mut u8, usize, *mut u32, *mut u32) -> i32>,
 }
 
 #[cfg(unix)]
 fn read_c_query_string(mut call: impl FnMut(*mut core::ffi::c_char, usize, *mut usize) -> i32, op: &str) -> Result<String, String> {
     let mut needed: usize = 0;
     let rc = call(core::ptr::null_mut(), 0, &mut needed);
-    if rc != EDITOR_STATUS_OK {
+    if rc != ENGINE_EDITOR_OK && rc != ENGINE_EDITOR_BUFFER_TOO_SMALL {
         return Err(format!("{op} query failed with status {rc}"));
     }
     if needed == 0 {
@@ -212,7 +211,7 @@ fn read_c_query_string(mut call: impl FnMut(*mut core::ffi::c_char, usize, *mut 
     let mut buf = vec![0u8; needed];
     let mut written: usize = 0;
     let rc = call(buf.as_mut_ptr().cast(), buf.len(), &mut written);
-    if rc != EDITOR_STATUS_OK {
+    if rc != ENGINE_EDITOR_OK {
         return Err(format!("{op} read failed with status {rc}"));
     }
     if let Some(nul) = buf.iter().position(|&b| b == 0) {
@@ -221,14 +220,14 @@ fn read_c_query_string(mut call: impl FnMut(*mut core::ffi::c_char, usize, *mut 
     String::from_utf8(buf).map_err(|_| format!("{op} returned invalid UTF-8"))
 }
 
-/// Safe dynamic wrapper around a loaded `libopenbof_editor_host` shared library.
+/// Safe dynamic wrapper around a loaded `libengine_editor_ffi.so` shared library.
 pub struct DynamicEditorLibrary {
     #[cfg(unix)]
     lib_handle: *mut core::ffi::c_void,
     #[cfg(unix)]
-    host_ptr: *mut core::ffi::c_void,
+    session_ptr: *mut core::ffi::c_void,
     #[cfg(unix)]
-    vt: Option<EditorHostVTable>,
+    vt: Option<EngineEditorVTable>,
 }
 
 // SAFETY: opaque pointers are uniquely owned by `DynamicEditorLibrary`.
@@ -236,13 +235,13 @@ pub struct DynamicEditorLibrary {
 unsafe impl Send for DynamicEditorLibrary {}
 
 impl DynamicEditorLibrary {
-    /// Opens `path` with headless default configuration (`320x240`).
+    /// Opens `path` with standalone default configuration (`320x240`).
     pub fn load(path: &Path) -> Result<Self, String> {
-        Self::load_with_config(path, &OpenbofEditorConfig::headless(320, 240))
+        Self::load_with_config(path, &EngineEditorConfig::standalone(320, 240))
     }
 
     #[cfg(unix)]
-    pub fn load_with_config(path: &Path, config: &OpenbofEditorConfig) -> Result<Self, String> {
+    pub fn load_with_config(path: &Path, config: &EngineEditorConfig) -> Result<Self, String> {
         use std::ffi::{CString, c_char, c_void};
         const RTLD_NOW: i32 = 2;
 
@@ -256,7 +255,7 @@ impl DynamicEditorLibrary {
         // SAFETY: `c_path` is NUL-terminated; handle is closed on error or in Drop.
         let lib_handle = unsafe { dlopen(c_path.as_ptr(), RTLD_NOW) };
         if lib_handle.is_null() {
-            return Err(format!("failed to load editor host library: {}", path.display()));
+            return Err(format!("failed to load engine editor FFI library: {}", path.display()));
         }
 
         let resolve_required = |sym: &str| -> Result<*mut c_void, String> {
@@ -264,11 +263,11 @@ impl DynamicEditorLibrary {
             // SAFETY: `lib_handle` is valid and `c_sym` is NUL-terminated.
             let ptr = unsafe { dlsym(lib_handle, c_sym.as_ptr()) };
             if ptr.is_null() {
-                // SAFETY: closes the handle acquired above before returning error.
+                // SAFETY: closes handle before returning error.
                 unsafe {
                     let _ = dlclose(lib_handle);
                 }
-                return Err(format!("editor host library missing required ABI v1 symbol: {sym}"));
+                return Err(format!("engine editor FFI library missing required ABI v1 symbol: {sym}"));
             }
             Ok(ptr)
         };
@@ -280,406 +279,388 @@ impl DynamicEditorLibrary {
             if ptr.is_null() { None } else { Some(ptr) }
         };
 
-        // SAFETY: each resolved symbol matches its exact C11 editor_host ABI signature.
+        // SAFETY: each resolved symbol matches its exact C11 `sdk/editor_ffi.h` signature.
         let vt = unsafe {
-            EditorHostVTable {
-                abi_version: core::mem::transmute::<*mut c_void, unsafe extern "C" fn() -> u32>(resolve_required("openbof_editor_abi_version")?),
-                create: core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*const OpenbofEditorConfig, *mut *mut c_void) -> i32>(resolve_required("openbof_editor_create")?),
-                destroy: core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void)>(resolve_required("openbof_editor_destroy")?),
-                set_mode: core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, u32) -> i32>(resolve_required("openbof_editor_set_mode")?),
-                get_mode: core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*const c_void, *mut u32) -> i32>(resolve_required("openbof_editor_get_mode")?),
-                tick: core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, f64) -> i32>(resolve_required("openbof_editor_tick")?),
-                step_frame: core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void) -> i32>(resolve_required("openbof_editor_step_frame")?),
-                hot_reload: core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, u32) -> i32>(resolve_required("openbof_editor_hot_reload")?),
-                render_rgba: core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, *mut u8, usize, *mut u32, *mut u32) -> i32>(resolve_required("openbof_editor_render_rgba")?),
-                set_input: core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, *const OpenbofEditorInput) -> i32>(resolve_required("openbof_editor_set_input")?),
+            EngineEditorVTable {
+                abi_version: core::mem::transmute::<*mut c_void, unsafe extern "C" fn() -> u32>(resolve_required("engine_editor_abi_version")?),
+                last_error: core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*const c_void) -> *const c_char>(resolve_required("engine_editor_last_error")?),
+                create_standalone: core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*const EngineEditorConfig, *mut *mut c_void) -> i32>(resolve_required("engine_editor_create_standalone")?),
+                destroy: core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void)>(resolve_required("engine_editor_destroy")?),
+                set_play_state: core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, u32) -> i32>(resolve_required("engine_editor_set_play_state")?),
+                step_ticks: core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, u32) -> i32>(resolve_required("engine_editor_step_ticks")?),
+                rewind_to_tick: core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, u64, *mut u64) -> i32>(resolve_required("engine_editor_rewind_to_tick")?),
+                step_back: core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, *mut u64) -> i32>(resolve_required("engine_editor_step_back")?),
+                get_timeline: core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*const c_void, *mut EngineEditorTimeline) -> i32>(resolve_required("engine_editor_get_timeline")?),
+                list_prototypes_json: core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*const c_void, *mut c_char, usize, *mut usize) -> i32>(resolve_required(
+                    "engine_editor_list_prototypes_json",
+                )?),
+                stage_patch_prototype_json: core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char, *const c_char) -> i32>(resolve_required(
+                    "engine_editor_stage_patch_prototype_json",
+                )?),
+                commit_prototypes: core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void) -> i32>(resolve_required("engine_editor_commit_prototypes")?),
+                export_prototypes_toml: core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*const c_void, *mut c_char, usize, *mut usize) -> i32>(resolve_required(
+                    "engine_editor_export_prototypes_toml",
+                )?),
+                vfs_list_json: core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*const c_void, *const c_char, *mut c_char, usize, *mut usize) -> i32>(resolve_required(
+                    "engine_editor_vfs_list_json",
+                )?),
+                vfs_read: core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*const c_void, *const c_char, *mut u8, usize, *mut usize) -> i32>(resolve_required("engine_editor_vfs_read")?),
+                vfs_put_override: core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, *const c_char, *const u8, usize) -> i32>(resolve_required("engine_editor_vfs_put_override")?),
+                vfs_clear_override: core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, *const c_char) -> i32>(resolve_required("engine_editor_vfs_clear_override")?),
+                export_override_pack: core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*const c_void, *const c_char, *const c_char, *const c_char, *const c_char) -> i32>(resolve_required(
+                    "engine_editor_export_override_pack",
+                )?),
+                get_camera: core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*const c_void, *mut EngineEditorCamera) -> i32>(resolve_required("engine_editor_get_camera")?),
+                set_camera_override: core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, *const EngineEditorCamera) -> i32>(resolve_required("engine_editor_set_camera_override")?),
+                query_domain_json: core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*const c_void, *const c_char, *mut c_char, usize, *mut usize) -> i32>(resolve_required(
+                    "engine_editor_query_domain_json",
+                )?),
                 exec_command: core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, *const c_char, *mut c_char, usize, *mut usize) -> i32>(resolve_required(
-                    "openbof_editor_exec_command",
+                    "engine_editor_exec_command",
                 )?),
-                list_entities_json: core::mem::transmute::<*const c_void, unsafe extern "C" fn(*const c_void, *mut c_char, usize, *mut usize) -> i32>(resolve_required(
-                    "openbof_editor_list_entities_json",
+                luau_eval: core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char, *const c_char) -> i32>(resolve_required("engine_editor_luau_eval")?),
+                luau_reload_mod: core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char) -> i32>(resolve_required("engine_editor_luau_reload_mod")?),
+                luau_take_rule_error: core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, *mut c_char, usize, *mut usize) -> i32>(resolve_required(
+                    "engine_editor_luau_take_rule_error",
                 )?),
-                get_entity_json: unsafe_transmute_ptr(resolve_required("openbof_editor_get_entity_json")?),
-                set_entity_json: core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, u64, *const c_char) -> i32>(resolve_required("openbof_editor_set_entity_json")?),
-                poll_metrics: core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*const c_void, *mut OpenbofEditorMetrics) -> i32>(resolve_required("openbof_editor_poll_metrics")?),
-                drain_logs: core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, *mut c_char, usize, *mut usize) -> i32>(resolve_required("openbof_editor_drain_logs")?),
-                set_component_json: resolve_optional("openbof_editor_set_component_json")
-                    .map(|p| core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, u64, *const c_char, *const c_char) -> i32>(p)),
-                reload_asset: resolve_optional("openbof_editor_reload_asset").map(|p| core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, *const c_char) -> i32>(p)),
-                trigger_feedback_cue: resolve_optional("openbof_editor_trigger_feedback_cue")
-                    .map(|p| core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, *const c_char, f32, u32) -> i32>(p)),
-                list_subsystems: resolve_optional("openbof_editor_list_subsystems")
-                    .map(|p| core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*const c_void, *mut c_char, usize, *mut usize) -> i32>(p)),
-                select_subsystem: resolve_optional("openbof_editor_select_subsystem")
-                    .map(|p| core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char) -> i32>(p)),
-                exec_script: resolve_optional("openbof_editor_exec_script")
-                    .map(|p| core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, *const c_char, *mut c_char, usize, *mut usize) -> i32>(p)),
-                spawn_entity: resolve_optional("openbof_editor_spawn_entity").map(|p| core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, *const c_char, *mut u64) -> i32>(p)),
-                destroy_entity: resolve_optional("openbof_editor_destroy_entity").map(|p| core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, u64) -> i32>(p)),
-                load_scene: resolve_optional("openbof_editor_load_scene").map(|p| core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, *const c_char) -> i32>(p)),
-                get_state_json: resolve_optional("openbof_editor_get_state_json")
-                    .map(|p| core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*const c_void, *const c_char, *mut c_char, usize, *mut usize) -> i32>(p)),
-                set_state_json: resolve_optional("openbof_editor_set_state_json")
-                    .map(|p| core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char) -> i32>(p)),
-                set_time_scale: resolve_optional("openbof_editor_set_time_scale").map(|p| core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, f64) -> i32>(p)),
+                cook_inspect_json: core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*const c_void, *mut c_char, usize, *mut usize) -> i32>(resolve_required(
+                    "engine_editor_cook_inspect_json",
+                )?),
+                cook_recook: core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, *const c_char) -> i32>(resolve_required("engine_editor_cook_recook")?),
+                render_rgba: resolve_optional(OPTIONAL_RENDER_RGBA_SYMBOL)
+                    .map(|p| core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, *mut u8, usize, *mut u32, *mut u32) -> i32>(p)),
             }
         };
 
         // SAFETY: `abi_version` was just resolved from the loaded library.
         let found_abi = unsafe { (vt.abi_version)() };
-        if found_abi != EDITOR_HOST_ABI_VERSION {
+        if found_abi != ENGINE_EDITOR_ABI_VERSION {
             // SAFETY: closes handle on ABI mismatch.
             unsafe {
                 let _ = dlclose(lib_handle);
             }
-            return Err(format!("editor host ABI version mismatch: expected {EDITOR_HOST_ABI_VERSION}, got {found_abi}"));
+            return Err(format!("engine editor ABI version mismatch: expected {ENGINE_EDITOR_ABI_VERSION}, got {found_abi}"));
         }
 
-        let mut host_ptr: *mut c_void = core::ptr::null_mut();
-        // SAFETY: `config` and `host_ptr` point to valid initialized stack storage.
-        let rc = unsafe { (vt.create)(config, &mut host_ptr) };
-        if rc != EDITOR_STATUS_OK || host_ptr.is_null() {
+        let mut session_ptr: *mut c_void = core::ptr::null_mut();
+        // SAFETY: `config` and `session_ptr` point to valid initialized stack storage.
+        let rc = unsafe { (vt.create_standalone)(config, &mut session_ptr) };
+        if rc != ENGINE_EDITOR_OK || session_ptr.is_null() {
             // SAFETY: closes handle when creation fails.
             unsafe {
                 let _ = dlclose(lib_handle);
             }
-            return Err(format!("openbof_editor_create failed with status {rc}"));
+            return Err(format!("engine_editor_create_standalone failed with status {rc}"));
         }
-        Ok(Self { lib_handle, host_ptr, vt: Some(vt) })
+        Ok(Self { lib_handle, session_ptr, vt: Some(vt) })
     }
 
     #[cfg(not(unix))]
-    pub fn load_with_config(path: &Path, _config: &OpenbofEditorConfig) -> Result<Self, String> {
-        Err(format!("dynamic editor_host loading ({}) is supported on unix hosts", path.display()))
+    pub fn load_with_config(path: &Path, _config: &EngineEditorConfig) -> Result<Self, String> {
+        Err(format!("dynamic engine_editor loading ({}) is supported on unix hosts", path.display()))
     }
 
     #[cfg(unix)]
-    pub fn live_edit_capabilities(&self) -> LiveEditCapabilities {
-        let Some(vt) = &self.vt else { return LiveEditCapabilities::default() };
-        LiveEditCapabilities {
-            set_component_json: vt.set_component_json.is_some(),
-            reload_asset: vt.reload_asset.is_some(),
-            trigger_feedback_cue: vt.trigger_feedback_cue.is_some(),
-            list_subsystems: vt.list_subsystems.is_some(),
-            select_subsystem: vt.select_subsystem.is_some(),
-        }
+    pub fn has_render_rgba(&self) -> bool {
+        self.vt.as_ref().is_some_and(|vt| vt.render_rgba.is_some())
     }
 
     #[cfg(not(unix))]
-    pub fn live_edit_capabilities(&self) -> LiveEditCapabilities {
-        LiveEditCapabilities::default()
+    pub fn has_render_rgba(&self) -> bool {
+        false
     }
 
     #[cfg(unix)]
-    pub fn runtime_control_capabilities(&self) -> RuntimeControlCapabilities {
-        let Some(vt) = &self.vt else { return RuntimeControlCapabilities::default() };
-        RuntimeControlCapabilities {
-            exec_script: vt.exec_script.is_some(),
-            spawn_entity: vt.spawn_entity.is_some(),
-            destroy_entity: vt.destroy_entity.is_some(),
-            load_scene: vt.load_scene.is_some(),
-            get_state_json: vt.get_state_json.is_some(),
-            set_state_json: vt.set_state_json.is_some(),
-            set_time_scale: vt.set_time_scale.is_some(),
+    pub fn last_error(&self) -> String {
+        let Some(vt) = &self.vt else {
+            return String::new();
+        };
+        // SAFETY: `session_ptr` is valid; returned pointer is a NUL-terminated C string owned by the session.
+        let ptr = unsafe { (vt.last_error)(self.session_ptr) };
+        if ptr.is_null() {
+            return String::new();
         }
-    }
-
-    #[cfg(not(unix))]
-    pub fn runtime_control_capabilities(&self) -> RuntimeControlCapabilities {
-        RuntimeControlCapabilities::default()
+        // SAFETY: non-null NUL-terminated string from C11 FFI.
+        unsafe { std::ffi::CStr::from_ptr(ptr) }.to_string_lossy().into_owned()
     }
 
     #[cfg(unix)]
-    pub fn get_mode_raw(&self) -> Result<u32, String> {
-        let vt = self.vt.as_ref().ok_or_else(|| "editor host not loaded".to_string())?;
-        let mut raw_mode = 0u32;
-        // SAFETY: `host_ptr` and `raw_mode` are valid.
-        let rc = unsafe { (vt.get_mode)(self.host_ptr, &mut raw_mode) };
-        if rc != EDITOR_STATUS_OK {
-            return Err(format!("openbof_editor_get_mode failed with status {rc}"));
-        }
-        Ok(raw_mode)
-    }
-
-    #[cfg(unix)]
-    pub fn set_mode_raw(&mut self, mode: u32) -> Result<(), String> {
-        let vt = self.vt.as_ref().ok_or_else(|| "editor host not loaded".to_string())?;
-        // SAFETY: `host_ptr` is valid.
-        let rc = unsafe { (vt.set_mode)(self.host_ptr, mode) };
-        if rc != EDITOR_STATUS_OK {
-            return Err(format!("openbof_editor_set_mode({mode}) failed with status {rc}"));
+    pub fn set_play_state(&mut self, state: u32) -> Result<(), String> {
+        let vt = self.vt.as_ref().ok_or_else(|| "engine editor not loaded".to_string())?;
+        // SAFETY: `session_ptr` is valid.
+        let rc = unsafe { (vt.set_play_state)(self.session_ptr, state) };
+        if rc != ENGINE_EDITOR_OK {
+            return Err(format!("engine_editor_set_play_state({state}) failed ({rc}): {}", self.last_error()));
         }
         Ok(())
     }
 
     #[cfg(unix)]
-    pub fn tick(&mut self, dt_seconds: f64) -> Result<(), String> {
-        let vt = self.vt.as_ref().ok_or_else(|| "editor host not loaded".to_string())?;
-        // SAFETY: `host_ptr` is valid.
-        let rc = unsafe { (vt.tick)(self.host_ptr, dt_seconds) };
-        if rc != EDITOR_STATUS_OK {
-            return Err(format!("openbof_editor_tick failed with status {rc}"));
+    pub fn step_ticks(&mut self, tick_count: u32) -> Result<(), String> {
+        let vt = self.vt.as_ref().ok_or_else(|| "engine editor not loaded".to_string())?;
+        // SAFETY: `session_ptr` is valid.
+        let rc = unsafe { (vt.step_ticks)(self.session_ptr, tick_count) };
+        if rc != ENGINE_EDITOR_OK {
+            return Err(format!("engine_editor_step_ticks({tick_count}) failed ({rc}): {}", self.last_error()));
         }
         Ok(())
     }
 
     #[cfg(unix)]
-    pub fn step_frame(&mut self) -> Result<(), String> {
-        let vt = self.vt.as_ref().ok_or_else(|| "editor host not loaded".to_string())?;
-        // SAFETY: `host_ptr` is valid.
-        let rc = unsafe { (vt.step_frame)(self.host_ptr) };
-        if rc != EDITOR_STATUS_OK {
-            return Err(format!("openbof_editor_step_frame failed with status {rc}"));
+    pub fn rewind_to_tick(&mut self, target_tick: u64) -> Result<u64, String> {
+        let vt = self.vt.as_ref().ok_or_else(|| "engine editor not loaded".to_string())?;
+        let mut restored = 0u64;
+        // SAFETY: `session_ptr` and `restored` are valid.
+        let rc = unsafe { (vt.rewind_to_tick)(self.session_ptr, target_tick, &mut restored) };
+        if rc != ENGINE_EDITOR_OK {
+            return Err(format!("engine_editor_rewind_to_tick({target_tick}) failed ({rc}): {}", self.last_error()));
+        }
+        Ok(restored)
+    }
+
+    #[cfg(unix)]
+    pub fn step_back(&mut self) -> Result<u64, String> {
+        let vt = self.vt.as_ref().ok_or_else(|| "engine editor not loaded".to_string())?;
+        let mut restored = 0u64;
+        // SAFETY: `session_ptr` and `restored` are valid.
+        let rc = unsafe { (vt.step_back)(self.session_ptr, &mut restored) };
+        if rc != ENGINE_EDITOR_OK {
+            return Err(format!("engine_editor_step_back failed ({rc}): {}", self.last_error()));
+        }
+        Ok(restored)
+    }
+
+    #[cfg(unix)]
+    pub fn get_timeline(&self) -> Result<EngineEditorTimeline, String> {
+        let vt = self.vt.as_ref().ok_or_else(|| "engine editor not loaded".to_string())?;
+        let mut tl = EngineEditorTimeline::zeroed();
+        // SAFETY: `session_ptr` and `tl` are valid.
+        let rc = unsafe { (vt.get_timeline)(self.session_ptr, &mut tl) };
+        if rc != ENGINE_EDITOR_OK {
+            return Err(format!("engine_editor_get_timeline failed ({rc}): {}", self.last_error()));
+        }
+        Ok(tl)
+    }
+
+    #[cfg(unix)]
+    pub fn list_prototypes_json(&self) -> Result<String, String> {
+        let vt = self.vt.as_ref().ok_or_else(|| "engine editor not loaded".to_string())?;
+        let ptr = self.session_ptr;
+        let func = vt.list_prototypes_json;
+        read_c_query_string(|buf, cap, written| unsafe { func(ptr, buf, cap, written) }, "engine_editor_list_prototypes_json")
+    }
+
+    #[cfg(unix)]
+    pub fn stage_patch_prototype_json(&mut self, category: &str, id: &str, patch_json: &str) -> Result<(), String> {
+        let vt = self.vt.as_ref().ok_or_else(|| "engine editor not loaded".to_string())?;
+        let c_cat = std::ffi::CString::new(category).map_err(|_| "invalid category".to_string())?;
+        let c_id = std::ffi::CString::new(id).map_err(|_| "invalid prototype id".to_string())?;
+        let c_patch = std::ffi::CString::new(patch_json).map_err(|_| "invalid patch JSON".to_string())?;
+        // SAFETY: pointers are valid NUL-terminated C strings.
+        let rc = unsafe { (vt.stage_patch_prototype_json)(self.session_ptr, c_cat.as_ptr(), c_id.as_ptr(), c_patch.as_ptr()) };
+        if rc != ENGINE_EDITOR_OK {
+            return Err(format!("engine_editor_stage_patch_prototype_json failed ({rc}): {}", self.last_error()));
         }
         Ok(())
     }
 
     #[cfg(unix)]
-    pub fn hot_reload(&mut self, flags: u32) -> Result<(), String> {
-        let vt = self.vt.as_ref().ok_or_else(|| "editor host not loaded".to_string())?;
-        // SAFETY: `host_ptr` is valid.
-        let rc = unsafe { (vt.hot_reload)(self.host_ptr, flags) };
-        if rc != EDITOR_STATUS_OK {
-            return Err(format!("openbof_editor_hot_reload failed with status {rc}"));
+    pub fn commit_prototypes(&mut self) -> Result<(), String> {
+        let vt = self.vt.as_ref().ok_or_else(|| "engine editor not loaded".to_string())?;
+        // SAFETY: `session_ptr` is valid.
+        let rc = unsafe { (vt.commit_prototypes)(self.session_ptr) };
+        if rc != ENGINE_EDITOR_OK {
+            return Err(format!("engine_editor_commit_prototypes failed ({rc}): {}", self.last_error()));
+        }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    pub fn export_prototypes_toml(&self) -> Result<String, String> {
+        let vt = self.vt.as_ref().ok_or_else(|| "engine editor not loaded".to_string())?;
+        let ptr = self.session_ptr;
+        let func = vt.export_prototypes_toml;
+        read_c_query_string(|buf, cap, written| unsafe { func(ptr, buf, cap, written) }, "engine_editor_export_prototypes_toml")
+    }
+
+    #[cfg(unix)]
+    pub fn vfs_list_json(&self, directory: &str) -> Result<String, String> {
+        let vt = self.vt.as_ref().ok_or_else(|| "engine editor not loaded".to_string())?;
+        let c_dir = std::ffi::CString::new(directory).map_err(|_| "invalid directory".to_string())?;
+        let ptr = self.session_ptr;
+        let func = vt.vfs_list_json;
+        read_c_query_string(|buf, cap, written| unsafe { func(ptr, c_dir.as_ptr(), buf, cap, written) }, "engine_editor_vfs_list_json")
+    }
+
+    #[cfg(unix)]
+    pub fn vfs_read(&self, path: &str) -> Result<Vec<u8>, String> {
+        let vt = self.vt.as_ref().ok_or_else(|| "engine editor not loaded".to_string())?;
+        let c_path = std::ffi::CString::new(path).map_err(|_| "invalid VFS path".to_string())?;
+        let mut needed: usize = 0;
+        // SAFETY: size query with null output buffer.
+        let rc = unsafe { (vt.vfs_read)(self.session_ptr, c_path.as_ptr(), core::ptr::null_mut(), 0, &mut needed) };
+        if rc != ENGINE_EDITOR_OK && rc != ENGINE_EDITOR_BUFFER_TOO_SMALL {
+            return Err(format!("engine_editor_vfs_read query failed ({rc}): {}", self.last_error()));
+        }
+        let mut buf = vec![0u8; needed];
+        let mut written: usize = 0;
+        // SAFETY: `buf` has capacity `needed`.
+        let rc = unsafe { (vt.vfs_read)(self.session_ptr, c_path.as_ptr(), buf.as_mut_ptr(), buf.len(), &mut written) };
+        if rc != ENGINE_EDITOR_OK {
+            return Err(format!("engine_editor_vfs_read failed ({rc}): {}", self.last_error()));
+        }
+        buf.truncate(written);
+        Ok(buf)
+    }
+
+    #[cfg(unix)]
+    pub fn vfs_put_override(&mut self, path: &str, bytes: &[u8]) -> Result<(), String> {
+        let vt = self.vt.as_ref().ok_or_else(|| "engine editor not loaded".to_string())?;
+        let c_path = std::ffi::CString::new(path).map_err(|_| "invalid VFS path".to_string())?;
+        // SAFETY: `bytes` is valid for `bytes.len()` bytes.
+        let rc = unsafe { (vt.vfs_put_override)(self.session_ptr, c_path.as_ptr(), bytes.as_ptr(), bytes.len()) };
+        if rc != ENGINE_EDITOR_OK {
+            return Err(format!("engine_editor_vfs_put_override failed ({rc}): {}", self.last_error()));
+        }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    pub fn vfs_clear_override(&mut self, path: &str) -> Result<(), String> {
+        let vt = self.vt.as_ref().ok_or_else(|| "engine editor not loaded".to_string())?;
+        let c_path = std::ffi::CString::new(path).map_err(|_| "invalid VFS path".to_string())?;
+        // SAFETY: `session_ptr` and `c_path` are valid.
+        let rc = unsafe { (vt.vfs_clear_override)(self.session_ptr, c_path.as_ptr()) };
+        if rc != ENGINE_EDITOR_OK {
+            return Err(format!("engine_editor_vfs_clear_override failed ({rc}): {}", self.last_error()));
+        }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    pub fn export_override_pack(&self, pack_id: &str, pack_name: &str, pack_version: &str, out_zip_path: &str) -> Result<(), String> {
+        let vt = self.vt.as_ref().ok_or_else(|| "engine editor not loaded".to_string())?;
+        let c_id = std::ffi::CString::new(pack_id).map_err(|_| "invalid pack_id".to_string())?;
+        let c_name = std::ffi::CString::new(pack_name).map_err(|_| "invalid pack_name".to_string())?;
+        let c_ver = std::ffi::CString::new(pack_version).map_err(|_| "invalid pack_version".to_string())?;
+        let c_out = std::ffi::CString::new(out_zip_path).map_err(|_| "invalid out_zip_path".to_string())?;
+        // SAFETY: all C strings are valid and NUL-terminated.
+        let rc = unsafe { (vt.export_override_pack)(self.session_ptr, c_id.as_ptr(), c_name.as_ptr(), c_ver.as_ptr(), c_out.as_ptr()) };
+        if rc != ENGINE_EDITOR_OK {
+            return Err(format!("engine_editor_export_override_pack failed ({rc}): {}", self.last_error()));
+        }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    pub fn get_camera(&self) -> Result<EngineEditorCamera, String> {
+        let vt = self.vt.as_ref().ok_or_else(|| "engine editor not loaded".to_string())?;
+        let mut cam = EngineEditorCamera::zeroed();
+        // SAFETY: `session_ptr` and `cam` are valid.
+        let rc = unsafe { (vt.get_camera)(self.session_ptr, &mut cam) };
+        if rc != ENGINE_EDITOR_OK {
+            return Err(format!("engine_editor_get_camera failed ({rc}): {}", self.last_error()));
+        }
+        Ok(cam)
+    }
+
+    #[cfg(unix)]
+    pub fn set_camera_override(&mut self, camera: &EngineEditorCamera) -> Result<(), String> {
+        let vt = self.vt.as_ref().ok_or_else(|| "engine editor not loaded".to_string())?;
+        // SAFETY: `session_ptr` and `camera` are valid.
+        let rc = unsafe { (vt.set_camera_override)(self.session_ptr, camera) };
+        if rc != ENGINE_EDITOR_OK {
+            return Err(format!("engine_editor_set_camera_override failed ({rc}): {}", self.last_error()));
+        }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    pub fn query_domain_json(&self, domain_name: &str) -> Result<String, String> {
+        let vt = self.vt.as_ref().ok_or_else(|| "engine editor not loaded".to_string())?;
+        let c_domain = std::ffi::CString::new(domain_name).map_err(|_| "invalid domain name".to_string())?;
+        let ptr = self.session_ptr;
+        let func = vt.query_domain_json;
+        read_c_query_string(|buf, cap, written| unsafe { func(ptr, c_domain.as_ptr(), buf, cap, written) }, "engine_editor_query_domain_json")
+    }
+
+    #[cfg(unix)]
+    pub fn exec_command(&mut self, command_line: &str) -> Result<String, String> {
+        let vt = self.vt.as_ref().ok_or_else(|| "engine editor not loaded".to_string())?;
+        let c_cmd = std::ffi::CString::new(command_line).map_err(|_| "invalid console command".to_string())?;
+        let ptr = self.session_ptr;
+        let func = vt.exec_command;
+        read_c_query_string(|buf, cap, written| unsafe { func(ptr, c_cmd.as_ptr(), buf, cap, written) }, "engine_editor_exec_command")
+    }
+
+    #[cfg(unix)]
+    pub fn luau_eval(&mut self, mod_id: &str, chunk_name: &str, source: &str) -> Result<(), String> {
+        let vt = self.vt.as_ref().ok_or_else(|| "engine editor not loaded".to_string())?;
+        let c_mod = std::ffi::CString::new(mod_id).map_err(|_| "invalid mod_id".to_string())?;
+        let c_chunk = std::ffi::CString::new(chunk_name).map_err(|_| "invalid chunk_name".to_string())?;
+        let c_src = std::ffi::CString::new(source).map_err(|_| "invalid Luau source".to_string())?;
+        // SAFETY: all C strings are valid and NUL-terminated.
+        let rc = unsafe { (vt.luau_eval)(self.session_ptr, c_mod.as_ptr(), c_chunk.as_ptr(), c_src.as_ptr()) };
+        if rc != ENGINE_EDITOR_OK {
+            return Err(format!("engine_editor_luau_eval failed ({rc}): {}", self.last_error()));
+        }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    pub fn luau_reload_mod(&mut self, mod_id: &str, source: &str) -> Result<(), String> {
+        let vt = self.vt.as_ref().ok_or_else(|| "engine editor not loaded".to_string())?;
+        let c_mod = std::ffi::CString::new(mod_id).map_err(|_| "invalid mod_id".to_string())?;
+        let c_src = std::ffi::CString::new(source).map_err(|_| "invalid Luau source".to_string())?;
+        // SAFETY: all C strings are valid and NUL-terminated.
+        let rc = unsafe { (vt.luau_reload_mod)(self.session_ptr, c_mod.as_ptr(), c_src.as_ptr()) };
+        if rc != ENGINE_EDITOR_OK {
+            return Err(format!("engine_editor_luau_reload_mod failed ({rc}): {}", self.last_error()));
+        }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    pub fn luau_take_rule_error(&mut self) -> Result<String, String> {
+        let vt = self.vt.as_ref().ok_or_else(|| "engine editor not loaded".to_string())?;
+        let ptr = self.session_ptr;
+        let func = vt.luau_take_rule_error;
+        read_c_query_string(|buf, cap, written| unsafe { func(ptr, buf, cap, written) }, "engine_editor_luau_take_rule_error")
+    }
+
+    #[cfg(unix)]
+    pub fn cook_inspect_json(&self) -> Result<String, String> {
+        let vt = self.vt.as_ref().ok_or_else(|| "engine editor not loaded".to_string())?;
+        let ptr = self.session_ptr;
+        let func = vt.cook_inspect_json;
+        read_c_query_string(|buf, cap, written| unsafe { func(ptr, buf, cap, written) }, "engine_editor_cook_inspect_json")
+    }
+
+    #[cfg(unix)]
+    pub fn cook_recook(&mut self, virtual_path: &str) -> Result<(), String> {
+        let vt = self.vt.as_ref().ok_or_else(|| "engine editor not loaded".to_string())?;
+        let c_path = std::ffi::CString::new(virtual_path).map_err(|_| "invalid virtual_path".to_string())?;
+        // SAFETY: `session_ptr` and `c_path` are valid.
+        let rc = unsafe { (vt.cook_recook)(self.session_ptr, c_path.as_ptr()) };
+        if rc != ENGINE_EDITOR_OK {
+            return Err(format!("engine_editor_cook_recook failed ({rc}): {}", self.last_error()));
         }
         Ok(())
     }
 
     #[cfg(unix)]
     pub fn render_rgba(&mut self, width: u32, height: u32, out_rgba: &mut [u8]) -> Result<(), String> {
-        let vt = self.vt.as_ref().ok_or_else(|| "editor host not loaded".to_string())?;
+        let vt = self.vt.as_ref().ok_or_else(|| "engine editor not loaded".to_string())?;
+        let func = vt.render_rgba.ok_or_else(|| "engine_editor_render_rgba not exported by loaded library".to_string())?;
         let mut out_w = width;
         let mut out_h = height;
-        // SAFETY: `host_ptr` and `out_rgba` are valid for `out_rgba.len()` bytes.
-        let rc = unsafe { (vt.render_rgba)(self.host_ptr, out_rgba.as_mut_ptr(), out_rgba.len(), &mut out_w, &mut out_h) };
-        if rc != EDITOR_STATUS_OK {
-            return Err(format!("openbof_editor_render_rgba failed with status {rc} (viewport {out_w}x{out_h})"));
+        // SAFETY: `session_ptr` and `out_rgba` are valid for `out_rgba.len()` bytes.
+        let rc = unsafe { func(self.session_ptr, out_rgba.as_mut_ptr(), out_rgba.len(), &mut out_w, &mut out_h) };
+        if rc != ENGINE_EDITOR_OK {
+            return Err(format!("engine_editor_render_rgba failed ({rc}) for {out_w}x{out_h}: {}", self.last_error()));
         }
         Ok(())
     }
-
-    #[cfg(unix)]
-    pub fn set_input(&mut self, input: &OpenbofEditorInput) {
-        if let Some(vt) = &self.vt {
-            // SAFETY: `host_ptr` and `input` are valid.
-            let _ = unsafe { (vt.set_input)(self.host_ptr, input) };
-        }
-    }
-
-    #[cfg(unix)]
-    pub fn exec_command(&mut self, command: &str) -> Result<String, String> {
-        let vt = self.vt.as_ref().ok_or_else(|| "editor host not loaded".to_string())?;
-        let c_cmd = std::ffi::CString::new(command).map_err(|_| "invalid console command".to_string())?;
-        let host_ptr = self.host_ptr;
-        let func = vt.exec_command;
-        // SAFETY: `host_ptr` and `c_cmd` remain live for the duration of the call.
-        read_c_query_string(|buf, cap, written| unsafe { func(host_ptr, c_cmd.as_ptr(), buf, cap, written) }, "openbof_editor_exec_command")
-    }
-
-    #[cfg(unix)]
-    pub fn list_entities_json(&self) -> Result<String, String> {
-        let vt = self.vt.as_ref().ok_or_else(|| "editor host not loaded".to_string())?;
-        let host_ptr = self.host_ptr;
-        let func = vt.list_entities_json;
-        // SAFETY: `host_ptr` remains live for the duration of the call.
-        read_c_query_string(|buf, cap, written| unsafe { func(host_ptr, buf, cap, written) }, "openbof_editor_list_entities_json")
-    }
-
-    #[cfg(unix)]
-    pub fn get_entity_json(&self, entity_id: u64) -> Result<String, String> {
-        let vt = self.vt.as_ref().ok_or_else(|| "editor host not loaded".to_string())?;
-        let host_ptr = self.host_ptr;
-        let func = vt.get_entity_json;
-        // SAFETY: `host_ptr` remains live for the duration of the call.
-        read_c_query_string(|buf, cap, written| unsafe { func(host_ptr, entity_id, buf, cap, written) }, "openbof_editor_get_entity_json")
-    }
-
-    #[cfg(unix)]
-    pub fn set_entity_json(&mut self, entity_id: u64, json: &str) -> Result<(), String> {
-        let vt = self.vt.as_ref().ok_or_else(|| "editor host not loaded".to_string())?;
-        let c_json = std::ffi::CString::new(json).map_err(|_| "invalid entity JSON".to_string())?;
-        // SAFETY: `host_ptr` and `c_json` are valid.
-        let rc = unsafe { (vt.set_entity_json)(self.host_ptr, entity_id, c_json.as_ptr()) };
-        if rc != EDITOR_STATUS_OK {
-            return Err(format!("openbof_editor_set_entity_json failed with status {rc}"));
-        }
-        Ok(())
-    }
-
-    #[cfg(unix)]
-    pub fn poll_metrics(&self) -> Result<OpenbofEditorMetrics, String> {
-        let vt = self.vt.as_ref().ok_or_else(|| "editor host not loaded".to_string())?;
-        let mut raw = OpenbofEditorMetrics::default();
-        // SAFETY: `host_ptr` and `raw` are valid.
-        let rc = unsafe { (vt.poll_metrics)(self.host_ptr, &mut raw) };
-        if rc != EDITOR_STATUS_OK {
-            return Err(format!("openbof_editor_poll_metrics failed with status {rc}"));
-        }
-        Ok(raw)
-    }
-
-    #[cfg(unix)]
-    pub fn drain_logs(&mut self) -> Result<String, String> {
-        let vt = self.vt.as_ref().ok_or_else(|| "editor host not loaded".to_string())?;
-        let host_ptr = self.host_ptr;
-        let func = vt.drain_logs;
-        // SAFETY: `host_ptr` remains live for the duration of the call.
-        read_c_query_string(|buf, cap, written| unsafe { func(host_ptr, buf, cap, written) }, "openbof_editor_drain_logs")
-    }
-
-    #[cfg(unix)]
-    pub fn set_component_json(&mut self, entity_id: u64, component_name: &str, component_json: &str) -> Result<(), String> {
-        let vt = self.vt.as_ref().ok_or_else(|| "editor host not loaded".to_string())?;
-        let func = vt.set_component_json.ok_or_else(|| "openbof_editor_set_component_json not supported by loaded editor_host library".to_string())?;
-        let c_name = std::ffi::CString::new(component_name).map_err(|_| "invalid component name".to_string())?;
-        let c_json = std::ffi::CString::new(component_json).map_err(|_| "invalid component JSON".to_string())?;
-        // SAFETY: `host_ptr`, `c_name`, and `c_json` are valid.
-        let rc = unsafe { func(self.host_ptr, entity_id, c_name.as_ptr(), c_json.as_ptr()) };
-        if rc != EDITOR_STATUS_OK {
-            return Err(format!("openbof_editor_set_component_json failed with status {rc}"));
-        }
-        Ok(())
-    }
-
-    #[cfg(unix)]
-    pub fn reload_asset(&mut self, logical_path: &str) -> Result<(), String> {
-        let vt = self.vt.as_ref().ok_or_else(|| "editor host not loaded".to_string())?;
-        let func = vt.reload_asset.ok_or_else(|| "openbof_editor_reload_asset not supported by loaded editor_host library".to_string())?;
-        let c_path = std::ffi::CString::new(logical_path).map_err(|_| "invalid asset path".to_string())?;
-        // SAFETY: `host_ptr` and `c_path` are valid.
-        let rc = unsafe { func(self.host_ptr, c_path.as_ptr()) };
-        if rc != EDITOR_STATUS_OK {
-            return Err(format!("openbof_editor_reload_asset failed with status {rc}"));
-        }
-        Ok(())
-    }
-
-    #[cfg(unix)]
-    pub fn trigger_feedback_cue(&mut self, cue_name: &str, intensity: f32, duration_ms: u32) -> Result<(), String> {
-        let vt = self.vt.as_ref().ok_or_else(|| "editor host not loaded".to_string())?;
-        let func = vt.trigger_feedback_cue.ok_or_else(|| "openbof_editor_trigger_feedback_cue not supported by loaded editor_host library".to_string())?;
-        let c_name = std::ffi::CString::new(cue_name).map_err(|_| "invalid feedback cue name".to_string())?;
-        // SAFETY: `host_ptr` and `c_name` are valid.
-        let rc = unsafe { func(self.host_ptr, c_name.as_ptr(), intensity, duration_ms) };
-        if rc != EDITOR_STATUS_OK {
-            return Err(format!("openbof_editor_trigger_feedback_cue failed with status {rc}"));
-        }
-        Ok(())
-    }
-
-    #[cfg(unix)]
-    pub fn list_subsystems_json(&self) -> Result<String, String> {
-        let vt = self.vt.as_ref().ok_or_else(|| "editor host not loaded".to_string())?;
-        let func = vt.list_subsystems.ok_or_else(|| "openbof_editor_list_subsystems not supported by loaded editor_host library".to_string())?;
-        let host_ptr = self.host_ptr;
-        // SAFETY: `host_ptr` remains live for the duration of the call.
-        read_c_query_string(|buf, cap, written| unsafe { func(host_ptr, buf, cap, written) }, "openbof_editor_list_subsystems")
-    }
-
-    #[cfg(unix)]
-    pub fn select_subsystem(&mut self, kind: &str, backend_name: &str) -> Result<(), String> {
-        let vt = self.vt.as_ref().ok_or_else(|| "editor host not loaded".to_string())?;
-        let func = vt.select_subsystem.ok_or_else(|| "openbof_editor_select_subsystem not supported by loaded editor_host library".to_string())?;
-        let c_kind = std::ffi::CString::new(kind).map_err(|_| "invalid subsystem kind".to_string())?;
-        let c_backend = std::ffi::CString::new(backend_name).map_err(|_| "invalid backend name".to_string())?;
-        // SAFETY: `host_ptr`, `c_kind`, and `c_backend` are valid.
-        let rc = unsafe { func(self.host_ptr, c_kind.as_ptr(), c_backend.as_ptr()) };
-        if rc != EDITOR_STATUS_OK {
-            return Err(format!("openbof_editor_select_subsystem failed with status {rc}"));
-        }
-        Ok(())
-    }
-
-    #[cfg(unix)]
-    pub fn exec_script(&mut self, luau_source: &str) -> Result<String, String> {
-        let vt = self.vt.as_ref().ok_or_else(|| "editor host not loaded".to_string())?;
-        let func = vt.exec_script.ok_or_else(|| "openbof_editor_exec_script not supported by loaded editor_host library".to_string())?;
-        let c_src = std::ffi::CString::new(luau_source).map_err(|_| "invalid Luau source".to_string())?;
-        let host_ptr = self.host_ptr;
-        // SAFETY: `host_ptr` and `c_src` remain live for the duration of the call.
-        read_c_query_string(|buf, cap, written| unsafe { func(host_ptr, c_src.as_ptr(), buf, cap, written) }, "openbof_editor_exec_script")
-    }
-
-    #[cfg(unix)]
-    pub fn spawn_entity(&mut self, prefab_json: &str) -> Result<u64, String> {
-        let vt = self.vt.as_ref().ok_or_else(|| "editor host not loaded".to_string())?;
-        let func = vt.spawn_entity.ok_or_else(|| "openbof_editor_spawn_entity not supported by loaded editor_host library".to_string())?;
-        let c_prefab = std::ffi::CString::new(prefab_json).map_err(|_| "invalid prefab JSON".to_string())?;
-        let mut out_id: u64 = 0;
-        // SAFETY: `host_ptr`, `c_prefab`, and `out_id` are valid.
-        let rc = unsafe { func(self.host_ptr, c_prefab.as_ptr(), &mut out_id) };
-        if rc != EDITOR_STATUS_OK {
-            return Err(format!("openbof_editor_spawn_entity failed with status {rc}"));
-        }
-        Ok(out_id)
-    }
-
-    #[cfg(unix)]
-    pub fn destroy_entity(&mut self, entity_id: u64) -> Result<(), String> {
-        let vt = self.vt.as_ref().ok_or_else(|| "editor host not loaded".to_string())?;
-        let func = vt.destroy_entity.ok_or_else(|| "openbof_editor_destroy_entity not supported by loaded editor_host library".to_string())?;
-        // SAFETY: `host_ptr` is valid.
-        let rc = unsafe { func(self.host_ptr, entity_id) };
-        if rc != EDITOR_STATUS_OK {
-            return Err(format!("openbof_editor_destroy_entity failed with status {rc}"));
-        }
-        Ok(())
-    }
-
-    #[cfg(unix)]
-    pub fn load_scene(&mut self, scene_spec_json: &str) -> Result<(), String> {
-        let vt = self.vt.as_ref().ok_or_else(|| "editor host not loaded".to_string())?;
-        let func = vt.load_scene.ok_or_else(|| "openbof_editor_load_scene not supported by loaded editor_host library".to_string())?;
-        let c_spec = std::ffi::CString::new(scene_spec_json).map_err(|_| "invalid scene spec JSON".to_string())?;
-        // SAFETY: `host_ptr` and `c_spec` are valid.
-        let rc = unsafe { func(self.host_ptr, c_spec.as_ptr()) };
-        if rc != EDITOR_STATUS_OK {
-            return Err(format!("openbof_editor_load_scene failed with status {rc}"));
-        }
-        Ok(())
-    }
-
-    #[cfg(unix)]
-    pub fn get_state_json(&self, domain: &str) -> Result<String, String> {
-        let vt = self.vt.as_ref().ok_or_else(|| "editor host not loaded".to_string())?;
-        let func = vt.get_state_json.ok_or_else(|| "openbof_editor_get_state_json not supported by loaded editor_host library".to_string())?;
-        let c_domain = std::ffi::CString::new(domain).map_err(|_| "invalid state domain".to_string())?;
-        let host_ptr = self.host_ptr;
-        // SAFETY: `host_ptr` and `c_domain` remain live for the duration of the call.
-        read_c_query_string(|buf, cap, written| unsafe { func(host_ptr, c_domain.as_ptr(), buf, cap, written) }, "openbof_editor_get_state_json")
-    }
-
-    #[cfg(unix)]
-    pub fn set_state_json(&mut self, domain: &str, patch_json: &str) -> Result<(), String> {
-        let vt = self.vt.as_ref().ok_or_else(|| "editor host not loaded".to_string())?;
-        let func = vt.set_state_json.ok_or_else(|| "openbof_editor_set_state_json not supported by loaded editor_host library".to_string())?;
-        let c_domain = std::ffi::CString::new(domain).map_err(|_| "invalid state domain".to_string())?;
-        let c_patch = std::ffi::CString::new(patch_json).map_err(|_| "invalid state patch JSON".to_string())?;
-        // SAFETY: `host_ptr`, `c_domain`, and `c_patch` are valid.
-        let rc = unsafe { func(self.host_ptr, c_domain.as_ptr(), c_patch.as_ptr()) };
-        if rc != EDITOR_STATUS_OK {
-            return Err(format!("openbof_editor_set_state_json failed with status {rc}"));
-        }
-        Ok(())
-    }
-
-    #[cfg(unix)]
-    pub fn set_time_scale(&mut self, time_scale: f64) -> Result<(), String> {
-        let vt = self.vt.as_ref().ok_or_else(|| "editor host not loaded".to_string())?;
-        let func = vt.set_time_scale.ok_or_else(|| "openbof_editor_set_time_scale not supported by loaded editor_host library".to_string())?;
-        // SAFETY: `host_ptr` is valid.
-        let rc = unsafe { func(self.host_ptr, time_scale) };
-        if rc != EDITOR_STATUS_OK {
-            return Err(format!("openbof_editor_set_time_scale failed with status {rc}"));
-        }
-        Ok(())
-    }
-}
-
-#[cfg(unix)]
-unsafe fn unsafe_transmute_ptr(ptr: *mut core::ffi::c_void) -> unsafe extern "C" fn(*const core::ffi::c_void, u64, *mut core::ffi::c_char, usize, *mut usize) -> i32 {
-    // SAFETY: caller guarantees `ptr` came from `dlsym("openbof_editor_get_entity_json")`.
-    unsafe { core::mem::transmute::<*mut core::ffi::c_void, unsafe extern "C" fn(*const core::ffi::c_void, u64, *mut core::ffi::c_char, usize, *mut usize) -> i32>(ptr) }
 }
 
 #[cfg(unix)]
@@ -689,11 +670,11 @@ impl Drop for DynamicEditorLibrary {
             fn dlclose(handle: *mut core::ffi::c_void) -> i32;
         }
         if let Some(vt) = self.vt.take()
-            && !self.host_ptr.is_null()
+            && !self.session_ptr.is_null()
         {
-            // SAFETY: `host_ptr` came from `openbof_editor_create` in the still-loaded library.
-            unsafe { (vt.destroy)(self.host_ptr) };
-            self.host_ptr = core::ptr::null_mut();
+            // SAFETY: `session_ptr` came from `engine_editor_create_standalone` in the still-loaded library.
+            unsafe { (vt.destroy)(self.session_ptr) };
+            self.session_ptr = core::ptr::null_mut();
         }
         if !self.lib_handle.is_null() {
             // SAFETY: `lib_handle` was opened by `dlopen` in `load_with_config`.
@@ -710,88 +691,61 @@ mod tests {
     use super::*;
 
     #[test]
-    fn editor_host_abi_contract_and_symbol_tables() {
-        assert_eq!(EDITOR_HOST_ABI_VERSION, 1);
-        assert_eq!(REQUIRED_EDITOR_HOST_SYMBOLS.len(), 16);
-        assert_eq!(OPTIONAL_LIVE_EDIT_SYMBOLS.len(), 5);
-        assert!(OPTIONAL_LIVE_EDIT_SYMBOLS.contains(&"openbof_editor_set_component_json"));
-        assert!(OPTIONAL_LIVE_EDIT_SYMBOLS.contains(&"openbof_editor_reload_asset"));
-        assert!(OPTIONAL_LIVE_EDIT_SYMBOLS.contains(&"openbof_editor_trigger_feedback_cue"));
-        assert!(OPTIONAL_LIVE_EDIT_SYMBOLS.contains(&"openbof_editor_list_subsystems"));
-        assert!(OPTIONAL_LIVE_EDIT_SYMBOLS.contains(&"openbof_editor_select_subsystem"));
+    fn engine_editor_abi_contract_and_pod_layouts_match_c11_header() {
+        assert_eq!(ENGINE_EDITOR_ABI_VERSION, 1);
+        assert_eq!(REQUIRED_ENGINE_EDITOR_SYMBOLS.len(), 30);
+        assert!(REQUIRED_ENGINE_EDITOR_SYMBOLS.contains(&"engine_editor_abi_version"));
+        assert!(REQUIRED_ENGINE_EDITOR_SYMBOLS.contains(&"engine_editor_create_standalone"));
+        assert!(REQUIRED_ENGINE_EDITOR_SYMBOLS.contains(&"engine_editor_get_timeline"));
+        assert!(REQUIRED_ENGINE_EDITOR_SYMBOLS.contains(&"engine_editor_list_prototypes_json"));
+        assert!(REQUIRED_ENGINE_EDITOR_SYMBOLS.contains(&"engine_editor_vfs_list_json"));
+        assert!(REQUIRED_ENGINE_EDITOR_SYMBOLS.contains(&"engine_editor_query_domain_json"));
+        assert!(REQUIRED_ENGINE_EDITOR_SYMBOLS.contains(&"engine_editor_luau_eval"));
+        assert!(REQUIRED_ENGINE_EDITOR_SYMBOLS.contains(&"engine_editor_cook_recook"));
+        assert_eq!(OPTIONAL_RENDER_RGBA_SYMBOL, "engine_editor_render_rgba");
 
-        assert_eq!(core::mem::size_of::<OpenbofEditorInput>(), 16);
-        assert_eq!(core::mem::size_of::<OpenbofEditorMetrics>(), 72);
-        assert_eq!(core::mem::offset_of!(OpenbofEditorMetrics, tick_count), 16);
-        assert_eq!(core::mem::offset_of!(OpenbofEditorMetrics, mode), 64);
-        assert_eq!(core::mem::offset_of!(OpenbofEditorConfig, abi_version), 0);
-        assert_eq!(core::mem::offset_of!(OpenbofEditorConfig, struct_size), 4);
-        assert_eq!(core::mem::offset_of!(OpenbofEditorConfig, width), 8);
-        assert_eq!(core::mem::offset_of!(OpenbofEditorConfig, height), 12);
+        assert_eq!(core::mem::size_of::<EngineEditorTimeline>(), 64);
+        assert_eq!(core::mem::offset_of!(EngineEditorTimeline, play_state), 4);
+        assert_eq!(core::mem::offset_of!(EngineEditorTimeline, current_tick), 8);
+        assert_eq!(core::mem::offset_of!(EngineEditorTimeline, has_snapshots), 56);
+
+        assert_eq!(core::mem::size_of::<EngineEditorCamera>(), 80);
+        assert_eq!(core::mem::offset_of!(EngineEditorCamera, target), 8);
+        assert_eq!(core::mem::offset_of!(EngineEditorCamera, rotation), 32);
+        assert_eq!(core::mem::offset_of!(EngineEditorCamera, cut_epoch), 64);
+        assert_eq!(core::mem::offset_of!(EngineEditorCamera, override_enabled), 74);
+
         #[cfg(target_pointer_width = "64")]
         {
-            assert_eq!(core::mem::size_of::<OpenbofEditorConfig>(), 88);
-            assert_eq!(core::mem::offset_of!(OpenbofEditorConfig, game_module_path), 24);
-            assert_eq!(core::mem::offset_of!(OpenbofEditorConfig, fixed_dt_sec), 80);
+            assert_eq!(core::mem::size_of::<EngineEditorConfig>(), 56);
+            assert_eq!(core::mem::offset_of!(EngineEditorConfig, abi_version), 0);
+            assert_eq!(core::mem::offset_of!(EngineEditorConfig, struct_size), 4);
+            assert_eq!(core::mem::offset_of!(EngineEditorConfig, pack_path), 8);
+            assert_eq!(core::mem::offset_of!(EngineEditorConfig, game_module_path), 16);
+            assert_eq!(core::mem::offset_of!(EngineEditorConfig, fixed_dt), 24);
+            assert_eq!(core::mem::offset_of!(EngineEditorConfig, rewind_capacity), 32);
+            assert_eq!(core::mem::offset_of!(EngineEditorConfig, viewport_width), 36);
+            assert_eq!(core::mem::offset_of!(EngineEditorConfig, viewport_height), 40);
+            assert_eq!(core::mem::offset_of!(EngineEditorConfig, rng_seed), 48);
         }
-
-        let caps = LiveEditCapabilities::default();
-        assert!(!caps.any());
-        assert!(!caps.all());
-
-        assert_eq!(OPTIONAL_RUNTIME_CONTROL_SYMBOLS.len(), 7);
-        assert!(OPTIONAL_RUNTIME_CONTROL_SYMBOLS.contains(&"openbof_editor_exec_script"));
-        assert!(OPTIONAL_RUNTIME_CONTROL_SYMBOLS.contains(&"openbof_editor_spawn_entity"));
-        assert!(OPTIONAL_RUNTIME_CONTROL_SYMBOLS.contains(&"openbof_editor_destroy_entity"));
-        assert!(OPTIONAL_RUNTIME_CONTROL_SYMBOLS.contains(&"openbof_editor_load_scene"));
-        assert!(OPTIONAL_RUNTIME_CONTROL_SYMBOLS.contains(&"openbof_editor_get_state_json"));
-        assert!(OPTIONAL_RUNTIME_CONTROL_SYMBOLS.contains(&"openbof_editor_set_state_json"));
-        assert!(OPTIONAL_RUNTIME_CONTROL_SYMBOLS.contains(&"openbof_editor_set_time_scale"));
-        let rcaps = RuntimeControlCapabilities::default();
-        assert!(!rcaps.any());
-        assert!(!rcaps.all());
     }
 
     #[cfg(unix)]
     #[test]
-    fn live_editor_host_optional_live_edit_round_trip() {
-        let Ok(lib_path) = std::env::var("OPENBOF_EDITOR_HOST_LIB") else {
+    fn live_engine_editor_ffi_library_smoke() {
+        let Ok(lib_path) = std::env::var("ENGINE_EDITOR_FFI_LIB") else {
             return;
         };
-        let mut lib = DynamicEditorLibrary::load(Path::new(&lib_path)).expect("load editor_host library");
-        assert!(lib.live_edit_capabilities().all(), "expected all 5 live-edit symbols");
-
-        let spawned = lib.exec_command("spawn").expect("spawn entity");
-        let entity_id: u64 = spawned.trim().parse().expect("entity id");
-        lib.set_component_json(entity_id, "Transform", r#"{"position":[5,6,7]}"#).expect("patch Transform");
-        let ent = lib.get_entity_json(entity_id).expect("get entity");
-        assert!(ent.contains("[5,6,7]"), "unexpected entity JSON: {ent}");
-
-        let before = lib.poll_metrics().expect("metrics before");
-        lib.reload_asset("textures/hero.png").expect("reload asset");
-        let after = lib.poll_metrics().expect("metrics after");
-        assert!(after.hot_reload_count > before.hot_reload_count);
-
-        lib.trigger_feedback_cue("battle.hit", 0.65, 90).expect("trigger feedback cue");
-        let subs = lib.list_subsystems_json().expect("list subsystems");
-        assert!(subs.contains("\"renderer\""));
-        lib.select_subsystem("renderer", "sdl_gpu").expect("select renderer");
-        let subs_after = lib.list_subsystems_json().expect("list subsystems after");
-        assert!(subs_after.contains(r#""active":"sdl_gpu""#));
-        let logs = lib.drain_logs().expect("drain logs");
-        assert!(logs.contains("battle.hit"));
-
-        if lib.runtime_control_capabilities().all() {
-            let sid = lib.spawn_entity(r#"{"name":"TestSlime","kind":"enemy"}"#).expect("spawn_entity");
-            assert_ne!(sid, entity_id);
-            lib.destroy_entity(sid).expect("destroy_entity");
-            lib.set_time_scale(2.0).expect("set_time_scale");
-            let state = lib.get_state_json("party").expect("get_state_json");
-            assert!(!state.is_empty());
-            lib.set_state_json("atmosphere", r#"{"fog_density":0.1}"#).expect("set_state_json");
-            lib.load_scene(r#"{"mode":"field","area_id":1}"#).expect("load_scene");
-            let out = lib.exec_script("return 1 + 1").expect("exec_script");
-            assert!(!out.is_empty());
-        }
+        let mut lib = DynamicEditorLibrary::load(Path::new(&lib_path)).expect("load libengine_editor_ffi");
+        let tl = lib.get_timeline().expect("timeline");
+        assert_eq!(tl.play_state, ENGINE_EDITOR_PLAY_STOPPED);
+        lib.set_play_state(ENGINE_EDITOR_PLAY_PAUSED).expect("pause");
+        lib.step_ticks(2).expect("step 2");
+        let tl2 = lib.get_timeline().expect("timeline after step");
+        assert!(tl2.current_tick >= tl.current_tick + 2);
+        let protos = lib.list_prototypes_json().expect("list prototypes");
+        assert!(!protos.is_empty());
+        let cook = lib.cook_inspect_json().expect("cook inspect");
+        assert!(!cook.is_empty());
     }
 }

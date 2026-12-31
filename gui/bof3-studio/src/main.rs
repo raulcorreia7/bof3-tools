@@ -6,27 +6,6 @@
 
 #![forbid(unsafe_code)]
 
-#[cfg(feature = "gpui")]
-mod app;
-#[cfg(feature = "gpui")]
-mod audio;
-#[cfg(feature = "gpui")]
-mod edit;
-#[cfg(feature = "gpui")]
-mod fonts;
-#[cfg(feature = "gpui")]
-mod theme;
-#[cfg(feature = "gpui")]
-mod view;
-#[cfg(feature = "gpui")]
-mod widgets;
-#[cfg(feature = "gpui")]
-mod window;
-
-#[cfg(all(test, feature = "gpui"))]
-#[path = "../tests/support/mod.rs"]
-mod retail_support;
-
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -242,51 +221,6 @@ fn cmd_sync(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(feature = "gpui")]
-fn cmd_gui(args: &[String]) -> Result<(), String> {
-    use gpui::{App, AppContext, Application, Bounds, TitlebarOptions, WindowBounds, WindowOptions, px, size};
-    use std::cell::Cell;
-    use std::rc::Rc;
-
-    let disc = args.first().map(PathBuf::from);
-    let folder = args.get(1).map(PathBuf::from);
-    let failed = Rc::new(Cell::new(false));
-    let opened = Rc::clone(&failed);
-    let hook = std::panic::take_hook();
-    std::panic::set_hook(Box::new(|_| {}));
-    let started = std::panic::catch_unwind(Application::new);
-    std::panic::set_hook(hook);
-    let application = started.map_err(|_| "cannot start Vulkan GPUI window; run `bof3-edit serve` for the cross-platform Studio UI".to_string())?;
-    application.run(move |cx: &mut App| {
-        fonts::install(cx);
-        let bounds = Bounds::centered(None, size(px(1400.0), px(860.0)), cx);
-        let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
-            window_min_size: Some(size(px(800.0), px(500.0))),
-            titlebar: Some(TitlebarOptions { title: Some("BOF3 Studio".into()), ..Default::default() }),
-            app_id: Some("bof3-edit".into()),
-            ..Default::default()
-        };
-        let window = cx.open_window(options, |window, cx| {
-            let editor = cx.new(|cx| app::Editor::new(disc, folder, cx));
-            editor.read(cx).focus.focus(window);
-            let closing = editor.clone();
-            window.on_window_should_close(cx, move |window, cx| closing.update(cx, |editor, cx| editor.should_close(window, cx)));
-            editor
-        });
-        match window {
-            Ok(_) => cx.activate(true),
-            Err(error) => {
-                eprintln!("bof3-edit: cannot open a window: {error}");
-                opened.set(true);
-                cx.quit();
-            }
-        }
-    });
-    if failed.get() { Err("window failed to open".into()) } else { Ok(()) }
-}
-
-#[cfg(not(feature = "gpui"))]
 fn cmd_gui(_args: &[String]) -> Result<(), String> {
-    Err("native GPUI window is disabled in this build (rebuild with `--features gpui`), or run `bof3-edit serve` for the cross-platform Studio UI".into())
+    Err("legacy GPUI window has been retired; run `bof3-edit serve` for the unified Studio HTTP/WebSocket server".into())
 }

@@ -1,49 +1,48 @@
-//! Exact C11 `editor_host` ABI v1 contract, types, and `EngineHost` trait seam.
+//! C11 `engine_editor` ABI v1 contract, POD structs, and `EngineHost` trait seam.
 
 use serde::{Deserialize, Serialize};
 
-/// Version of the sibling C11 `editor_host` dynamic library ABI.
+/// Version of the C11 `engine_editor` dynamic library ABI (`sdk/editor_ffi.h`).
 pub const EDITOR_HOST_ABI_VERSION: u32 = 1;
 
-/// Exact C11 symbol table exported by compatible dynamic editor host shared libraries (ABI v1).
-pub const EDITOR_HOST_SYMBOLS: [&str; 16] = [
-    "openbof_editor_abi_version",
-    "openbof_editor_create",
-    "openbof_editor_destroy",
-    "openbof_editor_set_mode",
-    "openbof_editor_get_mode",
-    "openbof_editor_tick",
-    "openbof_editor_step_frame",
-    "openbof_editor_hot_reload",
-    "openbof_editor_render_rgba",
-    "openbof_editor_set_input",
-    "openbof_editor_exec_command",
-    "openbof_editor_list_entities_json",
-    "openbof_editor_get_entity_json",
-    "openbof_editor_set_entity_json",
-    "openbof_editor_poll_metrics",
-    "openbof_editor_drain_logs",
-];
-
-/// Optional additive live-edit C11 symbols resolved via `dlsym` when present.
-pub const EDITOR_HOST_OPTIONAL_LIVE_EDIT_SYMBOLS: [&str; 5] =
-    ["openbof_editor_set_component_json", "openbof_editor_reload_asset", "openbof_editor_trigger_feedback_cue", "openbof_editor_list_subsystems", "openbof_editor_select_subsystem"];
-
-/// Optional additive runtime-control C11 symbols resolved via `dlsym` when present.
-pub const EDITOR_HOST_OPTIONAL_RUNTIME_SYMBOLS: [&str; 7] = [
-    "openbof_editor_exec_script",
-    "openbof_editor_spawn_entity",
-    "openbof_editor_destroy_entity",
-    "openbof_editor_load_scene",
-    "openbof_editor_get_state_json",
-    "openbof_editor_set_state_json",
-    "openbof_editor_set_time_scale",
+/// Exact C11 symbol table exported by `libengine_editor_ffi.so` (ABI v1, 30 symbols).
+pub const EDITOR_HOST_SYMBOLS: [&str; 30] = [
+    "engine_editor_abi_version",
+    "engine_editor_last_error",
+    "engine_editor_attach",
+    "engine_editor_create_standalone",
+    "engine_editor_detach",
+    "engine_editor_destroy",
+    "engine_editor_host_handle",
+    "engine_editor_set_play_state",
+    "engine_editor_step_ticks",
+    "engine_editor_rewind_to_tick",
+    "engine_editor_step_back",
+    "engine_editor_get_timeline",
+    "engine_editor_list_prototypes_json",
+    "engine_editor_stage_patch_prototype_json",
+    "engine_editor_commit_prototypes",
+    "engine_editor_export_prototypes_toml",
+    "engine_editor_vfs_list_json",
+    "engine_editor_vfs_read",
+    "engine_editor_vfs_put_override",
+    "engine_editor_vfs_clear_override",
+    "engine_editor_export_override_pack",
+    "engine_editor_get_camera",
+    "engine_editor_set_camera_override",
+    "engine_editor_query_domain_json",
+    "engine_editor_exec_command",
+    "engine_editor_luau_eval",
+    "engine_editor_luau_reload_mod",
+    "engine_editor_luau_take_rule_error",
+    "engine_editor_cook_inspect_json",
+    "engine_editor_cook_recook",
 ];
 
 /// Supported runtime state domain names exposed by `EngineHost::get_state_json` / `set_state_json`.
 pub const ENGINE_STATE_DOMAINS: [&str; 12] = ["party", "battle", "inventory", "scaling", "atmosphere", "flags", "dialogue", "shop", "encounters", "camera", "audio", "locale"];
 
-/// Availability flags for the 5 optional additive live-edit symbols.
+/// Availability flags for live-edit capabilities.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
 pub struct LiveEditCapabilities {
     pub set_component_json: bool,
@@ -53,7 +52,7 @@ pub struct LiveEditCapabilities {
     pub select_subsystem: bool,
 }
 
-/// Availability flags for the 7 optional additive runtime-control symbols.
+/// Availability flags for runtime-control capabilities.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
 pub struct RuntimeControlCapabilities {
     pub exec_script: bool,
@@ -71,24 +70,19 @@ impl RuntimeControlCapabilities {
     }
 }
 
-/// Exact C11 `openbof_editor_config_t` layout (88 bytes on 64-bit).
+/// Exact C11 `engine_editor_config_t` layout (56 bytes on 64-bit).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EditorHostConfigC {
     pub abi_version: u32,
     pub struct_size: u32,
-    pub width: u32,
-    pub height: u32,
-    pub flags: u32,
-    pub reserved: u32,
+    pub pack_path: *const core::ffi::c_char,
     pub game_module_path: *const core::ffi::c_char,
-    pub shader_dir: *const core::ffi::c_char,
-    pub asset_dirs: *const *const core::ffi::c_char,
-    pub asset_dir_count: usize,
-    pub mod_dirs: *const *const core::ffi::c_char,
-    pub mod_dir_count: usize,
-    pub profile_dir: *const core::ffi::c_char,
-    pub fixed_dt_sec: f64,
+    pub fixed_dt: f64,
+    pub rewind_capacity: u32,
+    pub viewport_width: u32,
+    pub viewport_height: u32,
+    pub rng_seed: u64,
 }
 
 impl EditorHostConfigC {
@@ -96,47 +90,15 @@ impl EditorHostConfigC {
         Self {
             abi_version: EDITOR_HOST_ABI_VERSION,
             struct_size: std::mem::size_of::<Self>() as u32,
-            width,
-            height,
-            flags: 1u32 << 1, // OPENBOF_EDITOR_CONFIG_FLAG_HEADLESS
-            reserved: 0,
+            pack_path: core::ptr::null(),
             game_module_path: core::ptr::null(),
-            shader_dir: core::ptr::null(),
-            asset_dirs: core::ptr::null(),
-            asset_dir_count: 0,
-            mod_dirs: core::ptr::null(),
-            mod_dir_count: 0,
-            profile_dir: core::ptr::null(),
-            fixed_dt_sec: 1.0 / 60.0,
+            fixed_dt: 1.0 / 60.0,
+            rewind_capacity: 120,
+            viewport_width: width,
+            viewport_height: height,
+            rng_seed: 1,
         }
     }
-}
-
-/// Exact C11 `openbof_editor_input_t` layout (16 bytes).
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EditorHostInputC {
-    pub held_mask: u32,
-    pub pressed_mask: u32,
-    pub move_x: f32,
-    pub move_y: f32,
-}
-
-/// Exact C11 `openbof_editor_metrics_t` layout (72 bytes).
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EditorHostMetricsC {
-    pub frame_time_ms: f64,
-    pub avg_frame_time_ms: f64,
-    pub tick_count: u64,
-    pub entity_count: u64,
-    pub memory_bytes: u64,
-    pub hot_reload_count: u64,
-    pub game_reload_generation: u64,
-    pub viewport_width: u32,
-    pub viewport_height: u32,
-    pub mode: u32,
-    pub reserved: u32,
 }
 
 /// Explicit play/pause/stop simulation lifecycle FSM.
