@@ -6,12 +6,14 @@
 **BOF3 projects:** [Decompilation](https://github.com/raulcorreia7/bof3-decomp) · [Classic](https://github.com/raulcorreia7/bof3-classic) · [Enhanced](https://github.com/raulcorreia7/bof3-enhanced) · [Downloads](https://github.com/raulcorreia7/bof3-downloads) · [Tools](https://github.com/raulcorreia7/bof3-tools) · [Player](https://github.com/raulcorreia7/bof3-player) · [Mod packs](https://github.com/raulcorreia7/bof3-modpacks) · [Mod releases](https://github.com/raulcorreia7/bof3-mods) · [Wiki](https://github.com/raulcorreia7/bof3-wiki) · [Status](https://github.com/raulcorreia7/bof3-status)
 
 Disc and asset tools for the US PlayStation release of *Breath of Fire III* (`SLUS-00422`), organized
-as a unified 17-crate Cargo workspace combining `bof3-tools`, `bof3-player`, `bof3-studio` and
+as a unified 20-crate Cargo workspace combining `bof3`, `bof3-player`, headless Axum Studio
+(`bof3-edit`, `bof3-studio-core`, `bof3-studio-schema`, `bof3-studio-wasm`), `bof3-ffi`, and
 `bof3-openbof-ffi`. It builds the command-line tool (`bof3`), the audio player apps (`bof3player`,
-`bof3player-tui`, `bof3player-gui` in `cli/bof3-player`), the desktop asset editor (`bof3-edit` in
-`gui/bof3-studio`), the C11 ABI library (`bof3-ffi`), and the thin OpenBOF C11 ABI consumer
-(`bof3-openbof-ffi`). Use them to pull the game's art, music, maps and text out into open formats,
-edit them, pack them back, play its audio, or link the decoders across the Rust and C11 boundaries.
+`bof3player-tui` in `cli/bof3-player`), the headless Axum Studio server and CLI (`bof3-edit` in
+`gui/bof3-studio`), the WebAssembly browser modpack cookers (`bof3-studio-wasm`), the C11 ABI
+library (`bof3-ffi`), and the thin OpenBOF C11 ABI consumer (`bof3-openbof-ffi`). Use them to pull
+the game's art, music, maps and text out into open formats, edit them, pack them back, play its
+audio, or link the decoders across the Rust and C11 boundaries.
 
 **No game data is included.** Dump your own US disc (a Redump-verified CUE sheet and its two BIN
 tracks). This is a fan project, not affiliated with or endorsed by Capcom. *Breath of Fire* is
@@ -30,11 +32,14 @@ Capcom's trademark.
    ./bof3 disc extract -i "Breath of Fire III (USA).cue" -o build/disc
    ./bof3 assets extract-all -i "Breath of Fire III (USA).cue" -o build/extract
    ```
-3. Open the extracted disc in the editor. Edits go to the `my-mod` project folder; your dump stays
-   untouched:
+3. Launch the local Axum Studio server against a single data folder (`disc/`, `mods/`, `saves/`,
+   `vfs/`, `slices/`, `projects/`) or an extracted disc + workspace. Edits stay in your project
+   folder; your dump stays untouched:
 
    ```sh
-   ./bof3-edit build/disc my-mod
+   ./bof3-edit serve --data-dir ./bof3-data --open
+   # Or set BOF3_DATA_DIR=./bof3-data and run:
+   ./bof3-edit serve --open
    ```
 
 What you get out:
@@ -86,9 +91,9 @@ adds `bof3 openbof-verify` backed by a live C++23 `libopenbof_ffi.so`. Run `just
 
 Rust 1.100 or later, `cargo-deny`, GNU make, a C compiler, `python3` and `pkg-config`. `just`,
 `blaze` and `cargo-nextest` are optional: `just` runs the justfile recipes, and the other two
-only speed up checks and tests. `bof3-edit` and `bof3player-gui` also need the Linux display libraries
-and a Vulkan driver. [Build and test](docs/build.md#requirements) lists the packages per
-distribution; `make doctor` shows what is missing for the Make targets.
+only speed up checks and tests. No GPU, Vulkan driver, or X11/Wayland display library is required.
+[Build and test](docs/build.md#requirements) lists the setup steps; `make doctor` shows what is
+missing for the Make targets.
 
 ## Docs
 
@@ -98,11 +103,11 @@ distribution; `make doctor` shows what is missing for the Make targets.
 - [Cooked assets](docs/cook.md): the offline cookers that turn decoded sources into editor files.
 - [Build and test](docs/build.md): requirements, build options, checks and retail tests.
 - [CI runners](docs/ci.md): self-hosted runners, fork fallback and release targets.
-- [Crates](docs/crates.md): all 17 workspace crates and what each owns, including the 64-symbol
+- [Crates](docs/crates.md): all 20 workspace crates and what each owns, including the 64-symbol
   [C11 ABI (`bof3-ffi`)](docs/crates.md#bof3-ffi),
   [`include/bof3_tools.h`](crates/bof3-ffi/include/bof3_tools.h) and
   [`bof3-openbof-ffi`](docs/crates.md#bof3-openbof-ffi).
-- [Design decisions](docs/adr/): why one workspace with gpui, self-contained formats, and area 3D
+- [Design decisions](docs/adr/): workspace architecture, self-contained formats, and area 3D
   rendering.
 - [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md): how to send a change and report a
   vulnerability.

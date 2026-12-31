@@ -1,7 +1,7 @@
 # Agent guide
 
 `bof3-tools` extracts, inspects, edits, plays, and rebuilds US PlayStation *Breath of Fire III*
-(`SLUS-00422`) disc images and EMI archives. It is a 17-crate Cargo workspace (edition 2024, MSRV
+(`SLUS-00422`) disc images and EMI archives. It is a 20-crate Cargo workspace (edition 2024, MSRV
 1.100, `LicenseRef-MITNC-1.0`, `publish = false`). Start with [README.md](README.md),
 [docs/README.md](docs/README.md), and [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -13,17 +13,19 @@ Primary entry points:
 - `cli/bof3` (binary `bof3`): `disc`, `emi`, `observe`, plus `assets`, `text`, and `save` under
   default feature `assets`; optional `--features openbof-ffi` adds `openbof-verify`. See
   [docs/cli.md](docs/cli.md), [docs/assets.md](docs/assets.md), and [docs/cook.md](docs/cook.md).
-- `cli/bof3-player` (crate `bof3player-app`): `bof3player`, `bof3player-tui`, and `bof3player-gui`
-  (default feature `gui`; `--no-default-features` omits `gpui`).
-- `gui/bof3-studio` (crate `bof3-studio`, binary `bof3-edit`): GPUI desktop asset editor (default
-  feature `gles` enables `psx-render/gles`). See [docs/editor.md](docs/editor.md).
+- `cli/bof3-player` (crate `bof3player-app`): `bof3player` CLI and `bof3player-tui` terminal audio
+  player (zero GPUI or display dependencies).
+- `gui/bof3-studio` (crate `bof3-studio`, binary `bof3-edit`): headless Axum HTTP + binary WebSocket
+  (`B3FR`) Studio server (`bof3-edit serve --data-dir DIR`) and CLI asset pipeline. See
+  [docs/editor.md](docs/editor.md).
+- `crates/bof3-studio-core`, `crates/bof3-studio-schema`, `crates/bof3-studio-wasm`: transport-agnostic
+  Studio core with `--data-dir` / `BOF3_DATA_DIR` auto-discovery, `ts-rs` TypeScript schema exports,
+  and pure-Rust `wasm32-unknown-unknown` browser modpack cookers.
 - `crates/bof3-ffi`: C11 ABI (`cdylib`, `staticlib`, `rlib`) exporting `BOF3_API` symbols in
   [`crates/bof3-ffi/include/bof3_tools.h`](crates/bof3-ffi/include/bof3_tools.h).
-- `crates/bof3-openbof-ffi`: thin Rust consumer over external `openbof/ffi.h` (`ABI_VERSION = 2`);
-  zero runtime `[dependencies]`, `unsafe extern "C"` gated behind `--features live-ffi`. See
-  [crates/bof3-openbof-ffi/README.md](crates/bof3-openbof-ffi/README.md).
-- `vendor/stacksafe-macro`, `vendor/taffy`: excluded workspace patches for `gpui = "=0.2.2"`
-  ([ADR 0001](docs/adr/0001-one-workspace-and-gpui.md)).
+- `crates/bof3-openbof-ffi`: thin Rust consumer over external `openbof/ffi.h` (`ABI_VERSION = 2`)
+  and `engine_editor_*` ABI v1; zero runtime `[dependencies]`, `unsafe extern "C"` gated behind
+  `--features live-ffi`. See [crates/bof3-openbof-ffi/README.md](crates/bof3-openbof-ffi/README.md).
 
 ## Build and check gates
 
@@ -50,7 +52,7 @@ Exact recipes live in [`justfile`](justfile), [`Makefile`](Makefile), and
   worktree and never edit `main` directly.
 - Commit no game data, disc images, extracted assets, or game text. Use synthetic fixtures in tests.
 - Keep crate layers strict (`python3 tools/check-layers.py`): `psx-*` never depends on BoF3, app,
-  or UI crates; `bof3player` never depends on UI crates (`gpui`, `ratatui`, `cpal`); no crate
+  or UI crates; `bof3player` never depends on terminal or audio backend crates (`ratatui`, `cpal`); no crate
   depends on an app (`bof3`, `bof3-studio`, `bof3player-app`).
 - Keep `crates/bof3-ffi/include/bof3_tools.h` and [docs/crates.md](docs/crates.md#bof3-ffi) synced
   with exported `BOF3_API` symbols. Guard every FFI entry point with `catch_unwind` and preserve

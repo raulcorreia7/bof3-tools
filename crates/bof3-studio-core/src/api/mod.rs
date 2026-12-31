@@ -16,6 +16,7 @@ use std::sync::Mutex;
 use serde::Serialize;
 use serde_json::json;
 
+use crate::data_dir::DataDirLayout;
 use crate::engine_host::{EngineHost, EngineHostFactory, EngineHostKind, PlayMode};
 use crate::studio::cache::StudioAssetCache;
 use crate::studio::history::CommandHistory;
@@ -82,6 +83,7 @@ pub struct StudioState {
     pub media_dir: Option<PathBuf>,
     pub disc_dir: Option<PathBuf>,
     pub static_dir: Option<PathBuf>,
+    pub data_layout: Option<DataDirLayout>,
     pub bind_addr: String,
 }
 
@@ -90,8 +92,50 @@ pub struct StudioState {
 pub struct ServeOptions {
     pub bind: String,
     pub open_browser: bool,
+    pub data_dir: Option<PathBuf>,
     pub disc_dir: Option<PathBuf>,
+    pub mods_dir: Option<PathBuf>,
+    pub saves_dir: Option<PathBuf>,
+    pub vfs_dir: Option<PathBuf>,
+    pub slices_dir: Option<PathBuf>,
     pub static_dir: Option<PathBuf>,
+}
+
+impl ServeOptions {
+    /// Auto-discovers subdirectories under `data_dir` (or `BOF3_DATA_DIR` when unset)
+    /// without overwriting explicit CLI options, returning the resolved layout if any.
+    pub fn resolve_data_dir(&mut self) -> Option<DataDirLayout> {
+        let mut layout = match self.data_dir.as_deref() {
+            Some(root) => DataDirLayout::discover(root),
+            None => DataDirLayout::from_env()?,
+        };
+        if self.disc_dir.is_none() {
+            self.disc_dir = layout.disc_dir.clone();
+        } else {
+            layout.disc_dir = self.disc_dir.clone();
+        }
+        if self.mods_dir.is_none() {
+            self.mods_dir = layout.mods_dir.clone();
+        } else {
+            layout.mods_dir = self.mods_dir.clone();
+        }
+        if self.saves_dir.is_none() {
+            self.saves_dir = layout.saves_dir.clone();
+        } else {
+            layout.saves_dir = self.saves_dir.clone();
+        }
+        if self.vfs_dir.is_none() {
+            self.vfs_dir = layout.vfs_dir.clone();
+        } else {
+            layout.vfs_dir = self.vfs_dir.clone();
+        }
+        if self.slices_dir.is_none() {
+            self.slices_dir = layout.slices_dir.clone();
+        } else {
+            layout.slices_dir = self.slices_dir.clone();
+        }
+        Some(layout)
+    }
 }
 
 impl StudioState {
@@ -125,8 +169,18 @@ impl StudioState {
             media_dir,
             disc_dir,
             static_dir,
+            data_layout: None,
             bind_addr,
         }
+    }
+
+    /// Attaches a resolved `--data-dir` / `BOF3_DATA_DIR` layout to this Studio state.
+    pub fn with_data_dirs(mut self, data_layout: Option<DataDirLayout>) -> Self {
+        if self.disc_dir.is_none() {
+            self.disc_dir = data_layout.as_ref().and_then(|d| d.disc_dir.clone());
+        }
+        self.data_layout = data_layout;
+        self
     }
 
     /// Returns `"retail_disc"` when a disc overlay is attached or imported assets exist; else `"standalone"`.

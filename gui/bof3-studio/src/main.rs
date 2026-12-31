@@ -1,21 +1,22 @@
-//! `bof3-edit`: cross-platform asset editor and modern studio for Breath of Fire III.
+//! `bof3-edit`: cross-platform headless asset editor and Axum Studio server for Breath of Fire III.
 //!
-//! Runs everywhere with zero GPU/Vulkan requirement via the embedded local Studio HTTP/Canvas2D
-//! server and headless CLI pipeline (`export`, `dedup`, `spritesheet`, `workflow`, `pack`).
-//! Build with `--features gpui` to also include the optional native Vulkan GPUI window (`gui`).
+//! Runs everywhere with zero GPU/Vulkan requirement via the Axum HTTP + binary WebSocket (`B3FR`)
+//! + SSE Studio server and headless CLI pipeline (`export`, `dedup`, `spritesheet`, `workflow`, `pack`).
 
 #![forbid(unsafe_code)]
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-pub use bof3_studio::{api, catalog, engine_host, media, pack, project, save, save_v2, schema, server, spritesheet, studio, workflow, workspace};
+pub use bof3_studio::{api, catalog, data_dir, engine_host, media, pack, project, save, save_v2, schema, server, spritesheet, studio, workflow, workspace};
 
 fn usage() {
     eprintln!(
         "BOF3 Studio (bof3-edit)\n\n\
          Usage:\n\
-           bof3-edit serve [--workspace DIR] [--disc DIR] [--static-dir DIR] [--bind 127.0.0.1:0] [--open]\n\
+           bof3-edit serve [--data-dir DIR] [--workspace DIR] [--disc DIR] [--mods-dir DIR]\n\
+                           [--saves-dir DIR] [--vfs-dir DIR] [--slices-dir DIR] [--static-dir DIR]\n\
+                           [--bind 127.0.0.1:0] [--open]\n\
            bof3-edit export <DISC_DIR> <WORKSPACE_DIR> [--limit N]\n\
            bof3-edit dedup <WORKSPACE_DIR> [--compact]\n\
            bof3-edit spritesheet new <DIR> <ID> <FRAME_W> <FRAME_H> <FPS> <FRAME_COUNT>\n\
@@ -23,8 +24,7 @@ fn usage() {
            bof3-edit pack <WORKSPACE_DIR> <OUT.pk4> <MOD_ID> <MOD_NAME> [VERSION]\n\
            bof3-edit pack-dir <WORKSPACE_DIR> <OUT_DIR> <MOD_ID> <MOD_NAME> [VERSION]\n\
            bof3-edit sync <WORKSPACE_DIR> <MODS_ROOT> <MOD_ID> <MOD_NAME> [VERSION]\n\
-           bof3-edit gui [DISC_DIR [PROJECT_DIR]]   (requires --features gpui)\n\
-           bof3-edit [DISC_DIR [WORKSPACE_DIR]]     (serves modern Studio UI)"
+           bof3-edit [DISC_DIR [WORKSPACE_DIR]]     (serves Studio API; respects BOF3_DATA_DIR)"
     );
 }
 
@@ -36,6 +36,7 @@ fn main() -> ExitCode {
             Ok(())
         }
         Some("serve") => cmd_serve(&args[1..]),
+        Some("--data-dir") => cmd_serve(&args),
         Some("export") => cmd_export(&args[1..]),
         Some("dedup") => cmd_dedup(&args[1..]),
         Some("spritesheet") => cmd_spritesheet(&args[1..]),
@@ -44,6 +45,7 @@ fn main() -> ExitCode {
         Some("pack-dir") => cmd_pack_dir(&args[1..]),
         Some("sync") => cmd_sync(&args[1..]),
         Some("gui") => cmd_gui(&args[1..]),
+        None if data_dir::DataDirLayout::from_env().is_some() => cmd_serve(&[]),
         _ => {
             let disc = args.first().map(PathBuf::from);
             let ws_dir = args.get(1).map(PathBuf::from).unwrap_or_else(|| api::default_workspace_dir(disc.as_ref()));
@@ -76,43 +78,63 @@ fn main() -> ExitCode {
 
 fn cmd_serve(args: &[String]) -> Result<(), String> {
     let mut ws_dir: Option<PathBuf> = None;
-    let mut disc: Option<PathBuf> = None;
-    let mut static_dir: Option<PathBuf> = None;
-    let mut bind = "127.0.0.1:0".to_string();
-    let mut open_browser = false;
+    let mut opts = api::ServeOptions { bind: "127.0.0.1:0".to_string(), ..api::ServeOptions::default() };
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
+            "--data-dir" if i + 1 < args.len() => {
+                opts.data_dir = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+            }
             "--workspace" if i + 1 < args.len() => {
                 ws_dir = Some(PathBuf::from(&args[i + 1]));
                 i += 2;
             }
             "--disc" if i + 1 < args.len() => {
-                disc = Some(PathBuf::from(&args[i + 1]));
+                opts.disc_dir = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+            }
+            "--mods-dir" if i + 1 < args.len() => {
+                opts.mods_dir = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+            }
+            "--saves-dir" if i + 1 < args.len() => {
+                opts.saves_dir = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+            }
+            "--vfs-dir" if i + 1 < args.len() => {
+                opts.vfs_dir = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+            }
+            "--slices-dir" if i + 1 < args.len() => {
+                opts.slices_dir = Some(PathBuf::from(&args[i + 1]));
                 i += 2;
             }
             "--static-dir" if i + 1 < args.len() => {
-                static_dir = Some(PathBuf::from(&args[i + 1]));
+                opts.static_dir = Some(PathBuf::from(&args[i + 1]));
                 i += 2;
             }
             "--bind" if i + 1 < args.len() => {
-                bind = args[i + 1].clone();
+                opts.bind = args[i + 1].clone();
                 i += 2;
             }
             "--open" => {
-                open_browser = true;
+                opts.open_browser = true;
                 i += 1;
             }
             other => return Err(format!("unknown serve flag: {other}")),
         }
     }
-    let root = ws_dir.unwrap_or_else(|| api::default_workspace_dir(disc.as_ref()));
+    let layout = opts.resolve_data_dir();
+    let root = ws_dir.unwrap_or_else(|| layout.as_ref().map_or_else(|| api::default_workspace_dir(opts.disc_dir.as_ref()), data_dir::DataDirLayout::default_projects_dir));
     let mut ws = workspace::Workspace::open_or_create(&root)?;
-    if let Some(disc_dir) = &disc {
+    if let Some(disc_dir) = &opts.disc_dir
+        && disc_dir.join("BIN").is_dir()
+    {
         let stats = ws.import_legacy_disc(disc_dir, None)?;
         println!("Imported {} assets ({} unique blobs, {} bytes saved)", stats.logical_assets, stats.unique_blobs, stats.saved_bytes);
     }
-    server::serve_with_options(ws, api::ServeOptions { bind, open_browser, disc_dir: disc, static_dir })
+    server::serve_with_options(ws, opts)
 }
 
 fn cmd_export(args: &[String]) -> Result<(), String> {

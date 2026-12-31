@@ -5,6 +5,7 @@
 
 pub mod api;
 pub mod catalog;
+pub mod data_dir;
 pub mod engine_host;
 #[doc(hidden)]
 pub mod fixture;

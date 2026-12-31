@@ -22,7 +22,7 @@ rewriting old decisions.
 
 | ADR | Status | Topic |
 | --- | --- | --- |
-| [0001-one-workspace-and-gpui.md](adr/0001-one-workspace-and-gpui.md) | accepted | Unified Cargo workspace, `gpui` for GUIs, vendored patches, and ignored RUSTSEC notices |
+| [0001-one-workspace-and-gpui.md](adr/0001-one-workspace-and-gpui.md) | superseded | Historical unified workspace ADR (GPUI and `vendor/` retired in favor of headless Axum + Svelte 5 Studio) |
 | [0002-self-contained-formats.md](adr/0002-self-contained-formats.md) | accepted | Self-contained `bof3-formats` module contract, registry, and independence rule |
 | [0003-area-3d-rendering.md](adr/0003-area-3d-rendering.md) | accepted | Offscreen `psx-render` architecture with OpenGL ES 3.0 (`gles`) and software fallback |
 

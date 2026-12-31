@@ -1,6 +1,6 @@
 # ADR 0001: one Rust workspace, and gpui for both GUIs
 
-- Status: accepted
+- Status: superseded (unified Rust workspace kept; GPUI and `vendor/` retired in favor of headless Axum + Svelte 5 Studio + WASM)
 - Date: 2026-11-07
 - Decided by: raulcorreia7 (owner)
 - Applies to: `bof3-tools`, `bof3-player`, and the `decomp` submodule pin
