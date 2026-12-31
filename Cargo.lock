@@ -406,7 +406,12 @@ name = "bof3-studio-wasm"
 version = "0.1.0"
 dependencies = [
  "bof3-emi",
+ "flate2",
+ "image",
  "psx-formats",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
 ]
 
 [[package]]

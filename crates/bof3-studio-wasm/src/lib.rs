@@ -1,9 +1,15 @@
-//! Pure-Rust binary codec core for client-side Web Worker inspection of BOF3 EMI archives
-//! and PlayStation audio/container headers.
+//! Pure-Rust binary codec and modpack cook core for client-side Web Worker inspection and
+//! zero-Python browser modpack cooking in BOF3 Studio.
 //!
 //! Compiles with zero JS glue to `wasm32-unknown-unknown` and is unit-tested natively on x86_64.
 
 #![cfg_attr(not(target_arch = "wasm32"), forbid(unsafe_code))]
+
+pub mod character_pack;
+pub mod game_data;
+pub mod palettes;
+pub mod textures;
+pub mod zip_io;
 
 use bof3_emi::Archive;
 
@@ -77,9 +83,67 @@ pub fn inspect_vab_header(bytes: &[u8]) -> Result<(u16, u16, u16), &'static str>
 
 #[cfg(target_arch = "wasm32")]
 mod wasm_abi {
-    use super::{classify_container_magic, inspect_emi_bytes};
+    use super::{character_pack, classify_container_magic, game_data, inspect_emi_bytes, palettes, textures};
     use core::alloc::Layout;
     use std::alloc::{alloc, dealloc};
+    use std::sync::Mutex;
+
+    static LAST_LEN: Mutex<usize> = Mutex::new(0);
+    static LAST_ERR: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+
+    fn set_last_len(len: usize) {
+        if let Ok(mut g) = LAST_LEN.lock() {
+            *g = len;
+        }
+    }
+
+    fn set_last_err(msg: &str) {
+        if let Ok(mut g) = LAST_ERR.lock() {
+            g.clear();
+            g.extend_from_slice(msg.as_bytes());
+        }
+    }
+
+    fn return_bytes(result: Result<Vec<u8>, String>) -> *mut u8 {
+        match result {
+            Ok(bytes) => {
+                set_last_err("");
+                let len = bytes.len();
+                set_last_len(len);
+                if len == 0 {
+                    return core::ptr::null_mut();
+                }
+                let ptr = bof3_wasm_alloc(len);
+                if ptr.is_null() {
+                    set_last_len(0);
+                    set_last_err("out of WASM linear memory");
+                    return core::ptr::null_mut();
+                }
+                // SAFETY: `ptr` was just allocated for `len` bytes.
+                unsafe { core::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr, len) };
+                ptr
+            }
+            Err(msg) => {
+                set_last_len(0);
+                set_last_err(&msg);
+                core::ptr::null_mut()
+            }
+        }
+    }
+
+    fn run_json_cook<T, F>(ptr: *const u8, len: usize, f: F) -> *mut u8
+    where
+        T: serde::de::DeserializeOwned,
+        F: FnOnce(&T) -> Result<Vec<u8>, String>,
+    {
+        if ptr.is_null() || len == 0 {
+            return return_bytes(Err("empty JSON input".into()));
+        }
+        // SAFETY: caller passes a valid linear-memory slice allocated via `bof3_wasm_alloc`.
+        let slice = unsafe { core::slice::from_raw_parts(ptr, len) };
+        let parsed = serde_json::from_slice::<T>(slice).map_err(|e| format!("invalid cook JSON: {e}"));
+        return_bytes(parsed.and_then(|req| f(&req)))
+    }
 
     #[unsafe(no_mangle)]
     pub extern "C" fn bof3_wasm_alloc(len: usize) -> *mut u8 {
@@ -105,6 +169,21 @@ mod wasm_abi {
     }
 
     #[unsafe(no_mangle)]
+    pub extern "C" fn bof3_wasm_last_len() -> usize {
+        LAST_LEN.lock().map(|g| *g).unwrap_or(0)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn bof3_wasm_last_err_ptr() -> *const u8 {
+        LAST_ERR.lock().map(|g| if g.is_empty() { core::ptr::null() } else { g.as_ptr() }).unwrap_or(core::ptr::null())
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn bof3_wasm_last_err_len() -> usize {
+        LAST_ERR.lock().map(|g| g.len()).unwrap_or(0)
+    }
+
+    #[unsafe(no_mangle)]
     pub extern "C" fn bof3_wasm_classify_magic(ptr: *const u8, len: usize) -> u32 {
         if ptr.is_null() || len == 0 {
             return 0;
@@ -125,6 +204,41 @@ mod wasm_abi {
             Ok(summary) => summary.entry_count as i32,
             Err(_) => -1,
         }
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn bof3_wasm_cook_game_data(ptr: *const u8, len: usize) -> *mut u8 {
+        run_json_cook(ptr, len, game_data::cook_game_data_pk4)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn bof3_wasm_cook_texture_layer(ptr: *const u8, len: usize) -> *mut u8 {
+        run_json_cook(ptr, len, textures::cook_texture_layer_pk4)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn bof3_wasm_workspace_process_png(ptr: *const u8, len: usize) -> *mut u8 {
+        run_json_cook(ptr, len, textures::workspace_process_png)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn bof3_wasm_workspace_export_zip(ptr: *const u8, len: usize) -> *mut u8 {
+        run_json_cook(ptr, len, textures::workspace_export_zip)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn bof3_wasm_cook_palette_zip(ptr: *const u8, len: usize) -> *mut u8 {
+        run_json_cook(ptr, len, palettes::cook_palette_zip)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn bof3_wasm_cook_character_pack_zip(ptr: *const u8, len: usize) -> *mut u8 {
+        run_json_cook(ptr, len, character_pack::cook_character_pack_zip)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn bof3_wasm_mix_pk4(ptr: *const u8, len: usize) -> *mut u8 {
+        run_json_cook(ptr, len, textures::mix_pk4_archives)
     }
 }
 
