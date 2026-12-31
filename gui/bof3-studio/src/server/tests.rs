@@ -287,5 +287,53 @@ fn http_api_serves_all_ten_studios_and_guards_traversal() {
     assert!(h.contains("200 OK"));
     assert!(String::from_utf8_lossy(&b).contains("current_version"));
 
+    // 13. Unified /api/v1/{health,capabilities,studio/*} contract.
+    let (h, b) = send_http(&state, "GET", "/api/v1/health", None);
+    assert!(h.contains("200 OK"));
+    assert!(h.contains("X-Content-Type-Options: nosniff"));
+    assert!(h.contains("Cross-Origin-Opener-Policy: same-origin"));
+    let health: Value = serde_json::from_slice(&b).expect("health json");
+    assert_eq!(health["ok"], true);
+    assert_eq!(health["studio"], true);
+
+    let (h, b) = send_http(&state, "GET", "/api/v1/capabilities", None);
+    assert!(h.contains("200 OK"));
+    let caps: Value = serde_json::from_slice(&b).expect("capabilities json");
+    assert_eq!(caps["schema"], 1);
+    assert_eq!(caps["studio"], true);
+    assert_eq!(caps["workspaces"].as_array().map(Vec::len), Some(13));
+
+    let (h, b) = send_http(&state, "GET", "/api/v1/studio/stats", None);
+    assert!(h.contains("200 OK"));
+    assert!(String::from_utf8_lossy(&b).contains("logical_assets"));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn static_dir_serves_frontend_and_blocks_traversal() {
+    let dir = std::env::temp_dir().join(format!("bof3-studio-static-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let static_root = dir.join("dist");
+    std::fs::create_dir_all(static_root.join("assets")).expect("mkdir static");
+    std::fs::write(static_root.join("index.html"), "<!doctype html><title>Unified</title>").expect("write html");
+    std::fs::write(static_root.join("assets/app.js"), "export const ok = 1;").expect("write js");
+
+    let ws = Workspace::open_or_create(&dir.join("ws")).expect("workspace");
+    let state = Arc::new(ServerState::from_workspace_with_options(ws, "127.0.0.1:0".into(), None, None, Some(static_root)));
+
+    let (h, b) = send_http(&state, "GET", "/", None);
+    assert!(h.contains("200 OK"));
+    assert!(h.contains("text/html"));
+    assert!(String::from_utf8_lossy(&b).contains("Unified"));
+
+    let (h, b) = send_http(&state, "GET", "/assets/app.js", None);
+    assert!(h.contains("200 OK"));
+    assert!(h.contains("text/javascript"));
+    assert!(String::from_utf8_lossy(&b).contains("export const ok = 1;"));
+
+    let (h, _) = send_http(&state, "GET", "/../../etc/passwd", None);
+    assert!(h.contains("400 Bad Request") || h.contains("403 Forbidden"));
+
     let _ = std::fs::remove_dir_all(&dir);
 }
