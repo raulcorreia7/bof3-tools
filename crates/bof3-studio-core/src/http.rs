@@ -708,4 +708,140 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[cfg(all(feature = "editor-ffi", unix))]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn live_openbof3_stage3_http_and_b3fr_ws_e2e() {
+        let Ok(lib_path) = std::env::var("ENGINE_EDITOR_FFI_LIB") else {
+            return;
+        };
+        let dir = std::env::temp_dir().join(format!("bof3-studio-core-stage3-e2e-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let ws = Workspace::open_or_create(&dir).expect("ws");
+        let host = crate::engine_host::DynamicEditorHost::load(Path::new(&lib_path)).expect("load live libengine_editor_ffi.so");
+        assert!(host.has_render_rgba(), "expected Stage 3 libengine_editor_ffi.so to export engine_editor_render_rgba");
+
+        let mut state = StudioState::from_workspace(ws, "127.0.0.1:0".into(), None);
+        state.engine_host = std::sync::Mutex::new(Box::new(host));
+        state.engine_host_kind = crate::engine_host::EngineHostKind::DynamicFfi;
+        let state = Arc::new(state);
+        let app = standalone_router(Arc::clone(&state));
+
+        // 1) Health & Capabilities report live dynamic_ffi backend.
+        let (st, _, body) = send_req(&app, "GET", "/api/v1/health", None).await;
+        assert_eq!(st, StatusCode::OK);
+        let health: Value = serde_json::from_slice(&body).expect("health json");
+        assert_eq!(health["engine"], "dynamic_ffi");
+
+        let (st, _, body) = send_req(&app, "GET", "/api/v1/capabilities", None).await;
+        assert_eq!(st, StatusCode::OK);
+        let caps: Value = serde_json::from_slice(&body).expect("caps json");
+        assert_eq!(caps["engine_backend"], "dynamic_ffi");
+        assert_eq!(caps["binary_ws"], true);
+        assert_eq!(caps["sse_events"], true);
+
+        // 2) Live PIE Play / Step (Paused) / Stop over multi-threaded HTTP dispatch.
+        let (st, _, _) = send_req(&app, "POST", "/api/v1/studio/engine/mode", Some(br#"{"action":"play"}"#)).await;
+        assert_eq!(st, StatusCode::OK);
+        let (st, _, _) = send_req(&app, "POST", "/api/v1/studio/engine/mode", Some(br#"{"action":"step"}"#)).await;
+        assert_eq!(st, StatusCode::OK);
+        let (st, _, body) = send_req(&app, "GET", "/api/v1/studio/engine/status", None).await;
+        assert_eq!(st, StatusCode::OK);
+        let status_json: Value = serde_json::from_slice(&body).expect("engine status");
+        assert_eq!(status_json["mode"], "paused");
+        assert!(status_json["metrics"]["frame_index"].as_u64().unwrap_or(0) >= 1);
+
+        // 3) Entities / Prototypes, Console command, Luau eval, and Undo/Redo round trip.
+        let (st, _, body) = send_req(&app, "GET", "/api/v1/studio/engine/entities", None).await;
+        assert_eq!(st, StatusCode::OK);
+        assert!(!body.is_empty());
+
+        let (st, _, body) = send_req(&app, "POST", "/api/v1/studio/engine/command", Some(br#"{"command":"help"}"#)).await;
+        assert!(st == StatusCode::OK || st == StatusCode::BAD_REQUEST, "unexpected command status {st}");
+        assert!(!String::from_utf8_lossy(&body).contains("THREAD_ERROR"));
+
+        let png = synthetic_png();
+        let save_req = json!({ "path": "textures/stage3_e2e.png", "png_base64": base64_encode(&png) }).to_string();
+        let (st, _, _) = send_req(&app, "POST", "/api/v1/studio/texture", Some(save_req.as_bytes())).await;
+        assert_eq!(st, StatusCode::OK);
+        let (st, _, _) = send_req(&app, "POST", "/api/v1/studio/history/undo", None).await;
+        assert_eq!(st, StatusCode::OK);
+        let (st, _, _) = send_req(&app, "POST", "/api/v1/studio/history/redo", None).await;
+        assert_eq!(st, StatusCode::OK);
+
+        // 4) Live B3FR binary WebSocket viewport streaming from real engine_editor_render_rgba.
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let ws_app = app.clone();
+        let server_task = tokio::spawn(async move {
+            let _ = axum::serve(listener, ws_app).await;
+        });
+
+        let mut stream = tokio::net::TcpStream::connect(addr).await.expect("connect");
+        let upgrade = format!(
+            "GET /api/v1/studio/engine/ws?w=64&h=64&hz=30 HTTP/1.1\r\n\
+             Host: {addr}\r\n\
+             Upgrade: websocket\r\n\
+             Connection: Upgrade\r\n\
+             Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\
+             Sec-WebSocket-Version: 13\r\n\r\n"
+        );
+        stream.write_all(upgrade.as_bytes()).await.expect("send upgrade");
+        let mut buf = Vec::new();
+        let mut tmp = [0u8; 4096];
+        let header_end = loop {
+            let n = stream.read(&mut tmp).await.expect("read upgrade");
+            assert!(n > 0);
+            buf.extend_from_slice(&tmp[..n]);
+            if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                break pos + 4;
+            }
+        };
+        assert!(String::from_utf8_lossy(&buf[..header_end]).contains("101 Switching Protocols"));
+
+        let mut frame = buf[header_end..].to_vec();
+        while frame.len() < 4 {
+            let n = stream.read(&mut tmp).await.expect("read ws hdr");
+            assert!(n > 0);
+            frame.extend_from_slice(&tmp[..n]);
+        }
+        assert_eq!(frame[0], 0x82);
+        let len_byte = frame[1] & 0x7F;
+        let (payload_offset, payload_len) = if len_byte == 126 { (4usize, u16::from_be_bytes([frame[2], frame[3]]) as usize) } else { (2usize, len_byte as usize) };
+        assert_eq!(payload_len, 16 + 64 * 64 * 4);
+        while frame.len() < payload_offset + payload_len {
+            let n = stream.read(&mut tmp).await.expect("read ws payload");
+            assert!(n > 0);
+            frame.extend_from_slice(&tmp[..n]);
+        }
+        let payload = &frame[payload_offset..payload_offset + payload_len];
+        assert_eq!(&payload[0..4], &FRAME_MAGIC);
+        assert_eq!(u16::from_le_bytes([payload[4], payload[5]]), 64);
+        assert_eq!(u16::from_le_bytes([payload[6], payload[7]]), 64);
+        assert_eq!(payload[12], FRAME_FORMAT_RGBA8);
+        assert!(payload[16..].iter().any(|&b| b != 0), "expected non-zero live RGBA pixels from engine_editor_render_rgba");
+
+        // 5) 8-way concurrent multi-threaded stress: zero THREAD_ERROR, zero deadlocks.
+        let mut tasks = Vec::new();
+        for i in 0..8 {
+            let app_c = app.clone();
+            tasks.push(tokio::spawn(async move {
+                let path = match i % 3 {
+                    0 => "/api/v1/studio/engine/status",
+                    1 => "/api/v1/studio/engine/entities",
+                    _ => "/api/v1/studio/engine/frame?w=64&h=64",
+                };
+                let (s, _, _) = send_req(&app_c, "GET", path, None).await;
+                assert_eq!(s, StatusCode::OK, "concurrent request {i} ({path}) failed");
+            }));
+        }
+        for t in tasks {
+            t.await.expect("join concurrent task");
+        }
+
+        let (st, _, _) = send_req(&app, "POST", "/api/v1/studio/engine/mode", Some(br#"{"action":"stop"}"#)).await;
+        assert_eq!(st, StatusCode::OK);
+        server_task.abort();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
