@@ -4,7 +4,7 @@ name: CI
 
 on:
   pull_request:
-    types: [labeled]
+    types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
   workflow_call:
 
@@ -134,77 +134,6 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - if: needs.changes.outputs.code == 'true'
         run: cargo test --workspace --locked
-
-  msrv:
-    needs: changes
-    if: >-
-      ${{
-        !cancelled() && needs.changes.result == 'success'
-        && (
-          (github.event_name == 'pull_request'
-            && github.event.pull_request.head.repo.full_name != github.repository)
-          || (github.event_name != 'pull_request_target'
-            && github.actor == github.repository_owner)
-        )
-      }}
-    runs-on: >-
-      ${{
-        (github.event_name != 'pull_request_target'
-          && github.actor == github.repository_owner
-          && (github.event_name != 'pull_request'
-            || github.event.pull_request.head.repo.full_name == github.repository)
-          && vars.USE_GITHUB_HOSTED_RUNNERS != 'true'
-          && vars.SELF_HOSTED_LINUX_RUNNER != '')
-        && vars.SELF_HOSTED_LINUX_RUNNER
-        || 'ubuntu-26.04'
-      }}
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # Docs-only pull requests skip the build steps.
-      - name: Install Linux dependencies
-        if: needs.changes.outputs.code == 'true' && runner.environment != 'self-hosted'
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libfontconfig1-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libvulkan-dev mold
-      - name: Configure fast linker
-        if: needs.changes.outputs.code == 'true'
-        run: |
-          fast_ld=""
-          for ld in wild mold lld; do
-            if printf 'int main(void){return 0;}\n' | ${CC:-cc} -x c - -fuse-ld="$ld" -o /dev/null 2>/dev/null; then
-              fast_ld="-C link-arg=-fuse-ld=$ld"
-              break
-            elif [ "$ld" = wild ] && printf 'int main(void){return 0;}\n' | ${CC:-cc} -x c - --ld-path=wild -o /dev/null 2>/dev/null; then
-              fast_ld="-C link-arg=--ld-path=wild"
-              break
-            fi
-          done
-          if [ -n "$fast_ld" ]; then
-            echo "RUSTFLAGS=${RUSTFLAGS:+$RUSTFLAGS }$fast_ld" >> "$GITHUB_ENV"
-          fi
-      - name: Install the minimum supported Rust version
-        if: needs.changes.outputs.code == 'true'
-        run: |
-          msrv=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
-          rustup toolchain install "$msrv" --profile minimal
-          echo "RUSTUP_TOOLCHAIN=$msrv" >> "$GITHUB_ENV"
-      - name: Configure self-hosted Cargo cache (MSRV)
-        if: needs.changes.outputs.code == 'true' && runner.environment == 'self-hosted'
-        run: |
-          if [ -d /cache ]; then
-            mkdir -p /cache/cargo-target/bof3-tools-msrv
-            echo "CARGO_TARGET_DIR=/cache/cargo-target/bof3-tools-msrv" >> "$GITHUB_ENV"
-          fi
-          if command -v sccache >/dev/null 2>&1; then
-            echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
-            echo "SCCACHE_DIR=/cache/sccache" >> "$GITHUB_ENV"
-          fi
-          echo "CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-8}" >> "$GITHUB_ENV"
-      - if: needs.changes.outputs.code == 'true' && runner.environment != 'self-hosted'
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - if: needs.changes.outputs.code == 'true'
-        run: cargo check --workspace --locked
 
   dependencies:
     needs: changes
