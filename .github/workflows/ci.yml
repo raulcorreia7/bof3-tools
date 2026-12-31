@@ -73,10 +73,6 @@ jobs:
             && github.actor == github.repository_owner)
         )
       }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-26.04]
     runs-on: >-
       ${{
         (github.event_name != 'pull_request_target'
@@ -229,18 +225,7 @@ jobs:
         with:
           persist-credentials: false
       # Run cargo-deny when the lockfile changes or outside pull requests.
-      - name: Run cargo-deny
-        if: >-
-          ${{
-            (needs.changes.outputs.lock == 'true' || github.event_name != 'pull_request')
-            && runner.environment == 'self-hosted'
-          }}
-        run: cargo deny check
-      - if: >-
-          ${{
-            (needs.changes.outputs.lock == 'true' || github.event_name != 'pull_request')
-            && runner.environment != 'self-hosted'
-          }}
+      - if: ${{ needs.changes.outputs.lock == 'true' || github.event_name != 'pull_request' }}
         uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
 
   build-cli:
