@@ -5,7 +5,6 @@
 
 use std::env;
 use std::fs;
-use std::net::TcpStream;
 use std::path::PathBuf;
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -13,7 +12,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::write_json;
+use super::ApiResponse;
 
 const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 const CACHE_TTL_SECS: u64 = 24 * 60 * 60;
@@ -158,7 +157,7 @@ fn load_manifest_json() -> Result<String, String> {
     String::from_utf8(output.stdout).map_err(|_| "manifest was not valid UTF-8".to_string())
 }
 
-pub(crate) fn status(stream: &mut TcpStream) -> Result<(), String> {
+pub(crate) fn status() -> ApiResponse {
     let st = read_cached(None).unwrap_or_else(|| StudioUpdateStatus {
         status: "unchecked".into(),
         current_version: CURRENT_VERSION.to_string(),
@@ -170,10 +169,10 @@ pub(crate) fn status(stream: &mut TcpStream) -> Result<(), String> {
         from_cache: false,
         message: Some("no cached update check yet".into()),
     });
-    write_json(stream, "200 OK", &st)
+    ApiResponse::ok_json(&st)
 }
 
-pub(crate) fn check(stream: &mut TcpStream, body: &[u8]) -> Result<(), String> {
+pub(crate) fn check(body: &[u8]) -> ApiResponse {
     let req: Value = if body.is_empty() { Value::Null } else { serde_json::from_slice(body).unwrap_or(Value::Null) };
     let channel = match req["channel"].as_str().unwrap_or("stable") {
         "beta" => "beta",
@@ -182,7 +181,7 @@ pub(crate) fn check(stream: &mut TcpStream, body: &[u8]) -> Result<(), String> {
     };
     let force = req["force"].as_bool().unwrap_or(false);
     if !force && let Some(cached) = read_cached(Some(channel)) {
-        return write_json(stream, "200 OK", &cached);
+        return ApiResponse::ok_json(&cached);
     }
 
     let now = now_epoch();
@@ -245,5 +244,5 @@ pub(crate) fn check(stream: &mut TcpStream, body: &[u8]) -> Result<(), String> {
         },
     };
     write_cached(&res);
-    write_json(stream, "200 OK", &res)
+    ApiResponse::ok_json(&res)
 }

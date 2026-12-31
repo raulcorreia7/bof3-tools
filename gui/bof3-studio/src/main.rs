@@ -30,7 +30,7 @@ mod retail_support;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-pub use bof3_studio::{catalog, engine_host, media, pack, project, save, save_v2, schema, server, spritesheet, studio, workflow, workspace};
+pub use bof3_studio::{api, catalog, engine_host, media, pack, project, save, save_v2, schema, server, spritesheet, studio, workflow, workspace};
 
 fn usage() {
     eprintln!(
@@ -67,7 +67,7 @@ fn main() -> ExitCode {
         Some("gui") => cmd_gui(&args[1..]),
         _ => {
             let disc = args.first().map(PathBuf::from);
-            let ws_dir = args.get(1).map(PathBuf::from).unwrap_or_else(|| server::default_workspace_dir(disc.as_ref()));
+            let ws_dir = args.get(1).map(PathBuf::from).unwrap_or_else(|| api::default_workspace_dir(disc.as_ref()));
             let mut ws = match workspace::Workspace::open_or_create(&ws_dir) {
                 Ok(w) => w,
                 Err(e) => {
@@ -127,13 +127,13 @@ fn cmd_serve(args: &[String]) -> Result<(), String> {
             other => return Err(format!("unknown serve flag: {other}")),
         }
     }
-    let root = ws_dir.unwrap_or_else(|| server::default_workspace_dir(disc.as_ref()));
+    let root = ws_dir.unwrap_or_else(|| api::default_workspace_dir(disc.as_ref()));
     let mut ws = workspace::Workspace::open_or_create(&root)?;
     if let Some(disc_dir) = &disc {
         let stats = ws.import_legacy_disc(disc_dir, None)?;
         println!("Imported {} assets ({} unique blobs, {} bytes saved)", stats.logical_assets, stats.unique_blobs, stats.saved_bytes);
     }
-    server::serve_with_options(ws, server::ServeOptions { bind, open_browser, disc_dir: disc, static_dir })
+    server::serve_with_options(ws, api::ServeOptions { bind, open_browser, disc_dir: disc, static_dir })
 }
 
 fn cmd_export(args: &[String]) -> Result<(), String> {

@@ -1,7 +1,6 @@
 //! Disc media (XA / STR / CD-DA / WAV) and PS1 Memory Card (`.mcr`/`.mcd`/`.srm`) API routes.
 
 use std::fs;
-use std::net::TcpStream;
 use std::path::Path;
 
 use bof3_emi::text::codec::name_field;
@@ -11,9 +10,10 @@ use serde_json::{Value, json};
 use crate::media::{self, MediaKind};
 use crate::save::{self, Bof3SavePatch};
 
-use super::{ServerState, base64_decode, query_param, validate_safe_rel_path, write_download, write_error, write_json};
+use super::api_common::parse_json_body;
+use super::{ApiResponse, StudioState, base64_decode, query_param, validate_safe_rel_path};
 
-pub(crate) fn list_media(stream: &mut TcpStream, state: &ServerState) -> Result<(), String> {
+pub(crate) fn list_media(state: &StudioState) -> ApiResponse {
     let mut items = Vec::new();
     if let Some(ref dir) = state.media_dir
         && let Ok(entries) = media::enumerate_media_dir(dir)
@@ -22,24 +22,24 @@ pub(crate) fn list_media(stream: &mut TcpStream, state: &ServerState) -> Result<
             items.push(json!({ "source": "media_dir", "path": e.rel_path, "kind": e.kind, "size_bytes": e.size_bytes }));
         }
     }
-    let ws = state.workspace.lock().map_err(|_| "workspace lock poisoned".to_string())?;
+    let Ok(ws) = state.workspace.lock() else { return ApiResponse::error(500, "workspace lock poisoned") };
     for rec in ws.index.assets.values() {
         let lower = rec.path.to_ascii_lowercase();
         if lower.ends_with(".xa") || lower.ends_with(".str") || lower.ends_with(".cdda") || lower.ends_with(".wav") || lower.ends_with(".vab") || lower.ends_with(".sep") || rec.kind == "audio" {
             items.push(json!({ "source": "workspace", "path": rec.path, "kind": rec.kind, "size_bytes": rec.bytes }));
         }
     }
-    write_json(stream, "200 OK", &items)
+    ApiResponse::ok_json(&items)
 }
 
-pub(crate) fn inspect_media(stream: &mut TcpStream, state: &ServerState, body: &[u8]) -> Result<(), String> {
-    let req: Value = match serde_json::from_slice(body) {
+pub(crate) fn inspect_media(state: &StudioState, body: &[u8]) -> ApiResponse {
+    let req = match parse_json_body::<Value>(body, "JSON") {
         Ok(v) => v,
-        Err(e) => return write_error(stream, "400 Bad Request", &format!("invalid JSON: {e}")),
+        Err(resp) => return resp,
     };
     let (name, bytes) = match resolve_media_bytes(state, &req) {
         Ok(pair) => pair,
-        Err(err) => return write_error(stream, "400 Bad Request", &err),
+        Err(err) => return ApiResponse::error(400, &err),
     };
     let kind = MediaKind::classify_path(Path::new(&name)).or_else(|| match req["kind"].as_str() {
         Some("xa_audio" | "xa") => Some(MediaKind::XaAudio),
@@ -49,41 +49,41 @@ pub(crate) fn inspect_media(stream: &mut TcpStream, state: &ServerState, body: &
         _ => None,
     });
     let Some(kind) = kind else {
-        return write_error(stream, "400 Bad Request", "unsupported media format (expected .xa, .str, .cdda, or .wav)");
+        return ApiResponse::error(400, "unsupported media format (expected .xa, .str, .cdda, or .wav)");
     };
     match media::inspect_media_metadata_json(&name, kind, &bytes) {
-        Ok(info) => write_json(stream, "200 OK", &info),
-        Err(err) => write_error(stream, "400 Bad Request", &err),
+        Ok(info) => ApiResponse::ok_json(&info),
+        Err(err) => ApiResponse::error(400, &err),
     }
 }
 
-pub(crate) fn export_wav(stream: &mut TcpStream, state: &ServerState, body: &[u8]) -> Result<(), String> {
-    let req: Value = match serde_json::from_slice(body) {
+pub(crate) fn export_wav(state: &StudioState, body: &[u8]) -> ApiResponse {
+    let req = match parse_json_body::<Value>(body, "JSON") {
         Ok(v) => v,
-        Err(e) => return write_error(stream, "400 Bad Request", &format!("invalid JSON: {e}")),
+        Err(resp) => return resp,
     };
     let (name, bytes) = match resolve_media_bytes(state, &req) {
         Ok(pair) => pair,
-        Err(err) => return write_error(stream, "400 Bad Request", &err),
+        Err(err) => return ApiResponse::error(400, &err),
     };
     let kind = MediaKind::classify_path(Path::new(&name));
     match kind {
         Some(MediaKind::XaAudio) => {
             let ch = req["channel"].as_u64().unwrap_or(0) as u8;
             match media::export_xa_channel_wav(&bytes, ch) {
-                Ok(out) => write_download(stream, out.mime, &out.filename, &out.bytes),
-                Err(err) => write_error(stream, "400 Bad Request", &err),
+                Ok(out) => ApiResponse::download(out.mime, &out.filename, out.bytes),
+                Err(err) => ApiResponse::error(400, &err),
             }
         }
         Some(MediaKind::CdDa) => match media::export_cdda_wav(&bytes) {
-            Ok(wav) => write_download(stream, "audio/wav", "track.wav", &wav),
-            Err(err) => write_error(stream, "400 Bad Request", &err),
+            Ok(wav) => ApiResponse::download("audio/wav", "track.wav", wav),
+            Err(err) => ApiResponse::error(400, &err),
         },
-        _ => write_error(stream, "400 Bad Request", "WAV export supports .xa and .cdda streams"),
+        _ => ApiResponse::error(400, "WAV export supports .xa and .cdda streams"),
     }
 }
 
-fn resolve_media_bytes(state: &ServerState, req: &Value) -> Result<(String, Vec<u8>), String> {
+fn resolve_media_bytes(state: &StudioState, req: &Value) -> Result<(String, Vec<u8>), String> {
     if let Some(b64) = req["data_base64"].as_str() {
         let name = req["name"].as_str().unwrap_or("upload.xa").to_string();
         return Ok((name, base64_decode(b64)?));
@@ -107,39 +107,40 @@ fn resolve_media_bytes(state: &ServerState, req: &Value) -> Result<(String, Vec<
     Ok((rel, bytes))
 }
 
-pub(crate) fn save_status(stream: &mut TcpStream, state: &ServerState) -> Result<(), String> {
-    let guard = state.memcard.lock().map_err(|_| "memcard lock poisoned".to_string())?;
+pub(crate) fn save_status(state: &StudioState) -> ApiResponse {
+    let Ok(guard) = state.memcard.lock() else { return ApiResponse::error(500, "memcard lock poisoned") };
     let Some((name, card)) = guard.as_ref() else {
-        return write_json(stream, "200 OK", &json!({ "loaded": false }));
+        return ApiResponse::ok_json(&json!({ "loaded": false }));
     };
     match save::inspect_card(card) {
-        Ok(report) => write_json(stream, "200 OK", &json!({ "loaded": true, "filename": name, "report": report })),
-        Err(err) => write_error(stream, "400 Bad Request", &err),
+        Ok(report) => ApiResponse::ok_json(&json!({ "loaded": true, "filename": name, "report": report })),
+        Err(err) => ApiResponse::error(400, &err),
     }
 }
 
-pub(crate) fn save_load(stream: &mut TcpStream, state: &ServerState, body: &[u8]) -> Result<(), String> {
-    let req: Value = match serde_json::from_slice(body) {
+pub(crate) fn save_load(state: &StudioState, body: &[u8]) -> ApiResponse {
+    let req = match parse_json_body::<Value>(body, "JSON") {
         Ok(v) => v,
-        Err(e) => return write_error(stream, "400 Bad Request", &format!("invalid JSON: {e}")),
+        Err(resp) => return resp,
     };
     let name = req["filename"].as_str().unwrap_or("memorycard.mcr").to_string();
     let bytes = match req["data_base64"].as_str() {
         Some(b64) => match base64_decode(b64) {
             Ok(b) => b,
-            Err(e) => return write_error(stream, "400 Bad Request", &e),
+            Err(e) => return ApiResponse::error(400, &e),
         },
-        None => return write_error(stream, "400 Bad Request", "missing data_base64"),
+        None => return ApiResponse::error(400, "missing data_base64"),
     };
     let report = match save::inspect_card(&bytes) {
         Ok(r) => r,
-        Err(err) => return write_error(stream, "400 Bad Request", &err),
+        Err(err) => return ApiResponse::error(400, &err),
     };
-    *state.memcard.lock().map_err(|_| "memcard lock poisoned".to_string())? = Some((name.clone(), bytes));
-    write_json(stream, "200 OK", &json!({ "loaded": true, "filename": name, "report": report }))
+    let Ok(mut guard) = state.memcard.lock() else { return ApiResponse::error(500, "memcard lock poisoned") };
+    *guard = Some((name.clone(), bytes));
+    ApiResponse::ok_json(&json!({ "loaded": true, "filename": name, "report": report }))
 }
 
-pub(crate) fn save_demo(stream: &mut TcpStream, state: &ServerState) -> Result<(), String> {
+pub(crate) fn save_demo(state: &StudioState) -> ApiResponse {
     let mut card = save::formatted_card();
     let mut payload = vec![0u8; bof3_save::PAYLOAD_BYTES];
     payload[0..4].copy_from_slice(b"BOF3");
@@ -160,50 +161,54 @@ pub(crate) fn save_demo(stream: &mut TcpStream, state: &ServerState) -> Result<(
     rec[0x3C..0x3E].copy_from_slice(&120u16.to_le_bytes());
     rec[0x1C..0x1E].copy_from_slice(&120u16.to_le_bytes());
     let _ = save::write_bof3_slot(&mut card, 1, "BASLUS-00422BOF301", &payload);
-    let report = save::inspect_card(&card)?;
-    *state.memcard.lock().map_err(|_| "memcard lock poisoned".to_string())? = Some(("synthetic_demo.mcr".into(), card));
-    write_json(stream, "200 OK", &json!({ "loaded": true, "filename": "synthetic_demo.mcr", "report": report }))
+    let report = match save::inspect_card(&card) {
+        Ok(r) => r,
+        Err(err) => return ApiResponse::error(500, &err),
+    };
+    let Ok(mut guard) = state.memcard.lock() else { return ApiResponse::error(500, "memcard lock poisoned") };
+    *guard = Some(("synthetic_demo.mcr".into(), card));
+    ApiResponse::ok_json(&json!({ "loaded": true, "filename": "synthetic_demo.mcr", "report": report }))
 }
 
-pub(crate) fn save_slot(stream: &mut TcpStream, state: &ServerState, query: &str) -> Result<(), String> {
+pub(crate) fn save_slot(state: &StudioState, query: &str) -> ApiResponse {
     let block = query_param(query, "block").and_then(|s| s.parse::<usize>().ok()).unwrap_or(1);
-    let guard = state.memcard.lock().map_err(|_| "memcard lock poisoned".to_string())?;
+    let Ok(guard) = state.memcard.lock() else { return ApiResponse::error(500, "memcard lock poisoned") };
     let Some((_, card)) = guard.as_ref() else {
-        return write_error(stream, "404 Not Found", "no memory card loaded");
+        return ApiResponse::error(404, "no memory card loaded");
     };
     match save::inspect_bof3_slot(card, block) {
-        Ok(summary) => write_json(stream, "200 OK", &summary),
-        Err(err) => write_error(stream, "400 Bad Request", &err),
+        Ok(summary) => ApiResponse::ok_json(&summary),
+        Err(err) => ApiResponse::error(400, &err),
     }
 }
 
-pub(crate) fn save_patch(stream: &mut TcpStream, state: &ServerState, body: &[u8]) -> Result<(), String> {
-    let req: Value = match serde_json::from_slice(body) {
+pub(crate) fn save_patch(state: &StudioState, body: &[u8]) -> ApiResponse {
+    let req = match parse_json_body::<Value>(body, "JSON") {
         Ok(v) => v,
-        Err(e) => return write_error(stream, "400 Bad Request", &format!("invalid JSON: {e}")),
+        Err(resp) => return resp,
     };
     let block = req["block"].as_u64().unwrap_or(1) as usize;
     let patch: Bof3SavePatch = match serde_json::from_value(req["patch"].clone()) {
         Ok(p) => p,
-        Err(e) => return write_error(stream, "400 Bad Request", &format!("invalid patch: {e}")),
+        Err(e) => return ApiResponse::error(400, &format!("invalid patch: {e}")),
     };
-    let mut guard = state.memcard.lock().map_err(|_| "memcard lock poisoned".to_string())?;
+    let Ok(mut guard) = state.memcard.lock() else { return ApiResponse::error(500, "memcard lock poisoned") };
     let Some((_, card)) = guard.as_mut() else {
-        return write_error(stream, "404 Not Found", "no memory card loaded");
+        return ApiResponse::error(404, "no memory card loaded");
     };
     match save::apply_bof3_patch(card, block, &patch) {
-        Ok(summary) => write_json(stream, "200 OK", &json!({ "ok": true, "slot": summary })),
-        Err(err) => write_error(stream, "400 Bad Request", &err),
+        Ok(summary) => ApiResponse::ok_json(&json!({ "ok": true, "slot": summary })),
+        Err(err) => ApiResponse::error(400, &err),
     }
 }
 
-pub(crate) fn save_export(stream: &mut TcpStream, state: &ServerState) -> Result<(), String> {
-    let guard = state.memcard.lock().map_err(|_| "memcard lock poisoned".to_string())?;
+pub(crate) fn save_export(state: &StudioState) -> ApiResponse {
+    let Ok(guard) = state.memcard.lock() else { return ApiResponse::error(500, "memcard lock poisoned") };
     let Some((name, card)) = guard.as_ref() else {
-        return write_error(stream, "404 Not Found", "no memory card loaded");
+        return ApiResponse::error(404, "no memory card loaded");
     };
     match save::export_card_bytes(card) {
-        Ok(bytes) => write_download(stream, "application/octet-stream", name, &bytes),
-        Err(err) => write_error(stream, "400 Bad Request", &err),
+        Ok(bytes) => ApiResponse::download("application/octet-stream", name, bytes),
+        Err(err) => ApiResponse::error(400, &err),
     }
 }
