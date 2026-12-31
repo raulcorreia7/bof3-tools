@@ -1,6 +1,6 @@
 [package]
 name = "bof3-studio-wasm"
-description = "Zero-JS-glue, no_std-compatible Rust WASM codec core for client-side BOF3 EMI and PS1 archive inspection."
+description = "Zero-JS-glue pure-Rust WASM codec and modpack cook core for browser BOF3 Studio."
 version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
@@ -13,7 +13,12 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 bof3-emi = { workspace = true, default-features = false }
+flate2.workspace = true
+image = { workspace = true, features = ["png"] }
 psx-formats = { workspace = true, default-features = false }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
 
 [lints]
 workspace = true
