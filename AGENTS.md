@@ -92,7 +92,8 @@ MITNC-1.0, `publish = false`). Read [README.md](README.md), [docs/README.md](doc
   with both set to fail on skips. Keep FFI headers and crate docs synced and the default `bof3` CLI
   free of C++ dependencies.
 - Shift left with `ripwire --quality-delta`; prefer consolidated PRs, allow max-speed hotfixes only
-  for urgent failures with immediate tests, and route visual, UI/UX QA to Astra GPT-6.3-Astra.
+  for urgent failures with immediate tests, and use independent visual and adversarial QA for
+  visual and UI/UX checks.
 - Author commits and PRs naturally as the repository owner: zero AI co-author trailers, zero
   em/en dashes, zero spaced double-hyphens, never amend or force-push shared history. Release tags
   (`v[0-9]*`) require matching versions in `cli/bof3/Cargo.toml` and `CHANGELOG.md`
