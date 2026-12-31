@@ -1,13 +1,53 @@
 //! Central HTTP route dispatcher for BOF3 Studio.
 
+use std::borrow::Cow;
 use std::net::TcpStream;
 
-use super::{HttpRequest, ServerState, api_assets, api_editors, api_engine, api_media, api_substitutions, api_update, ui, write_error, write_response};
+use serde_json::json;
+
+use super::{HttpRequest, ServerState, api_assets, api_editors, api_engine, api_media, api_substitutions, api_update, serve_static_asset, ui, write_error, write_json, write_response};
+
+const WORKSPACES: [&str; 13] = ["engine", "party", "tables", "events", "lighting", "script", "l10n", "catalog", "sprite", "area", "media", "save", "modern"];
+
+fn normalize_studio_path(path: &str) -> Cow<'_, str> {
+    if let Some(rest) = path.strip_prefix("/api/v1/studio/") { Cow::Owned(format!("/api/{rest}")) } else { Cow::Borrowed(path) }
+}
 
 pub(crate) fn dispatch(stream: &mut TcpStream, state: &ServerState, req: &HttpRequest) -> Result<(), String> {
-    match (req.method.as_str(), req.path.as_str()) {
-        // Embedded single-page Artist & Modder Studio UI.
-        ("GET", "/") | ("GET", "/index.html") => write_response(stream, "200 OK", "text/html; charset=utf-8", ui::render_index_html().as_bytes()),
+    let normalized = normalize_studio_path(&req.path);
+    match (req.method.as_str(), normalized.as_ref()) {
+        // Unified v1 health and capability negotiation shared with Svelte 5 Studio/Previews frontend.
+        ("GET", "/api/v1/health") => write_json(
+            stream,
+            "200 OK",
+            &json!({
+                "ok": true,
+                "studio": true,
+                "disc": state.disc_dir.is_some(),
+                "engine": state.engine_host_kind.label()
+            }),
+        ),
+        ("GET", "/api/v1/capabilities") => write_json(
+            stream,
+            "200 OK",
+            &json!({
+                "schema": 1,
+                "studio": true,
+                "workspaces": WORKSPACES,
+                "engine_backend": state.engine_host_kind.label(),
+                "disc_attached": state.disc_dir.is_some(),
+                "static_ui": state.static_dir.is_some()
+            }),
+        ),
+
+        // Svelte 5 static bundle when `--static-dir` is configured; embedded UI fallback otherwise.
+        ("GET", "/") | ("GET", "/index.html") => {
+            if let Some(dir) = state.static_dir.as_deref() {
+                serve_static_asset(stream, dir, "index.html")
+            } else {
+                write_response(stream, "200 OK", "text/html; charset=utf-8", ui::render_index_html().as_bytes())
+            }
+        }
 
         // Catalog, deduplication, layers, history, workflows, export.
         ("GET", "/api/stats") => api_assets::stats(stream, state),
@@ -97,6 +137,8 @@ pub(crate) fn dispatch(stream: &mut TcpStream, state: &ServerState, req: &HttpRe
         ("POST", "/api/save-v2/patch") => api_substitutions::save_v2_patch_route(stream, &req.body),
         ("GET", "/api/luau/modern-template") => api_substitutions::luau_modern_template_route(stream, &req.query),
         ("GET", "/api/placeholder/texture") => api_substitutions::placeholder_texture_route(stream, &req.query),
+
+        ("GET", path) if state.static_dir.is_some() && !path.starts_with("/api/") => serve_static_asset(stream, state.static_dir.as_deref().unwrap(), path),
 
         _ => write_error(stream, "404 Not Found", &format!("no route for {} {}", req.method, req.path)),
     }

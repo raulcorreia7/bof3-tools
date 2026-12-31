@@ -36,7 +36,7 @@ fn usage() {
     eprintln!(
         "BOF3 Studio (bof3-edit)\n\n\
          Usage:\n\
-           bof3-edit serve [--workspace DIR] [--disc DIR] [--bind 127.0.0.1:0] [--open]\n\
+           bof3-edit serve [--workspace DIR] [--disc DIR] [--static-dir DIR] [--bind 127.0.0.1:0] [--open]\n\
            bof3-edit export <DISC_DIR> <WORKSPACE_DIR> [--limit N]\n\
            bof3-edit dedup <WORKSPACE_DIR> [--compact]\n\
            bof3-edit spritesheet new <DIR> <ID> <FRAME_W> <FRAME_H> <FPS> <FRAME_COUNT>\n\
@@ -98,6 +98,7 @@ fn main() -> ExitCode {
 fn cmd_serve(args: &[String]) -> Result<(), String> {
     let mut ws_dir: Option<PathBuf> = None;
     let mut disc: Option<PathBuf> = None;
+    let mut static_dir: Option<PathBuf> = None;
     let mut bind = "127.0.0.1:0".to_string();
     let mut open_browser = false;
     let mut i = 0;
@@ -109,6 +110,10 @@ fn cmd_serve(args: &[String]) -> Result<(), String> {
             }
             "--disc" if i + 1 < args.len() => {
                 disc = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+            }
+            "--static-dir" if i + 1 < args.len() => {
+                static_dir = Some(PathBuf::from(&args[i + 1]));
                 i += 2;
             }
             "--bind" if i + 1 < args.len() => {
@@ -124,13 +129,11 @@ fn cmd_serve(args: &[String]) -> Result<(), String> {
     }
     let root = ws_dir.unwrap_or_else(|| server::default_workspace_dir(disc.as_ref()));
     let mut ws = workspace::Workspace::open_or_create(&root)?;
-    if let Some(disc_dir) = disc {
-        let stats = ws.import_legacy_disc(&disc_dir, None)?;
+    if let Some(disc_dir) = &disc {
+        let stats = ws.import_legacy_disc(disc_dir, None)?;
         println!("Imported {} assets ({} unique blobs, {} bytes saved)", stats.logical_assets, stats.unique_blobs, stats.saved_bytes);
-        server::serve_with_disc(ws, &bind, open_browser, Some(disc_dir))
-    } else {
-        server::serve(ws, &bind, open_browser)
     }
+    server::serve_with_options(ws, server::ServeOptions { bind, open_browser, disc_dir: disc, static_dir })
 }
 
 fn cmd_export(args: &[String]) -> Result<(), String> {

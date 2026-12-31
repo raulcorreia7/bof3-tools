@@ -6,6 +6,7 @@
 //! `EngineHost`.
 
 mod api_assets;
+mod api_common;
 mod api_editors;
 mod api_engine;
 mod api_media;
@@ -61,18 +62,33 @@ pub struct ServerState {
     pub memcard: Mutex<Option<(String, Vec<u8>)>>,
     pub media_dir: Option<PathBuf>,
     pub disc_dir: Option<PathBuf>,
+    pub static_dir: Option<PathBuf>,
     pub bind_addr: String,
+}
+
+/// Configuration for launching the local Studio HTTP server.
+#[derive(Clone, Debug, Default)]
+pub struct ServeOptions {
+    pub bind: String,
+    pub open_browser: bool,
+    pub disc_dir: Option<PathBuf>,
+    pub static_dir: Option<PathBuf>,
 }
 
 impl ServerState {
     /// Builds server state from an open workspace, loading `layers.json`, `substitutions.json`,
     /// and auto-connecting the engine host. Works standalone with zero PS1 disc required.
     pub fn from_workspace(workspace: Workspace, bind_addr: String, media_dir: Option<PathBuf>) -> Self {
-        Self::from_workspace_with_disc(workspace, bind_addr, media_dir, None)
+        Self::from_workspace_with_options(workspace, bind_addr, media_dir, None, None)
     }
 
     /// Builds server state with an optional retail disc directory attached for overlay inspection.
     pub fn from_workspace_with_disc(workspace: Workspace, bind_addr: String, media_dir: Option<PathBuf>, disc_dir: Option<PathBuf>) -> Self {
+        Self::from_workspace_with_options(workspace, bind_addr, media_dir, disc_dir, None)
+    }
+
+    /// Builds server state with optional retail disc and static Svelte frontend directories.
+    pub fn from_workspace_with_options(workspace: Workspace, bind_addr: String, media_dir: Option<PathBuf>, disc_dir: Option<PathBuf>, static_dir: Option<PathBuf>) -> Self {
         let layers = LayerStack::load_from_workspace(&workspace).unwrap_or_default();
         let substitutions = SubstitutionRegistry::load_from_workspace(&workspace).unwrap_or_default();
         let mods_root = workspace.root.join("mods");
@@ -89,6 +105,7 @@ impl ServerState {
             memcard: Mutex::new(None),
             media_dir,
             disc_dir,
+            static_dir,
             bind_addr,
         }
     }
@@ -116,20 +133,25 @@ pub struct HttpRequest {
 
 /// Serves the Studio web UI and JSON API on `bind` (for example `127.0.0.1:0`).
 pub fn serve(workspace: Workspace, bind: &str, open_browser: bool) -> Result<(), String> {
-    serve_with_disc(workspace, bind, open_browser, None)
+    serve_with_options(workspace, ServeOptions { bind: bind.to_string(), open_browser, disc_dir: None, static_dir: None })
 }
 
 /// Serves the Studio web UI and JSON API with an optional retail disc overlay directory.
 pub fn serve_with_disc(workspace: Workspace, bind: &str, open_browser: bool, disc_dir: Option<PathBuf>) -> Result<(), String> {
-    let listener = TcpListener::bind(bind).map_err(|e| format!("bind {bind}: {e}"))?;
+    serve_with_options(workspace, ServeOptions { bind: bind.to_string(), open_browser, disc_dir, static_dir: None })
+}
+
+/// Serves the Studio web UI (optional `--static-dir` Svelte bundle) and JSON API.
+pub fn serve_with_options(workspace: Workspace, opts: ServeOptions) -> Result<(), String> {
+    let listener = TcpListener::bind(&opts.bind).map_err(|e| format!("bind {}: {e}", opts.bind))?;
     let local_addr = listener.local_addr().map_err(|e| format!("local_addr: {e}"))?;
     let url = format!("http://{local_addr}");
-    let mode = if disc_dir.is_some() { "retail_disc" } else { "standalone" };
+    let mode = if opts.disc_dir.is_some() { "retail_disc" } else { "standalone" };
     println!("BOF3 Studio running at {url} (mode: {mode}, workspace: {})", workspace.root.display());
-    if open_browser {
+    if opts.open_browser {
         open_url(&url);
     }
-    let state = Arc::new(ServerState::from_workspace_with_disc(workspace, local_addr.to_string(), None, disc_dir));
+    let state = Arc::new(ServerState::from_workspace_with_options(workspace, local_addr.to_string(), None, opts.disc_dir, opts.static_dir));
     for stream in listener.incoming().flatten() {
         let st = Arc::clone(&state);
         thread::spawn(move || {
@@ -149,10 +171,10 @@ pub fn handle_connection(mut stream: TcpStream, state: &ServerState) -> Result<(
     routes::dispatch(&mut stream, state, &req)
 }
 
-fn read_request(stream: &mut TcpStream) -> Result<Option<HttpRequest>, String> {
+fn read_header_block(stream: &mut TcpStream) -> Result<Option<(Vec<u8>, usize)>, String> {
     let mut buf = Vec::with_capacity(4096);
     let mut tmp = [0u8; 4096];
-    let header_end = loop {
+    loop {
         if buf.len() > MAX_HEADER_BYTES {
             return Err("HTTP headers exceeded maximum size".into());
         }
@@ -161,21 +183,22 @@ fn read_request(stream: &mut TcpStream) -> Result<Option<HttpRequest>, String> {
             Ok(n) => {
                 buf.extend_from_slice(&tmp[..n]);
                 if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
-                    break pos + 4;
+                    return Ok(Some((buf, pos + 4)));
                 }
             }
             Err(e) => return Err(format!("read request: {e}")),
         }
-    };
+    }
+}
 
-    let head = String::from_utf8_lossy(&buf[..header_end]);
+fn parse_request_head(head_bytes: &[u8]) -> Result<(String, String, String, usize), String> {
+    let head = String::from_utf8_lossy(head_bytes);
     let mut lines = head.lines();
     let first_line = lines.next().unwrap_or("");
     let mut parts = first_line.split_whitespace();
     let method = parts.next().unwrap_or("GET").to_string();
     let target = parts.next().unwrap_or("/");
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
-
     let content_length = lines
         .find_map(|line| {
             let (k, v) = line.split_once(':')?;
@@ -185,11 +208,14 @@ fn read_request(stream: &mut TcpStream) -> Result<Option<HttpRequest>, String> {
     if content_length > MAX_BODY_BYTES {
         return Err(format!("request body too large: {content_length} > {MAX_BODY_BYTES}"));
     }
+    Ok((method, path.to_string(), query.to_string(), content_length))
+}
 
-    let mut body = buf[header_end..].to_vec();
+fn read_body_bytes(stream: &mut TcpStream, initial: &[u8], content_length: usize) -> Result<Vec<u8>, String> {
+    let mut body = initial.to_vec();
+    let mut tmp = [0u8; 4096];
     while body.len() < content_length {
-        let remaining = content_length - body.len();
-        let take = remaining.min(tmp.len());
+        let take = (content_length - body.len()).min(tmp.len());
         match stream.read(&mut tmp[..take]) {
             Ok(0) => break,
             Ok(n) => body.extend_from_slice(&tmp[..n]),
@@ -197,14 +223,76 @@ fn read_request(stream: &mut TcpStream) -> Result<Option<HttpRequest>, String> {
         }
     }
     body.truncate(content_length);
+    Ok(body)
+}
 
-    Ok(Some(HttpRequest { method, path: path.to_string(), query: query.to_string(), body }))
+fn read_request(stream: &mut TcpStream) -> Result<Option<HttpRequest>, String> {
+    let Some((buf, header_end)) = read_header_block(stream)? else {
+        return Ok(None);
+    };
+    let (method, path, query, content_length) = parse_request_head(&buf[..header_end])?;
+    let body = read_body_bytes(stream, &buf[header_end..], content_length)?;
+    Ok(Some(HttpRequest { method, path, query, body }))
 }
 
 pub(crate) fn write_response(stream: &mut TcpStream, status: &str, content_type: &str, body: &[u8]) -> Result<(), String> {
-    let head = format!("HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n", body.len());
+    let head = format!(
+        "HTTP/1.1 {status}\r\n\
+         Content-Type: {content_type}\r\n\
+         Content-Length: {}\r\n\
+         X-Content-Type-Options: nosniff\r\n\
+         Cross-Origin-Opener-Policy: same-origin\r\n\
+         Cross-Origin-Embedder-Policy: require-corp\r\n\
+         Cross-Origin-Resource-Policy: same-origin\r\n\
+         Cache-Control: no-store\r\n\
+         Connection: close\r\n\r\n",
+        body.len()
+    );
     stream.write_all(head.as_bytes()).map_err(|e| e.to_string())?;
     stream.write_all(body).map_err(|e| e.to_string())
+}
+
+pub(crate) fn mime_for_path(rel_path: &str) -> &'static str {
+    match Path::new(rel_path).extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase().as_str() {
+        "html" | "htm" => "text/html; charset=utf-8",
+        "js" | "mjs" => "text/javascript; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "json" => "application/json",
+        "toml" | "luau" | "txt" => "text/plain; charset=utf-8",
+        "wasm" => "application/wasm",
+        "woff2" => "font/woff2",
+        "svg" => "image/svg+xml",
+        "png" => "image/png",
+        "webp" => "image/webp",
+        "wav" => "audio/wav",
+        "mp4" => "video/mp4",
+        "glb" => "model/gltf-binary",
+        "ico" => "image/x-icon",
+        _ => "application/octet-stream",
+    }
+}
+
+pub(crate) fn serve_static_asset(stream: &mut TcpStream, static_dir: &Path, raw_path: &str) -> Result<(), String> {
+    let trimmed = raw_path.trim_start_matches('/');
+    let rel = if trimmed.is_empty() { "index.html" } else { trimmed };
+    let safe_rel = match validate_safe_rel_path(rel) {
+        Ok(p) => p,
+        Err(msg) => return write_error(stream, "400 Bad Request", &msg),
+    };
+    let root = match std::fs::canonicalize(static_dir) {
+        Ok(p) => p,
+        Err(_) => return write_error(stream, "404 Not Found", "static root unavailable"),
+    };
+    let candidate = root.join(&safe_rel);
+    let canonical = match std::fs::canonicalize(&candidate) {
+        Ok(p) => p,
+        Err(_) => return write_error(stream, "404 Not Found", "static asset not found"),
+    };
+    if !canonical.starts_with(&root) || !canonical.is_file() {
+        return write_error(stream, "403 Forbidden", "path escapes static root");
+    }
+    let bytes = std::fs::read(&canonical).map_err(|e| format!("read static asset: {e}"))?;
+    write_response(stream, "200 OK", mime_for_path(&safe_rel), &bytes)
 }
 
 pub(crate) fn write_download(stream: &mut TcpStream, content_type: &str, filename: &str, body: &[u8]) -> Result<(), String> {

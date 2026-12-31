@@ -10,7 +10,7 @@ use crate::studio::history::StudioCommand;
 use crate::studio::palette::CommandPalette;
 use crate::workflow::{WorkflowTask, chainner_template, comfyui_template};
 
-use super::{ServerState, query_param, sanitize_id, validate_safe_rel_path, write_error, write_json, write_response};
+use super::{ServerState, mime_for_path, query_param, sanitize_id, validate_safe_rel_path, write_error, write_json, write_response};
 
 pub(crate) fn stats(stream: &mut TcpStream, state: &ServerState) -> Result<(), String> {
     let ws = state.workspace.lock().map_err(|_| "workspace lock poisoned".to_string())?;
@@ -264,22 +264,5 @@ pub(crate) fn export_pk4_route(stream: &mut TcpStream, state: &ServerState, quer
     match export_layered_pack_pk4(&ws, &layers, &out, &opts) {
         Ok(report) => write_json(stream, "200 OK", &json!({ "path": out.display().to_string(), "entries": report.file_count, "total_bytes": report.total_bytes, "schema": 1 })),
         Err(err) => write_error(stream, "400 Bad Request", &err),
-    }
-}
-
-fn mime_for_path(path: &str) -> &'static str {
-    let lower = path.to_ascii_lowercase();
-    if lower.ends_with(".png") {
-        "image/png"
-    } else if lower.ends_with(".json") {
-        "application/json"
-    } else if lower.ends_with(".toml") || lower.ends_with(".luau") || lower.ends_with(".txt") {
-        "text/plain; charset=utf-8"
-    } else if lower.ends_with(".wav") {
-        "audio/wav"
-    } else if lower.ends_with(".glb") {
-        "model/gltf-binary"
-    } else {
-        "application/octet-stream"
     }
 }
