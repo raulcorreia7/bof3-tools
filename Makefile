@@ -52,7 +52,7 @@ BLAZE := $(shell command -v blaze 2>/dev/null || true)
 PYTHON := $(shell if command -v python3 >/dev/null 2>&1; then echo python3; elif command -v python >/dev/null 2>&1; then echo python; else echo python3; fi)
 
 .PHONY: help setup doctor dev build build-ffi run-studio test test-retail check-retail \
-  format lint check-fast check clean distclean need-cargo need-deny
+  format format-check lint check-fast check clean distclean need-cargo need-deny
 
 help: ## List the targets (default).
 	@echo "bof3-tools: disc, archive and asset tools (cargo)"
@@ -77,7 +77,7 @@ doctor: ## List required and optional host tools and report any missing requirem
 	[ $$m = 0 ] || { echo "make: install the missing required tools (cargo-deny: make setup)" >&2; exit 1; }
 
 dev: need-cargo ## Fast workspace check (blaze check if available, else cargo check).
-	$(if $(BLAZE),blaze check,cargo check --workspace --all-targets --locked)
+	$(if $(BLAZE),blaze check,cargo check --workspace --locked --all-targets)
 
 build: need-cargo ## Build the release tools (bof3 and bof3-edit) and place them in bin/.
 	cargo build --release --locked --bin bof3 --bin bof3-edit
@@ -101,6 +101,9 @@ check-retail: test-retail ## Alias for test-retail.
 
 format: need-cargo ## Format with cargo fmt; CHECK=1 only verifies.
 	cargo fmt --all $(if $(filter 1,$(CHECK)),--check)
+
+format-check: ## Check formatting with cargo fmt without writing files.
+	$(MAKE) format CHECK=1
 
 lint: need-deny ## Run clippy with warnings denied, cargo deny and layer checks.
 	cargo clippy --workspace --all-targets --locked -- -D warnings

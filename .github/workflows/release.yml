@@ -56,7 +56,24 @@ jobs:
           persist-credentials: false
       - name: Install Linux dependencies
         if: matrix.platform == 'linux-x86_64' && runner.environment != 'self-hosted'
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libfontconfig1-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libvulkan-dev
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libfontconfig1-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libvulkan-dev mold
+      - name: Configure fast linker
+        if: matrix.platform == 'linux-x86_64'
+        shell: bash
+        run: |
+          fast_ld=""
+          for ld in wild mold lld; do
+            if printf 'int main(void){return 0;}\n' | ${CC:-cc} -x c - -fuse-ld="$ld" -o /dev/null 2>/dev/null; then
+              fast_ld="-C link-arg=-fuse-ld=$ld"
+              break
+            elif [ "$ld" = wild ] && printf 'int main(void){return 0;}\n' | ${CC:-cc} -x c - --ld-path=wild -o /dev/null 2>/dev/null; then
+              fast_ld="-C link-arg=--ld-path=wild"
+              break
+            fi
+          done
+          if [ -n "$fast_ld" ]; then
+            echo "RUSTFLAGS=${RUSTFLAGS:+$RUSTFLAGS }$fast_ld" >> "$GITHUB_ENV"
+          fi
       - name: Update Rust stable toolchain
         if: runner.environment != 'self-hosted'
         shell: bash
@@ -102,6 +119,7 @@ jobs:
           name: ${{ matrix.platform }}
           path: dist/*
           if-no-files-found: error
+          retention-days: 7
 
   ci:
     permissions:
@@ -121,7 +139,7 @@ jobs:
           && vars.USE_GITHUB_HOSTED_RUNNERS != 'true'
           && vars.SELF_HOSTED_LINUX_RUNNER != '')
         && vars.SELF_HOSTED_LINUX_RUNNER
-        || 'ubuntu-24.04'
+        || 'ubuntu-26.04'
       }}
     timeout-minutes: 10
     permissions:
