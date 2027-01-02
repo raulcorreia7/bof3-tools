@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! `assets extract-all`: every asset of the disc, one folder per step, plus the `index.json`
 //! manifest for the extracted assets.
 //!
@@ -80,24 +80,24 @@ impl Context {
     }
 }
 
-pub(crate) fn run(arguments: ExtractAllArgs) -> Result<i32, String> {
+pub(crate) fn run(arguments: ExtractAllArgs) -> crate::error::Result<i32> {
     let jobs = match arguments.jobs {
-        Some(0) => return Err("--jobs needs a positive number, for example --jobs 4.".into()),
+        Some(0) => return Err(crate::error::Error::Invalid("--jobs needs a positive number, for example --jobs 4.".into())),
         Some(n) => n,
         None => std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get),
     };
     for step in &arguments.steps {
         if !STEPS.contains(&step.as_str()) {
-            return Err(format!("unknown step {step:?}: choose from {}; run `bof3 assets extract-all --help`.", STEPS.join(", ")));
+            return Err(crate::error::Error::Invalid(format!("unknown step {step:?}: choose from {}; run `bof3 assets extract-all --help`.", STEPS.join(", "))));
         }
     }
-    let current = env::current_dir().map_err(|error| error.to_string())?;
+    let current = env::current_dir()?;
     let image = match arguments.image {
         Some(image) => image,
-        None => find_disc_image(&current).map_err(|error| format!("{error}. Put the CUE/BIN set in {IMAGE_DIR}/ or pass -i IMAGE."))?,
+        None => find_disc_image(&current).map_err(|error| crate::error::Error::Invalid(format!("{error}. Put the CUE/BIN set in {IMAGE_DIR}/ or pass -i IMAGE.")))?,
     };
     let out = arguments.out.unwrap_or_else(|| current.join(DEFAULT_OUT));
-    fs::create_dir_all(&out).map_err(|error| format!("{}: {error}. Pass -o with a writable folder.", out.display()))?;
+    fs::create_dir_all(&out).map_err(|error| crate::error::Error::Invalid(format!("{}: {error}. Pass -o with a writable folder.", out.display())))?;
     let context = Context { image, out, jobs };
     let chosen: Vec<&str> = STEPS.into_iter().filter(|step| arguments.steps.is_empty() || arguments.steps.iter().any(|s| s == step)).collect();
 
@@ -297,26 +297,26 @@ fn export_jobs(context: &Context, rows: &[Value]) -> Vec<ExportJob> {
     jobs
 }
 
-fn run_export(job: &ExportJob) -> Result<(), String> {
-    let bytes = fs::read(&job.source).map_err(|error| error.to_string())?;
+fn run_export(job: &ExportJob) -> crate::error::Result<()> {
+    let bytes = fs::read(&job.source)?;
     let data = match &job.what {
         Export::Terrain => {
-            let mesh = bof3_formats::map::terrain::mesh_from_payload(&bytes).map_err(|e| e.to_string())?;
+            let mesh = bof3_formats::map::terrain::mesh_from_payload(&bytes)?;
             let name = job.target.file_stem().unwrap_or_default().to_string_lossy();
-            bof3_formats::map::terrain::glb_of_mesh(&mesh, &name).ok_or("no cell to draw")?
+            bof3_formats::map::terrain::glb_of_mesh(&mesh, &name).ok_or_else(|| crate::error::Error::Invalid("no cell to draw".into()))?
         }
-        Export::Message => bof3_formats::message::table::export(&bytes).map_err(|e| e.to_string())?,
+        Export::Message => bof3_formats::message::table::export(&bytes)?,
         Export::Soundfont(body) => {
-            let body = fs::read(body).map_err(|error| error.to_string())?;
+            let body = fs::read(body)?;
             let title = job.target.file_stem().unwrap_or_default().to_string_lossy();
-            bof3_formats::vab::soundfont::export(&bytes, &body, &title).map_err(|e| e.to_string())?
+            bof3_formats::vab::soundfont::export(&bytes, &body, &title)?
         }
-        Export::Sequence(index) => bof3_formats::sep::midi::export(&bytes, *index).map_err(|e| e.to_string())?,
+        Export::Sequence(index) => bof3_formats::sep::midi::export(&bytes, *index)?,
     };
     if let Some(parent) = job.target.parent() {
-        fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        fs::create_dir_all(parent)?;
     }
-    fs::write(&job.target, data).map_err(|error| error.to_string())
+    Ok(fs::write(&job.target, data)?)
 }
 
 fn export_step(context: &Context) -> Outcome {
@@ -341,7 +341,7 @@ fn audio_step(context: &Context) -> Outcome {
         }
     };
     let filter = bof3player::catalog::Filter { playable_only: true, ..Default::default() };
-    let style = bof3player::render::RenderStyle::default();
+    let style = bof3player::render::Style::default();
     for query in AUDIO_QUERIES {
         match bof3player::render::render(library, query, &out, &filter, &style, false) {
             0 => {}
@@ -440,13 +440,13 @@ fn table(header: &[&str], rows: &[Vec<String>]) -> String {
     lines.join("\n")
 }
 
-fn write_index(context: &Context, records: &[StepRecord], files: &[FileRecord]) -> Result<(), String> {
+fn write_index(context: &Context, records: &[StepRecord], files: &[FileRecord]) -> crate::error::Result<()> {
     let index = Index { consumers: records, disc: context.image.display().to_string(), files, root: context.out.display().to_string() };
     let write = |name: &str, text: String| {
         let path = context.out.join(name);
-        fs::write(&path, text).map_err(|error| format!("{}: {error}. Pass -o with a writable folder.", path.display()))
+        fs::write(&path, text).map_err(|error| crate::error::Error::Invalid(format!("{}: {error}. Pass -o with a writable folder.", path.display())))
     };
-    write(INDEX_JSON, serde_json::to_string(&index).map_err(|error| error.to_string())?)?;
+    write(INDEX_JSON, serde_json::to_string(&index)?)?;
     let mut md = format!("# Extract index\n\nDisc: `{}`\n\n## Consumers\n\n", context.image.display());
     let header = ["consumer", "status", "files", "bytes", "seconds", "failures", "note"];
     let rows: Vec<Vec<String>> =

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The Breath of Fire III entry formats, one self-contained module each.
 //!
 //! A format module reads and writes one type of entry payload and nothing else: it depends on the

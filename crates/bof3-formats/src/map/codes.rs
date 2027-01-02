@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! What the field code does with a cell's byte code (`g_AreaCellCodes`, the bundle's `+0x14`
 //! section) and with a cell's value in the packed battle grid (`0x80032000`).
 //!

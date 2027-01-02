@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Zero-friction `--data-dir` / `BOF3_DATA_DIR` auto-discovery matching the
 //! unified Studio server layout (`disc/`, `mods/`, `saves/`, `vfs/`, `slices/`, `projects/`).
 
@@ -5,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 /// Standard subdirectories auto-discovered under a single BOF3 data root.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct DataDirLayout {
+pub struct Layout {
     pub root: PathBuf,
     pub disc_dir: Option<PathBuf>,
     pub disc_image: Option<PathBuf>,
@@ -17,7 +18,7 @@ pub struct DataDirLayout {
     pub projects_dir: Option<PathBuf>,
 }
 
-impl DataDirLayout {
+impl Layout {
     /// Scans `root` for standard BOF3 subdirectories (`disc/`, `mods/`, `saves/`,
     /// `vfs/`, `slices/`, `projects/`) and the first sorted disc image/CUE under `disc/`.
     /// Missing directories are left as `None` without error.
@@ -85,7 +86,7 @@ mod tests {
         std::fs::write(root.join("disc/a_track.bin"), b"a").unwrap();
         std::fs::write(root.join("disc/game.cue"), b"FILE").unwrap();
 
-        let layout = DataDirLayout::discover(&root);
+        let layout = Layout::discover(&root);
         assert_eq!(layout.disc_dir, Some(root.join("disc")));
         assert_eq!(layout.disc_image, Some(root.join("disc/a_track.bin")));
         assert_eq!(layout.cue_file, Some(root.join("disc/game.cue")));
@@ -100,7 +101,7 @@ mod tests {
     #[test]
     fn missing_subdirs_and_missing_root_degrade_cleanly() {
         let missing = std::env::temp_dir().join(format!("bof3-data-dir-nonexistent-{}", std::process::id()));
-        let layout = DataDirLayout::discover(&missing);
+        let layout = Layout::discover(&missing);
         assert!(layout.disc_dir.is_none());
         assert!(layout.mods_dir.is_none());
         assert!(layout.projects_dir.is_none());
@@ -125,7 +126,7 @@ mod tests {
 
         let ws = crate::workspace::Workspace::open_or_create(&root.join("projects")).unwrap();
         let state = crate::api::StudioState::from_workspace_with_options(ws, "127.0.0.1:0".into(), None, opts.disc_dir, None).with_data_dirs(Some(resolved));
-        let resp = crate::api::routes::dispatch(&state, &crate::api::ApiRequest::get("/api/v1/health"));
+        let resp = crate::api::routes::dispatch(&state, &crate::api::Request::get("/api/v1/health"));
         assert_eq!(resp.status, 200);
         let text = String::from_utf8(resp.body).unwrap();
         assert!(!text.contains(&root.to_string_lossy().to_string()), "health must not leak host paths: {text}");

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Offline structural well-formedness and `nav-*` focus target validator for `.rml` UI screens.
 
 use std::collections::BTreeSet;

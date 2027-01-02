@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Error codes, thread-local error messages, panic boundaries and pointer checks.
 
 use std::any::Any;

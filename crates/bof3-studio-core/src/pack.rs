@@ -1,30 +1,27 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Deterministic `schema = 1` / `schema = 2` `.zip` (stored PKZIP) mod-pack exporter.
 //!
 //! Writes valid archives directly with zero extra dependencies and explicitly rejects bundled
 //! 60fps opening movie files so packs comply with release asset policy.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs::{self, File};
-use std::io::Write;
+use std::fs;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::layers::LayerStack;
-use crate::substitutions::SubstitutionRegistry;
+use crate::layers::Stack;
+use crate::substitutions::Registry;
 use crate::workspace::{WORKSPACE_SCHEMA, Workspace, sha256_hex};
 
 /// Canonical mod-pack v2 manifest schema version.
 pub const PACK_SCHEMA_V2: u32 = 2;
-/// Fixed ZIP DOS modification time (00:00:00) for reproducible archive builds.
-pub const FIXED_DOS_TIME: u16 = 0x0000;
-/// Fixed ZIP DOS modification date (1980-01-01) for reproducible archive builds.
-pub const FIXED_DOS_DATE: u16 = 0x0021;
+pub use bof3_emi::stored_zip::{FIXED_DOS_DATE, FIXED_DOS_TIME};
 
 /// Metadata options emitted into `mod.toml` (`schema = 1`) for layered pack exports.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct PackOptions {
+pub struct Options {
     pub mod_id: String,
     pub mod_name: String,
     pub version: String,
@@ -36,7 +33,7 @@ pub struct PackOptions {
     pub localization: bool,
 }
 
-impl PackOptions {
+impl Options {
     pub fn assets_default(mod_id: impl Into<String>, mod_name: impl Into<String>, version: impl Into<String>) -> Self {
         Self {
             mod_id: mod_id.into(),
@@ -74,14 +71,14 @@ impl PackOptions {
 
 /// Summary returned by layered pack exports.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-pub struct PackReport {
+pub struct Report {
     pub file_count: usize,
     pub total_bytes: u64,
 }
 
 /// Metadata options emitted into `pack.toml` (`schema = 2`) for modern mod-pack v2 exports.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-pub struct PackOptionsV2 {
+pub struct OptionsV2 {
     pub id: String,
     pub name: String,
     pub version: String,
@@ -98,7 +95,7 @@ pub struct PackOptionsV2 {
     pub capabilities: Vec<String>,
 }
 
-impl PackOptionsV2 {
+impl OptionsV2 {
     pub fn default_for(id: impl Into<String>, name: impl Into<String>, version: impl Into<String>) -> Self {
         Self {
             id: id.into(),
@@ -113,7 +110,7 @@ impl PackOptionsV2 {
         }
     }
 
-    pub fn render_manifest(&self, content_digest: &str, replaces_all: &[String]) -> Result<String, String> {
+    pub fn render_manifest(&self, content_digest: &str, replaces_all: &[String]) -> crate::Result<String> {
         #[derive(Serialize)]
         struct PackManifestV2<'a> {
             schema: u32,
@@ -142,13 +139,13 @@ impl PackOptionsV2 {
             capabilities: sorted_unique_refs(&self.capabilities),
             digest: content_digest,
         };
-        toml::to_string_pretty(&manifest).map_err(|e| format!("serialize pack.toml: {e}"))
+        Ok(toml::to_string_pretty(&manifest)?)
     }
 }
 
 /// Report returned by [`export_pack_v2`].
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-pub struct PackReportV2 {
+pub struct ReportV2 {
     pub schema: u32,
     pub file_count: usize,
     pub total_bytes: u64,
@@ -169,9 +166,9 @@ fn sorted_unique_owned(a: &[String], b: &[String]) -> Vec<String> {
 /// Exports the resolved workspace, overlay stack, and modern substitutions as a deterministic
 /// `schema = 2` `.zip` stored PKZIP archive with `pack.toml`, SHA-256 digest, fixed DOS epoch
 /// timestamps, and release asset policy enforcement.
-pub fn export_pack_v2(ws: &Workspace, stack: &LayerStack, subs: &SubstitutionRegistry, out_path: &Path, opts: &PackOptionsV2) -> Result<PackReportV2, String> {
+pub fn export_pack_v2(ws: &Workspace, stack: &Stack, subs: &Registry, out_path: &Path, opts: &OptionsV2) -> crate::Result<ReportV2> {
     if opts.id.trim().is_empty() || opts.id.contains('/') || opts.id.contains('\\') || opts.id.contains("..") {
-        return Err(format!("invalid pack v2 id: {:?}", opts.id));
+        return Err(crate::Error::Invalid(format!("invalid pack v2 id: {:?}", opts.id)));
     }
     let mut map: BTreeMap<String, Vec<u8>> = BTreeMap::new();
     for path in stack.effective_assets(ws).keys() {
@@ -188,7 +185,7 @@ pub fn export_pack_v2(ws: &Workspace, stack: &LayerStack, subs: &SubstitutionReg
             if let Ok(bytes) = stack.read_effective_bytes(ws, &entry.path) {
                 map.insert(entry.path.clone(), bytes);
             } else if ws.root.join("assets").join(&entry.path).is_file() {
-                let bytes = fs::read(ws.root.join("assets").join(&entry.path)).map_err(|e| format!("read {}: {e}", entry.path))?;
+                let bytes = fs::read(ws.root.join("assets").join(&entry.path))?;
                 map.insert(entry.path.clone(), bytes);
             }
         }
@@ -202,7 +199,7 @@ pub fn export_pack_v2(ws: &Workspace, stack: &LayerStack, subs: &SubstitutionReg
         }
     }
     if !subs.entries.is_empty() {
-        let manifest_json = serde_json::to_vec_pretty(subs).map_err(|e| format!("serialize substitutions: {e}"))?;
+        let manifest_json = serde_json::to_vec_pretty(subs)?;
         map.insert(crate::substitutions::SUBSTITUTIONS_FILE.into(), manifest_json);
     }
 
@@ -224,17 +221,17 @@ pub fn export_pack_v2(ws: &Workspace, stack: &LayerStack, subs: &SubstitutionReg
 
     let total_bytes = entries.iter().fold(0u64, |acc, (_, b)| acc.saturating_add(b.len() as u64));
     write_stored_zip(out_path, &entries)?;
-    let archive_bytes = fs::read(out_path).map_err(|e| format!("read {}: {e}", out_path.display()))?;
+    let archive_bytes = fs::read(out_path)?;
     let archive_sha256 = sha256_hex(&archive_bytes);
-    Ok(PackReportV2 { schema: PACK_SCHEMA_V2, file_count: entries.len(), total_bytes, content_digest, archive_sha256 })
+    Ok(ReportV2 { schema: PACK_SCHEMA_V2, file_count: entries.len(), total_bytes, content_digest, archive_sha256 })
 }
 
-fn check_pack_entry_policy(path: &str) -> Result<(), String> {
+fn check_pack_entry_policy(path: &str) -> crate::Result<()> {
     if path.is_empty() || path.contains('\\') || path.starts_with('/') || path.split('/').any(|s| s == "..") {
-        return Err(format!("unsafe pack entry path: {path}"));
+        return Err(crate::Error::Invalid(format!("unsafe pack entry path: {path}")));
     }
     if is_forbidden_release_entry(path) {
-        return Err(format!("refusing to pack forbidden opening movie asset: {path}"));
+        return Err(crate::Error::Invalid(format!("refusing to pack forbidden opening movie asset: {path}")));
     }
     Ok(())
 }
@@ -256,21 +253,21 @@ pub struct SyncReport {
     pub target_dir: String,
 }
 
-fn collect_layered_entries(ws: &Workspace, stack: &LayerStack, opts: &PackOptions) -> Result<Vec<(String, Vec<u8>)>, String> {
+fn collect_layered_entries(ws: &Workspace, stack: &Stack, opts: &Options) -> crate::Result<Vec<(String, Vec<u8>)>> {
     let mut entries: Vec<(String, Vec<u8>)> = Vec::new();
     entries.push(("mod.toml".into(), opts.render_manifest().into_bytes()));
 
     let effective_assets = stack.effective_assets(ws);
     for path in effective_assets.keys() {
         if is_forbidden_release_entry(path) {
-            return Err(format!("refusing to pack forbidden opening movie asset: {path}"));
+            return Err(crate::Error::Invalid(format!("refusing to pack forbidden opening movie asset: {path}")));
         }
         let bytes = stack.read_effective_bytes(ws, path)?;
         entries.push((path.clone(), bytes));
     }
     for (doc_path, (_, content)) in stack.effective_docs() {
         if is_forbidden_release_entry(&doc_path) {
-            return Err(format!("refusing to pack forbidden opening movie asset: {doc_path}"));
+            return Err(crate::Error::Invalid(format!("refusing to pack forbidden opening movie asset: {doc_path}")));
         }
         entries.push((doc_path, content.into_bytes()));
     }
@@ -279,37 +276,37 @@ fn collect_layered_entries(ws: &Workspace, stack: &LayerStack, opts: &PackOption
 }
 
 /// Exports the resolved layered workspace as an unpacked `schema = 1` mod directory.
-pub fn export_layered_pack_dir(ws: &Workspace, stack: &LayerStack, out_dir: &Path, opts: &PackOptions) -> Result<PackReport, String> {
+pub fn export_layered_pack_dir(ws: &Workspace, stack: &Stack, out_dir: &Path, opts: &Options) -> crate::Result<Report> {
     let entries = collect_layered_entries(ws, stack, opts)?;
-    fs::create_dir_all(out_dir).map_err(|e| format!("create {}: {e}", out_dir.display()))?;
+    fs::create_dir_all(out_dir)?;
     let mut total_bytes = 0u64;
     for (rel, data) in &entries {
         let dest = out_dir.join(rel);
         if let Some(parent) = dest.parent() {
-            fs::create_dir_all(parent).map_err(|e| format!("create {}: {e}", parent.display()))?;
+            fs::create_dir_all(parent)?;
         }
-        fs::write(&dest, data).map_err(|e| format!("write {}: {e}", dest.display()))?;
+        fs::write(&dest, data)?;
         total_bytes = total_bytes.saturating_add(data.len() as u64);
     }
-    Ok(PackReport { file_count: entries.len(), total_bytes })
+    Ok(Report { file_count: entries.len(), total_bytes })
 }
 
 /// Exports the resolved layered workspace as a deterministic `schema = 1` `.zip` archive.
-pub fn export_layered_pack_zip(ws: &Workspace, stack: &LayerStack, out_path: &Path, opts: &PackOptions) -> Result<PackReport, String> {
+pub fn export_layered_pack_zip(ws: &Workspace, stack: &Stack, out_path: &Path, opts: &Options) -> crate::Result<Report> {
     let entries = collect_layered_entries(ws, stack, opts)?;
     let total_bytes = entries.iter().fold(0u64, |acc, (_, b)| acc.saturating_add(b.len() as u64));
     write_stored_zip(out_path, &entries)?;
-    Ok(PackReport { file_count: entries.len(), total_bytes })
+    Ok(Report { file_count: entries.len(), total_bytes })
 }
 
 /// Synchronizes resolved layer outputs into `<mods_root>/<mod_id>/` for live hot-reload testing,
 /// pruning stale files tracked from the previous sync stamp.
-pub fn sync_to_dev_mods_dir(ws: &Workspace, stack: &LayerStack, mods_root: &Path, opts: &PackOptions) -> Result<SyncReport, String> {
+pub fn sync_to_dev_mods_dir(ws: &Workspace, stack: &Stack, mods_root: &Path, opts: &Options) -> crate::Result<SyncReport> {
     if opts.mod_id.is_empty() || opts.mod_id.contains('/') || opts.mod_id.contains('\\') || opts.mod_id.contains("..") {
-        return Err(format!("invalid mod id for sync: {:?}", opts.mod_id));
+        return Err(crate::Error::Invalid(format!("invalid mod id for sync: {:?}", opts.mod_id)));
     }
     let target = mods_root.join(&opts.mod_id);
-    fs::create_dir_all(&target).map_err(|e| format!("create {}: {e}", target.display()))?;
+    fs::create_dir_all(&target)?;
 
     let stamp_path = target.join(".studio_sync_stamp");
     let previous: BTreeSet<String> = fs::read_to_string(&stamp_path).map(|s| s.lines().filter(|l| !l.is_empty()).map(str::to_string).collect()).unwrap_or_default();
@@ -319,11 +316,11 @@ pub fn sync_to_dev_mods_dir(ws: &Workspace, stack: &LayerStack, mods_root: &Path
     for (rel, data) in &entries {
         let dest = target.join(rel);
         if let Some(parent) = dest.parent() {
-            fs::create_dir_all(parent).map_err(|e| format!("create {}: {e}", parent.display()))?;
+            fs::create_dir_all(parent)?;
         }
         let tmp = dest.with_extension("studio-tmp");
-        fs::write(&tmp, data).map_err(|e| format!("write {}: {e}", tmp.display()))?;
-        fs::rename(&tmp, &dest).map_err(|e| format!("replace {}: {e}", dest.display()))?;
+        fs::write(&tmp, data)?;
+        fs::rename(&tmp, &dest)?;
         current.insert(rel.clone());
     }
 
@@ -335,7 +332,7 @@ pub fn sync_to_dev_mods_dir(ws: &Workspace, stack: &LayerStack, mods_root: &Path
         }
     }
     let stamp_body = current.iter().map(String::as_str).collect::<Vec<_>>().join("\n");
-    fs::write(&stamp_path, stamp_body).map_err(|e| format!("write sync stamp: {e}"))?;
+    fs::write(&stamp_path, stamp_body)?;
 
     Ok(SyncReport { written_files: current.len(), removed_stale_files: removed, target_dir: target.display().to_string() })
 }
@@ -347,13 +344,13 @@ pub fn is_forbidden_release_entry(path: &str) -> bool {
 }
 
 /// Exports the deduplicated workspace as a `schema = 1` `.zip` pack with `mod.toml`.
-pub fn export_pack_zip(workspace: &Workspace, out_path: &Path, mod_id: &str, mod_name: &str, version: &str) -> Result<usize, String> {
+pub fn export_pack_zip(workspace: &Workspace, out_path: &Path, mod_id: &str, mod_name: &str, version: &str) -> crate::Result<usize> {
     let mut entries: Vec<(String, Vec<u8>)> = Vec::new();
     let manifest = format!("schema = {WORKSPACE_SCHEMA}\nid = \"{mod_id}\"\nname = \"{mod_name}\"\nversion = \"{version}\"\ncategory = \"assets\"\n");
     entries.push(("mod.toml".into(), manifest.into_bytes()));
     for logical in workspace.index.assets.keys() {
         if is_forbidden_release_entry(logical) {
-            return Err(format!("refusing to pack forbidden opening movie asset: {logical}"));
+            return Err(crate::Error::Invalid(format!("refusing to pack forbidden opening movie asset: {logical}")));
         }
         let bytes = workspace.read_asset(logical)?;
         entries.push((logical.clone(), bytes));
@@ -363,82 +360,14 @@ pub fn export_pack_zip(workspace: &Workspace, out_path: &Path, mod_id: &str, mod
     Ok(count)
 }
 
-fn crc32(data: &[u8]) -> u32 {
-    let mut crc = 0xFFFF_FFFFu32;
-    for &b in data {
-        crc ^= u32::from(b);
-        for _ in 0..8 {
-            let mask = (crc & 1).wrapping_neg();
-            crc = (crc >> 1) ^ (0xEDB8_8320u32 & mask);
-        }
+fn write_stored_zip(out_path: &Path, entries: &[(String, Vec<u8>)]) -> crate::Result<()> {
+    if let Some(parent) = out_path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)?;
     }
-    !crc
-}
-
-fn write_stored_zip(out_path: &Path, entries: &[(String, Vec<u8>)]) -> Result<(), String> {
-    if let Some(parent) = out_path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| format!("create output dir: {e}"))?;
-    }
-    let mut file = File::create(out_path).map_err(|e| format!("create {}: {e}", out_path.display()))?;
-    let mut central = Vec::new();
-    let mut offset = 0u32;
-
-    for (name, data) in entries {
-        let name_bytes = name.as_bytes();
-        let sum = crc32(data);
-        let len = data.len() as u32;
-
-        // Local file header (stored, method 0).
-        file.write_all(&0x0403_4B50u32.to_le_bytes()).map_err(|e| e.to_string())?;
-        file.write_all(&20u16.to_le_bytes()).map_err(|e| e.to_string())?;
-        file.write_all(&0u16.to_le_bytes()).map_err(|e| e.to_string())?;
-        file.write_all(&0u16.to_le_bytes()).map_err(|e| e.to_string())?;
-        file.write_all(&FIXED_DOS_TIME.to_le_bytes()).map_err(|e| e.to_string())?;
-        file.write_all(&FIXED_DOS_DATE.to_le_bytes()).map_err(|e| e.to_string())?;
-        file.write_all(&sum.to_le_bytes()).map_err(|e| e.to_string())?;
-        file.write_all(&len.to_le_bytes()).map_err(|e| e.to_string())?;
-        file.write_all(&len.to_le_bytes()).map_err(|e| e.to_string())?;
-        file.write_all(&(name_bytes.len() as u16).to_le_bytes()).map_err(|e| e.to_string())?;
-        file.write_all(&0u16.to_le_bytes()).map_err(|e| e.to_string())?;
-        file.write_all(name_bytes).map_err(|e| e.to_string())?;
-        file.write_all(data).map_err(|e| e.to_string())?;
-
-        // Central directory header.
-        central.extend_from_slice(&0x0201_4B50u32.to_le_bytes());
-        central.extend_from_slice(&20u16.to_le_bytes());
-        central.extend_from_slice(&20u16.to_le_bytes());
-        central.extend_from_slice(&0u16.to_le_bytes());
-        central.extend_from_slice(&0u16.to_le_bytes());
-        central.extend_from_slice(&FIXED_DOS_TIME.to_le_bytes());
-        central.extend_from_slice(&FIXED_DOS_DATE.to_le_bytes());
-        central.extend_from_slice(&sum.to_le_bytes());
-        central.extend_from_slice(&len.to_le_bytes());
-        central.extend_from_slice(&len.to_le_bytes());
-        central.extend_from_slice(&(name_bytes.len() as u16).to_le_bytes());
-        central.extend_from_slice(&0u16.to_le_bytes());
-        central.extend_from_slice(&0u16.to_le_bytes());
-        central.extend_from_slice(&0u16.to_le_bytes());
-        central.extend_from_slice(&0u16.to_le_bytes());
-        central.extend_from_slice(&0u32.to_le_bytes());
-        central.extend_from_slice(&offset.to_le_bytes());
-        central.extend_from_slice(name_bytes);
-
-        offset = offset.saturating_add(30 + name_bytes.len() as u32 + len);
-    }
-
-    let cd_size = central.len() as u32;
-    let cd_offset = offset;
-    file.write_all(&central).map_err(|e| e.to_string())?;
-
-    // End of central directory.
-    file.write_all(&0x0605_4B50u32.to_le_bytes()).map_err(|e| e.to_string())?;
-    file.write_all(&0u16.to_le_bytes()).map_err(|e| e.to_string())?;
-    file.write_all(&0u16.to_le_bytes()).map_err(|e| e.to_string())?;
-    file.write_all(&(entries.len() as u16).to_le_bytes()).map_err(|e| e.to_string())?;
-    file.write_all(&(entries.len() as u16).to_le_bytes()).map_err(|e| e.to_string())?;
-    file.write_all(&cd_size.to_le_bytes()).map_err(|e| e.to_string())?;
-    file.write_all(&cd_offset.to_le_bytes()).map_err(|e| e.to_string())?;
-    file.write_all(&0u16.to_le_bytes()).map_err(|e| e.to_string())
+    let bytes = bof3_emi::stored_zip::encode_slice(entries.iter().map(|(name, data)| (name.as_str(), data.as_slice())), false)?;
+    Ok(std::fs::write(out_path, bytes)?)
 }
 
 #[cfg(test)]
@@ -469,12 +398,12 @@ mod tests {
         let mut ws = Workspace::open_or_create(&base.join("ws")).expect("ws");
         ws.put_asset("textures/a.png", "texture", b"base-a", None, None, BTreeMap::new()).expect("base a");
 
-        let mut stack = LayerStack::default();
+        let mut stack = Stack::default();
         stack.put_in_layer(&ws, "user", "textures/a.png", "texture", b"hd-a", BTreeMap::new()).expect("hd a");
         stack.put_in_layer(&ws, "user", "textures/b.png", "texture", b"hd-b", BTreeMap::new()).expect("hd b");
         stack.layer_mut("user").expect("user").structured_docs.insert("media/materials/render.toml".into(), "schema = 1\n".into());
 
-        let opts = PackOptions {
+        let opts = Options {
             mod_id: "demo.hd".into(),
             mod_name: "Demo HD".into(),
             version: "1.0.0".into(),
@@ -518,15 +447,14 @@ mod tests {
         let mut ws = Workspace::open_or_create(&base.join("ws")).expect("ws");
         ws.put_asset("textures/hero.png", "texture", b"HERO-BYTES", None, None, BTreeMap::new()).expect("put");
         ws.put_asset("ui/hud.rml", "ui_screen", b"<rml><body/></rml>", None, None, BTreeMap::new()).expect("put rml");
-        let stack = LayerStack::default();
-        let mut subs = SubstitutionRegistry::default();
+        let stack = Stack::default();
+        let mut subs = Registry::default();
         subs.register(
-            crate::substitutions::SubstitutionEntry::from_bytes("tex.hero", crate::substitutions::SubstitutionKind::Texture, "textures/hero.png", Some("legacy.hero".into()), b"HERO-BYTES")
-                .expect("entry"),
+            crate::substitutions::Entry::from_bytes("tex.hero", crate::substitutions::SubstitutionKind::Texture, "textures/hero.png", Some("legacy.hero".into()), b"HERO-BYTES").expect("entry"),
         )
         .expect("reg");
 
-        let mut opts = PackOptionsV2::default_for("demo.modern", "Demo Modern", "2.0.0");
+        let mut opts = OptionsV2::default_for("demo.modern", "Demo Modern", "2.0.0");
         opts.dependencies.push("core.base".into());
         opts.capabilities.push("modern_ui".into());
         let out_a = base.join("a.zip");

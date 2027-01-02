@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Companion PBR (`_n`, `_orm`, `_e`) and unrestricted spritesheet bundle round-tripping.
 
 use std::collections::BTreeMap;
@@ -9,21 +10,21 @@ use std::io::Cursor;
 use image::{ImageBuffer, ImageFormat, Rgba};
 use serde::{Deserialize, Serialize};
 
-use crate::layers::LayerStack;
+use crate::layers::Stack;
 use crate::spritesheet::SpriteSheet;
 use crate::workspace::{WORKSPACE_SCHEMA, Workspace};
 
 /// PBR texture channel mapping onto Enhanced companion namespaces.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub enum PbrChannel {
+pub enum Channel {
     Albedo,
     Normal,
     Orm,
     Emissive,
 }
 
-impl PbrChannel {
+impl Channel {
     pub const fn logical_prefix(self) -> &'static str {
         match self {
             Self::Albedo => "textures",
@@ -53,23 +54,23 @@ impl PbrChannel {
 }
 
 /// Strips a companion PBR suffix (`_n`, `_orm`, `_e`) from a PNG filename stem.
-pub fn detect_pbr_channel(filename: &str) -> (String, PbrChannel) {
+pub fn detect_pbr_channel(filename: &str) -> (String, Channel) {
     let stem = filename.strip_suffix(".png").or_else(|| filename.strip_suffix(".PNG")).unwrap_or(filename);
     if let Some(base) = stem.strip_suffix("_orm").or_else(|| stem.strip_suffix("_ORM")) {
-        return (base.to_string(), PbrChannel::Orm);
+        return (base.to_string(), Channel::Orm);
     }
     if let Some(base) = stem.strip_suffix("_n").or_else(|| stem.strip_suffix("_N")) {
-        return (base.to_string(), PbrChannel::Normal);
+        return (base.to_string(), Channel::Normal);
     }
     if let Some(base) = stem.strip_suffix("_e").or_else(|| stem.strip_suffix("_E")) {
-        return (base.to_string(), PbrChannel::Emissive);
+        return (base.to_string(), Channel::Emissive);
     }
-    (stem.to_string(), PbrChannel::Albedo)
+    (stem.to_string(), Channel::Albedo)
 }
 
 /// Summary of an imported albedo plus auto-discovered companion PBR maps.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-pub struct PbrImportReport {
+pub struct ImportReport {
     pub stem: String,
     pub albedo_path: String,
     pub companions: BTreeMap<String, String>,
@@ -87,7 +88,7 @@ pub struct SpriteBundleReport {
 
 /// Tuning parameters for multi-scale normal, ORM, and chroma-gated emissive brightmap generation.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
-pub struct PbrGenParams {
+pub struct GenParams {
     pub normal_strength: f32,
     pub roughness_base: f32,
     pub roughness_contrast: f32,
@@ -98,7 +99,7 @@ pub struct PbrGenParams {
     pub ao_strength: f32,
 }
 
-impl Default for PbrGenParams {
+impl Default for GenParams {
     fn default() -> Self {
         Self {
             normal_strength: 1.8,
@@ -127,61 +128,76 @@ pub struct GeneratedPbrSet {
 
 /// Generates multi-scale tangent-space normal (`_n.png`), packed AO/Roughness/Metallic (`_orm.png`),
 /// chroma-gated emissive brightmap (`_e.png`), and `materials.toml` (`schema = 1`) from an albedo PNG.
-pub fn generate_pbr_from_albedo_png(stem: &str, albedo_png: &[u8], params: &PbrGenParams) -> Result<GeneratedPbrSet, String> {
-    let img = image::load_from_memory_with_format(albedo_png, ImageFormat::Png).map_err(|e| format!("decode albedo PNG: {e}"))?.to_rgba8();
+pub fn generate_pbr_from_albedo_png(stem: &str, albedo_png: &[u8], params: &GenParams) -> crate::Result<GeneratedPbrSet> {
+    let img = image::load_from_memory_with_format(albedo_png, ImageFormat::Png)?.to_rgba8();
     let (w, h) = img.dimensions();
     if w == 0 || h == 0 {
-        return Err("albedo texture has zero dimensions".into());
+        return Err(crate::Error::Invalid("albedo texture has zero dimensions".into()));
     }
 
-    let luma = |x: i32, y: i32| -> f32 {
-        let sx = x.clamp(0, w as i32 - 1) as u32;
-        let sy = y.clamp(0, h as i32 - 1) as u32;
-        let p = img.get_pixel(sx, sy);
-        (0.2126 * f32::from(p[0]) + 0.7152 * f32::from(p[1]) + 0.0722 * f32::from(p[2])) / 255.0
-    };
+    let wu = w as usize;
+    let hu = h as usize;
+    let raw = img.as_raw();
+    let mut luma_plane = Vec::with_capacity(wu * hu);
+    for px in raw.as_chunks::<4>().0 {
+        luma_plane.push((0.2126 * f32::from(px[0]) + 0.7152 * f32::from(px[1]) + 0.0722 * f32::from(px[2])) / 255.0);
+    }
 
-    let mut normal_buf: ImageBuffer<Rgba<u8>, Vec<u8>> = ImageBuffer::new(w, h);
-    let mut orm_buf: ImageBuffer<Rgba<u8>, Vec<u8>> = ImageBuffer::new(w, h);
-    let mut emissive_buf: ImageBuffer<Rgba<u8>, Vec<u8>> = ImageBuffer::new(w, h);
+    let mut normal_raw = vec![0u8; wu * hu * 4];
+    let mut orm_raw = vec![0u8; wu * hu * 4];
+    let mut emissive_raw = vec![0u8; wu * hu * 4];
     let strength = params.normal_strength.clamp(0.0, 16.0);
+    let max_x = wu - 1;
+    let max_y = hu - 1;
 
-    for y in 0..h {
-        let iy = y as i32;
-        for x in 0..w {
-            let ix = x as i32;
-            let p = img.get_pixel(x, y);
-            let a = p[3];
-            if a == 0 {
-                normal_buf.put_pixel(x, y, Rgba([128, 128, 255, 0]));
-                orm_buf.put_pixel(x, y, Rgba([255, 220, 0, 0]));
-                emissive_buf.put_pixel(x, y, Rgba([0, 0, 0, 0]));
+    for y in 0..hu {
+        let rm2 = y.saturating_sub(2) * wu;
+        let rm1 = y.saturating_sub(1) * wu;
+        let r0 = y * wu;
+        let rp1 = (y + 1).min(max_y) * wu;
+        let rp2 = (y + 2).min(max_y) * wu;
+        let row_byte = r0 * 4;
+        for x in 0..wu {
+            let off = row_byte + x * 4;
+            let p = &raw[off..off + 4];
+            if p[3] == 0 {
+                normal_raw[off..off + 4].copy_from_slice(&[128, 128, 255, 0]);
+                orm_raw[off..off + 4].copy_from_slice(&[255, 220, 0, 0]);
                 continue;
             }
+            let xm2 = x.saturating_sub(2);
+            let xm1 = x.saturating_sub(1);
+            let xp1 = (x + 1).min(max_x);
+            let xp2 = (x + 2).min(max_x);
+
+            let l_lm1 = luma_plane[r0 + xm1];
+            let l_rp1 = luma_plane[r0 + xp1];
+            let l_tm1 = luma_plane[rm1 + x];
+            let l_bm1 = luma_plane[rp1 + x];
+            let l_tl = luma_plane[rm1 + xm1];
+            let l_tr = luma_plane[rm1 + xp1];
+            let l_bl = luma_plane[rp1 + xm1];
+            let l_br = luma_plane[rp1 + xp1];
 
             // Multi-scale Sobel gradient (1px detail + 2px macro bevel).
-            let dx1 = (luma(ix + 1, iy - 1) + 2.0 * luma(ix + 1, iy) + luma(ix + 1, iy + 1)) - (luma(ix - 1, iy - 1) + 2.0 * luma(ix - 1, iy) + luma(ix - 1, iy + 1));
-            let dy1 = (luma(ix - 1, iy + 1) + 2.0 * luma(ix, iy + 1) + luma(ix + 1, iy + 1)) - (luma(ix - 1, iy - 1) + 2.0 * luma(ix, iy - 1) + luma(ix + 1, iy - 1));
-            let dx2 = luma(ix + 2, iy) - luma(ix - 2, iy);
-            let dy2 = luma(ix, iy + 2) - luma(ix, iy - 2);
+            let dx1 = (l_tr + 2.0 * l_rp1 + l_br) - (l_tl + 2.0 * l_lm1 + l_bl);
+            let dy1 = (l_bl + 2.0 * l_bm1 + l_br) - (l_tl + 2.0 * l_tm1 + l_tr);
+            let dx2 = luma_plane[r0 + xp2] - luma_plane[r0 + xm2];
+            let dy2 = luma_plane[rp2 + x] - luma_plane[rm2 + x];
             let nx = -(dx1 * 0.7 + dx2 * 0.3) * strength;
             let ny = -(dy1 * 0.7 + dy2 * 0.3) * strength;
             let nz = 1.0f32;
             let inv_len = 1.0 / (nx * nx + ny * ny + nz * nz).sqrt().max(1e-6);
-            normal_buf.put_pixel(
-                x,
-                y,
-                Rgba([
-                    ((nx * inv_len * 0.5 + 0.5).clamp(0.0, 1.0) * 255.0) as u8,
-                    ((ny * inv_len * 0.5 + 0.5).clamp(0.0, 1.0) * 255.0) as u8,
-                    ((nz * inv_len * 0.5 + 0.5).clamp(0.0, 1.0) * 255.0) as u8,
-                    255,
-                ]),
-            );
+            normal_raw[off..off + 4].copy_from_slice(&[
+                ((nx * inv_len * 0.5 + 0.5).clamp(0.0, 1.0) * 255.0) as u8,
+                ((ny * inv_len * 0.5 + 0.5).clamp(0.0, 1.0) * 255.0) as u8,
+                ((nz * inv_len * 0.5 + 0.5).clamp(0.0, 1.0) * 255.0) as u8,
+                255,
+            ]);
 
             // AO from local 3x3 neighborhood mean vs center height; R=AO, G=Roughness, B=Metallic.
-            let center_l = luma(ix, iy);
-            let nbr_mean = (luma(ix - 1, iy) + luma(ix + 1, iy) + luma(ix, iy - 1) + luma(ix, iy + 1)) * 0.25;
+            let center_l = luma_plane[r0 + x];
+            let nbr_mean = (l_lm1 + l_rp1 + l_tm1 + l_bm1) * 0.25;
             let cavity = (nbr_mean - center_l).max(0.0);
             let ao = (1.0 - cavity * 2.5 * params.ao_strength).clamp(0.15, 1.0);
             let slope = (dx1 * dx1 + dy1 * dy1).sqrt().clamp(0.0, 1.0);
@@ -195,7 +211,7 @@ pub fn generate_pbr_from_albedo_png(stem: &str, albedo_png: &[u8], params: &PbrG
             let chroma = max_c - min_c;
             let metal_mask =
                 if chroma < 0.16 && center_l > params.metallic_threshold { ((center_l - params.metallic_threshold) / (1.0 - params.metallic_threshold).max(0.01)).clamp(0.0, 1.0) } else { 0.0 };
-            orm_buf.put_pixel(x, y, Rgba([(ao * 255.0) as u8, (roughness * 255.0) as u8, (metal_mask * 255.0) as u8, 255]));
+            orm_raw[off..off + 4].copy_from_slice(&[(ao * 255.0) as u8, (roughness * 255.0) as u8, (metal_mask * 255.0) as u8, 255]);
 
             // Chroma-gated brightmap (using HSV value so pure red/blue runes emit while neutral bright stone stays dark).
             let gate = if chroma >= params.emissive_chroma_threshold && max_c >= params.emissive_luma_threshold {
@@ -205,13 +221,17 @@ pub fn generate_pbr_from_albedo_png(stem: &str, albedo_png: &[u8], params: &PbrG
             } else {
                 0.0
             };
-            emissive_buf.put_pixel(x, y, Rgba([(rf * gate * 255.0).clamp(0.0, 255.0) as u8, (gf * gate * 255.0).clamp(0.0, 255.0) as u8, (bf * gate * 255.0).clamp(0.0, 255.0) as u8, 255]));
+            emissive_raw[off..off + 4].copy_from_slice(&[(rf * gate * 255.0).clamp(0.0, 255.0) as u8, (gf * gate * 255.0).clamp(0.0, 255.0) as u8, (bf * gate * 255.0).clamp(0.0, 255.0) as u8, 255]);
         }
     }
 
-    let encode = |buf: &ImageBuffer<Rgba<u8>, Vec<u8>>| -> Result<Vec<u8>, String> {
+    let normal_buf = ImageBuffer::from_raw(w, h, normal_raw).expect("normal buffer size");
+    let orm_buf = ImageBuffer::from_raw(w, h, orm_raw).expect("orm buffer size");
+    let emissive_buf = ImageBuffer::from_raw(w, h, emissive_raw).expect("emissive buffer size");
+
+    let encode = |buf: &ImageBuffer<Rgba<u8>, Vec<u8>>| -> crate::Result<Vec<u8>> {
         let mut cursor = Cursor::new(Vec::new());
-        buf.write_to(&mut cursor, ImageFormat::Png).map_err(|e| format!("encode PBR PNG: {e}"))?;
+        buf.write_to(&mut cursor, ImageFormat::Png)?;
         Ok(cursor.into_inner())
     };
 
@@ -224,10 +244,10 @@ pub fn generate_pbr_from_albedo_png(stem: &str, albedo_png: &[u8], params: &PbrG
 }
 
 /// Generates and stores `_n.png`, `_orm.png`, `_e.png`, and `materials.toml` in `layer_id`.
-pub fn generate_and_store_pbr_set(ws: &Workspace, stack: &mut LayerStack, layer_id: &str, stem: &str, albedo_png: &[u8], params: &PbrGenParams) -> Result<PbrImportReport, String> {
+pub fn generate_and_store_pbr_set(ws: &Workspace, stack: &mut Stack, layer_id: &str, stem: &str, albedo_png: &[u8], params: &GenParams) -> crate::Result<ImportReport> {
     let generated = generate_pbr_from_albedo_png(stem, albedo_png, params)?;
     let mut companions = BTreeMap::new();
-    for (channel, bytes) in [(PbrChannel::Normal, &generated.normal_png), (PbrChannel::Orm, &generated.orm_png), (PbrChannel::Emissive, &generated.emissive_png)] {
+    for (channel, bytes) in [(Channel::Normal, &generated.normal_png), (Channel::Orm, &generated.orm_png), (Channel::Emissive, &generated.emissive_png)] {
         let logical = format!("{}/{stem}{}.png", channel.logical_prefix(), channel.suffix());
         let mut meta = BTreeMap::new();
         meta.insert("width".into(), generated.width.to_string());
@@ -241,33 +261,33 @@ pub fn generate_and_store_pbr_set(ws: &Workspace, stack: &mut LayerStack, layer_
         layer.structured_docs.insert(format!("media/materials/{stem}.toml"), generated.materials_toml);
     }
     let albedo_logical = format!("textures/{stem}.png");
-    Ok(PbrImportReport { stem: stem.to_string(), albedo_path: albedo_logical, companions, imported_count: 3 })
+    Ok(ImportReport { stem: stem.to_string(), albedo_path: albedo_logical, companions, imported_count: 3 })
 }
 
-fn validate_png_dimensions(bytes: &[u8], label: &Path) -> Result<(u32, u32), String> {
-    let img = image::load_from_memory_with_format(bytes, ImageFormat::Png).map_err(|e| format!("decode PNG {}: {e}", label.display()))?;
+fn validate_png_dimensions(bytes: &[u8], label: &Path) -> crate::Result<(u32, u32)> {
+    let img = image::load_from_memory_with_format(bytes, ImageFormat::Png).map_err(|e| crate::Error::Invalid(format!("decode PNG {}: {e}", label.display())))?;
     Ok((img.width(), img.height()))
 }
 
 /// Imports an albedo PNG and any sibling `_n.png`, `_orm.png`, `_e.png` companions into `layer_id`.
-pub fn import_pbr_set(ws: &Workspace, stack: &mut LayerStack, layer_id: &str, albedo_path: &Path) -> Result<PbrImportReport, String> {
-    let file_name = albedo_path.file_name().and_then(|n| n.to_str()).ok_or_else(|| format!("invalid albedo filename: {}", albedo_path.display()))?;
+pub fn import_pbr_set(ws: &Workspace, stack: &mut Stack, layer_id: &str, albedo_path: &Path) -> crate::Result<ImportReport> {
+    let file_name = albedo_path.file_name().and_then(|n| n.to_str()).ok_or_else(|| crate::Error::Invalid(format!("invalid albedo filename: {}", albedo_path.display())))?;
     let (stem, detected) = detect_pbr_channel(file_name);
-    if detected != PbrChannel::Albedo {
-        return Err(format!("expected albedo PNG, got companion map: {file_name}"));
+    if detected != Channel::Albedo {
+        return Err(crate::Error::Invalid(format!("expected albedo PNG, got companion map: {file_name}")));
     }
     let parent = albedo_path.parent().unwrap_or_else(|| Path::new("."));
-    let albedo_bytes = fs::read(albedo_path).map_err(|e| format!("read {}: {e}", albedo_path.display()))?;
+    let albedo_bytes = fs::read(albedo_path)?;
     let (width, height) = validate_png_dimensions(&albedo_bytes, albedo_path)?;
 
     let mut companions = BTreeMap::new();
     let mut imported_count = 0usize;
-    for channel in [PbrChannel::Normal, PbrChannel::Orm, PbrChannel::Emissive] {
+    for channel in [Channel::Normal, Channel::Orm, Channel::Emissive] {
         let companion_file = parent.join(format!("{stem}{}.png", channel.suffix()));
         if !companion_file.is_file() {
             continue;
         }
-        let bytes = fs::read(&companion_file).map_err(|e| format!("read {}: {e}", companion_file.display()))?;
+        let bytes = fs::read(&companion_file)?;
         let (cw, ch) = validate_png_dimensions(&bytes, &companion_file)?;
         let logical = format!("{}/{stem}{}.png", channel.logical_prefix(), channel.suffix());
         let mut meta = BTreeMap::new();
@@ -280,7 +300,7 @@ pub fn import_pbr_set(ws: &Workspace, stack: &mut LayerStack, layer_id: &str, al
         imported_count += 1;
     }
 
-    let albedo_logical = format!("{}/{stem}.png", PbrChannel::Albedo.logical_prefix());
+    let albedo_logical = format!("{}/{stem}.png", Channel::Albedo.logical_prefix());
     let mut albedo_meta = companions.clone();
     albedo_meta.insert("width".into(), width.to_string());
     albedo_meta.insert("height".into(), height.to_string());
@@ -289,25 +309,25 @@ pub fn import_pbr_set(ws: &Workspace, stack: &mut LayerStack, layer_id: &str, al
     stack.put_in_layer(ws, layer_id, &albedo_logical, "texture", &albedo_bytes, albedo_meta)?;
     imported_count += 1;
 
-    Ok(PbrImportReport { stem, albedo_path: albedo_logical, companions, imported_count })
+    Ok(ImportReport { stem, albedo_path: albedo_logical, companions, imported_count })
 }
 
 /// Exports a spritesheet manifest (`sprite.toml`, `atlas.json`) alongside its PNG atlas.
-pub fn export_spritesheet_bundle(sheet: &SpriteSheet, png_bytes: &[u8], out_dir: &Path) -> Result<(), String> {
+pub fn export_spritesheet_bundle(sheet: &SpriteSheet, png_bytes: &[u8], out_dir: &Path) -> crate::Result<()> {
     let _ = validate_png_dimensions(png_bytes, out_dir)?;
     sheet.save_to_dir(out_dir)?;
     let image_path = out_dir.join(&sheet.image);
-    fs::write(&image_path, png_bytes).map_err(|e| format!("write {}: {e}", image_path.display()))
+    Ok(fs::write(&image_path, png_bytes)?)
 }
 
 /// Imports a spritesheet bundle (`sprite.toml`, `atlas.json`, PNG, and optional `_n`/`_orm`/`_e`).
-pub fn import_spritesheet_bundle(ws: &Workspace, stack: &mut LayerStack, layer_id: &str, bundle_dir: &Path) -> Result<SpriteBundleReport, String> {
+pub fn import_spritesheet_bundle(ws: &Workspace, stack: &mut Stack, layer_id: &str, bundle_dir: &Path) -> crate::Result<SpriteBundleReport> {
     let toml_path = bundle_dir.join("sprite.toml");
     let sheet = SpriteSheet::load_from_toml(&toml_path)?;
     let image_file = bundle_dir.join(&sheet.image);
     let pbr = import_pbr_set(ws, stack, layer_id, &image_file)?;
 
-    let toml_bytes = fs::read(&toml_path).map_err(|e| format!("read {}: {e}", toml_path.display()))?;
+    let toml_bytes = fs::read(&toml_path)?;
     let mut meta = BTreeMap::new();
     meta.insert("sprite.id".into(), sheet.id.clone());
     meta.insert("sprite.frames".into(), sheet.frames.len().to_string());
@@ -316,7 +336,7 @@ pub fn import_spritesheet_bundle(ws: &Workspace, stack: &mut LayerStack, layer_i
 
     let atlas_path = bundle_dir.join("atlas.json");
     if atlas_path.is_file() {
-        let atlas_bytes = fs::read(&atlas_path).map_err(|e| format!("read {}: {e}", atlas_path.display()))?;
+        let atlas_bytes = fs::read(&atlas_path)?;
         stack.put_in_layer(ws, layer_id, &format!("sprites/{}/atlas.json", sheet.id), "sprite", &atlas_bytes, meta)?;
     }
 
@@ -338,15 +358,15 @@ mod tests {
 
     #[test]
     fn detects_pbr_channels_and_round_trips_spritesheet_bundle() {
-        assert_eq!(detect_pbr_channel("hero.png"), ("hero".into(), PbrChannel::Albedo));
-        assert_eq!(detect_pbr_channel("hero_n.png"), ("hero".into(), PbrChannel::Normal));
-        assert_eq!(detect_pbr_channel("hero_orm.png"), ("hero".into(), PbrChannel::Orm));
-        assert_eq!(detect_pbr_channel("hero_e.png"), ("hero".into(), PbrChannel::Emissive));
+        assert_eq!(detect_pbr_channel("hero.png"), ("hero".into(), Channel::Albedo));
+        assert_eq!(detect_pbr_channel("hero_n.png"), ("hero".into(), Channel::Normal));
+        assert_eq!(detect_pbr_channel("hero_orm.png"), ("hero".into(), Channel::Orm));
+        assert_eq!(detect_pbr_channel("hero_e.png"), ("hero".into(), Channel::Emissive));
 
         let base = std::env::temp_dir().join(format!("bof3-studio-pbr-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         let ws = Workspace::open_or_create(&base.join("ws")).expect("ws");
-        let mut stack = LayerStack::default();
+        let mut stack = Stack::default();
 
         let bundle = base.join("bundle");
         let mut sheet = SpriteSheet::new("hero_hd", 128, 128, 24);
@@ -386,7 +406,7 @@ mod tests {
         }
         let mut synth_png = Cursor::new(Vec::new());
         synth.write_to(&mut synth_png, ImageFormat::Png).expect("encode synth");
-        let generated = generate_pbr_from_albedo_png("gem", &synth_png.into_inner(), &PbrGenParams::default()).expect("gen pbr");
+        let generated = generate_pbr_from_albedo_png("gem", &synth_png.into_inner(), &GenParams::default()).expect("gen pbr");
         assert!(generated.materials_toml.contains("schema = 1"));
         let em = image::load_from_memory_with_format(&generated.emissive_png, ImageFormat::Png).expect("em").to_rgba8();
         assert!(em.get_pixel(4, 4)[0] > 0, "saturated bright pixel should emit");

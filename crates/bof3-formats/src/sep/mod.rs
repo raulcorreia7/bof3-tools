@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The SEP sequence package (entry type 10): the sequences of one sound bank
 //! (`wiki: formats/audio`).
 
@@ -27,7 +28,7 @@ pub static PACKAGE: Description = Description {
 };
 
 /// Parses the package and encodes it again; `Err` names the first difference.
-fn round_trip(_entry: &Entry, payload: &[u8]) -> Result<(), String> {
-    let package = Package::parse(payload).map_err(|error| error.to_string())?;
+fn round_trip(_entry: &Entry, payload: &[u8]) -> crate::error::Result<()> {
+    let package = Package::parse(payload).map_err(|error| crate::error::Error::RoundTrip(error.to_string()))?;
     difference(&package.encode(), payload)
 }

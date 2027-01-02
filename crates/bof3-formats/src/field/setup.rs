@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The setup stream: the bytes `Area_RunSetupStream` (`emi/etc/game/00@0x801A3E50`) runs when an area
 //! opens, which place its actors.
 //!

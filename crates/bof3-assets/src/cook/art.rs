@@ -1,5 +1,6 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 use bof3_formats::clut::color_rgba;
-use bof3_formats::sprite::{Section, SpriteSizes, ticks_of};
+use bof3_formats::sprite::{Section, Sizes, ticks_of};
 use bof3_formats::vram::{RowUse, texture_words};
 use psx_formats::gfx::texture::texel_indices;
 use serde::{Deserialize, Serialize};
@@ -80,7 +81,7 @@ pub(super) fn texture(width: u32, height: u32, rgba: impl IntoIterator<Item = [u
 }
 
 /// Keep each source sheet separate. Records select the sheet, animation and mirror state.
-pub fn sprites(id: &str, section: &Section, sizes: &SpriteSizes, palette: usize) -> Result<Cooked> {
+pub fn sprites(id: &str, section: &Section, sizes: &Sizes, palette: usize) -> Result<Cooked> {
     let mut output = Cooked::new(id)?;
     let row = section.palettes.get(palette).ok_or_else(|| Error::Job(format!("{id}: missing palette {palette}")))?;
     let mut sheets = Vec::new();

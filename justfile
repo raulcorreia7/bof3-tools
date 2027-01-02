@@ -1,4 +1,4 @@
-# Unified 20-crate Rust workspace recipes for bof3-tools.
+# Unified 13-crate Rust workspace recipes for bof3-tools.
 # Cross-platform across Linux, macOS, and Windows.
 
 set shell := ["sh", "-eu", "-c"]

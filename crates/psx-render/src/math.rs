@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The little vector and matrix arithmetic the cameras and the rasterizer share.
 
 /// A row-major 3x3 matrix.

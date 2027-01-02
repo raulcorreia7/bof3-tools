@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! C11 `engine_editor` ABI v1 types, symbol tables, and dynamic loader for `libengine_editor_ffi.so`.
 //!
 //! Aligned directly to `sdk/editor_ffi.h` (ABI v1): binds the 30 `engine_editor_*` symbols
@@ -198,12 +199,38 @@ struct EngineEditorVTable {
     render_rgba: Option<unsafe extern "C" fn(*mut core::ffi::c_void, *mut u8, usize, *mut u32, *mut u32) -> i32>,
 }
 
+/// Typed errors returned by the dynamic OpenBOF editor FFI client.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("{op} failed with status {code}: {detail}")]
+    Ffi { op: &'static str, code: i32, detail: String },
+    #[error("invalid {field}: interior NUL byte")]
+    InvalidInput { field: &'static str },
+    #[error("{0}")]
+    Load(String),
+    #[error("engine editor session is closed")]
+    Closed,
+    #[error("openbof-editor-ffi owner thread disconnected")]
+    ThreadDisconnected,
+    #[error("{op} returned invalid UTF-8")]
+    InvalidUtf8 { op: &'static str },
+    #[error("dynamic engine_editor loading ({0}) is supported on unix hosts")]
+    UnsupportedPlatform(String),
+    #[error("engine_editor_render_rgba not exported by loaded library")]
+    MissingRenderRgba,
+}
+
 #[cfg(unix)]
-fn read_c_query_string(mut call: impl FnMut(*mut core::ffi::c_char, usize, *mut usize) -> i32, op: &str) -> Result<String, String> {
+fn c_str_arg(value: &str, field: &'static str) -> Result<std::ffi::CString, Error> {
+    std::ffi::CString::new(value).map_err(|_| Error::InvalidInput { field })
+}
+
+#[cfg(unix)]
+fn read_c_query_string(mut call: impl FnMut(*mut core::ffi::c_char, usize, *mut usize) -> i32, op: &'static str) -> Result<String, Error> {
     let mut needed: usize = 0;
     let rc = call(core::ptr::null_mut(), 0, &mut needed);
     if rc != ENGINE_EDITOR_OK && rc != ENGINE_EDITOR_BUFFER_TOO_SMALL {
-        return Err(format!("{op} query failed with status {rc}"));
+        return Err(Error::Ffi { op, code: rc, detail: "size query failed".into() });
     }
     if needed == 0 {
         return Ok(String::new());
@@ -212,12 +239,12 @@ fn read_c_query_string(mut call: impl FnMut(*mut core::ffi::c_char, usize, *mut 
     let mut written: usize = 0;
     let rc = call(buf.as_mut_ptr().cast(), buf.len(), &mut written);
     if rc != ENGINE_EDITOR_OK {
-        return Err(format!("{op} read failed with status {rc}"));
+        return Err(Error::Ffi { op, code: rc, detail: "read failed".into() });
     }
     if let Some(nul) = buf.iter().position(|&b| b == 0) {
         buf.truncate(nul);
     }
-    String::from_utf8(buf).map_err(|_| format!("{op} returned invalid UTF-8"))
+    String::from_utf8(buf).map_err(|_| Error::InvalidUtf8 { op })
 }
 
 /// Owned raw FFI session that lives exclusively on its dedicated owner OS thread
@@ -242,7 +269,15 @@ struct OwnedEditorConfig {
 
 #[cfg(unix)]
 impl RawEditorSession {
-    fn open(path: &Path, owned: &OwnedEditorConfig) -> Result<Self, String> {
+    fn check_rc(&self, op: &'static str, rc: i32) -> Result<(), Error> {
+        if rc == ENGINE_EDITOR_OK { Ok(()) } else { Err(Error::Ffi { op, code: rc, detail: self.last_error() }) }
+    }
+
+    fn vtable(&self) -> Result<&EngineEditorVTable, Error> {
+        self.vt.as_ref().ok_or(Error::Closed)
+    }
+
+    fn open(path: &Path, owned: &OwnedEditorConfig) -> Result<Self, Error> {
         use std::ffi::{CString, c_char, c_void};
         const RTLD_NOW: i32 = 2;
 
@@ -252,15 +287,15 @@ impl RawEditorSession {
             fn dlclose(handle: *mut c_void) -> i32;
         }
 
-        let c_path = CString::new(path.to_string_lossy().as_bytes()).map_err(|_| "invalid library path".to_string())?;
+        let c_path = CString::new(path.to_string_lossy().as_bytes()).map_err(|_| Error::InvalidInput { field: "library path" })?;
         // SAFETY: `c_path` is NUL-terminated; handle is closed on error or in Drop.
         let lib_handle = unsafe { dlopen(c_path.as_ptr(), RTLD_NOW) };
         if lib_handle.is_null() {
-            return Err(format!("failed to load engine editor FFI library: {}", path.display()));
+            return Err(Error::Load(format!("failed to load engine editor FFI library: {}", path.display())));
         }
 
-        let resolve_required = |sym: &str| -> Result<*mut c_void, String> {
-            let c_sym = CString::new(sym).map_err(|_| format!("invalid symbol: {sym}"))?;
+        let resolve_required = |sym: &str| -> Result<*mut c_void, Error> {
+            let c_sym = c_str_arg(sym, "symbol")?;
             // SAFETY: `lib_handle` is valid and `c_sym` is NUL-terminated.
             let ptr = unsafe { dlsym(lib_handle, c_sym.as_ptr()) };
             if ptr.is_null() {
@@ -268,7 +303,7 @@ impl RawEditorSession {
                 unsafe {
                     let _ = dlclose(lib_handle);
                 }
-                return Err(format!("engine editor FFI library missing required ABI v1 symbol: {sym}"));
+                return Err(Error::Load(format!("engine editor FFI library missing required ABI v1 symbol: {sym}")));
             }
             Ok(ptr)
         };
@@ -340,7 +375,7 @@ impl RawEditorSession {
             unsafe {
                 let _ = dlclose(lib_handle);
             }
-            return Err(format!("engine editor ABI version mismatch: expected {ENGINE_EDITOR_ABI_VERSION}, got {found_abi}"));
+            return Err(Error::Load(format!("engine editor ABI version mismatch: expected {ENGINE_EDITOR_ABI_VERSION}, got {found_abi}")));
         }
 
         let cfg = EngineEditorConfig {
@@ -362,7 +397,7 @@ impl RawEditorSession {
             unsafe {
                 let _ = dlclose(lib_handle);
             }
-            return Err(format!("engine_editor_create_standalone failed with status {rc}"));
+            return Err(Error::Load(format!("engine_editor_create_standalone failed with status {rc}")));
         }
         Ok(Self { lib_handle, session_ptr, vt: Some(vt) })
     }
@@ -422,12 +457,12 @@ pub struct DynamicEditorLibrary {
 
 impl DynamicEditorLibrary {
     /// Opens `path` with standalone default configuration (`320x240`).
-    pub fn load(path: &Path) -> Result<Self, String> {
+    pub fn load(path: &Path) -> Result<Self, Error> {
         Self::load_with_config(path, &EngineEditorConfig::standalone(320, 240))
     }
 
     #[cfg(unix)]
-    pub fn load_with_config(path: &Path, config: &EngineEditorConfig) -> Result<Self, String> {
+    pub fn load_with_config(path: &Path, config: &EngineEditorConfig) -> Result<Self, Error> {
         let owned_path = path.to_path_buf();
         let owned_cfg = OwnedEditorConfig {
             pack_path: if config.pack_path.is_null() {
@@ -450,7 +485,7 @@ impl DynamicEditorLibrary {
         };
 
         let (tx, rx) = std::sync::mpsc::channel::<EditorJob>();
-        let (init_tx, init_rx) = std::sync::mpsc::sync_channel::<Result<bool, String>>(1);
+        let (init_tx, init_rx) = std::sync::mpsc::sync_channel::<Result<bool, Error>>(1);
 
         let worker = std::thread::Builder::new()
             .name("openbof-editor-ffi".to_string())
@@ -469,7 +504,7 @@ impl DynamicEditorLibrary {
                     }
                 }
             })
-            .map_err(|e| format!("spawn openbof-editor-ffi owner thread: {e}"))?;
+            .map_err(|e| Error::Load(format!("spawn openbof-editor-ffi owner thread: {e}")))?;
 
         match init_rx.recv() {
             Ok(Ok(has_render_rgba)) => Ok(Self { tx: Some(tx), worker: Some(worker), has_render_rgba }),
@@ -479,25 +514,25 @@ impl DynamicEditorLibrary {
             }
             Err(_) => {
                 let _ = worker.join();
-                Err("openbof-editor-ffi owner thread exited during initialization".to_string())
+                Err(Error::ThreadDisconnected)
             }
         }
     }
 
     #[cfg(not(unix))]
-    pub fn load_with_config(path: &Path, _config: &EngineEditorConfig) -> Result<Self, String> {
-        Err(format!("dynamic engine_editor loading ({}) is supported on unix hosts", path.display()))
+    pub fn load_with_config(path: &Path, _config: &EngineEditorConfig) -> Result<Self, Error> {
+        Err(Error::UnsupportedPlatform(path.display().to_string()))
     }
 
     #[cfg(unix)]
-    fn call<T: Send + 'static>(&self, f: impl FnOnce(&mut RawEditorSession) -> Result<T, String> + Send + 'static) -> Result<T, String> {
-        let tx = self.tx.as_ref().ok_or_else(|| "engine editor session closed".to_string())?;
+    fn call<T: Send + 'static>(&self, f: impl FnOnce(&mut RawEditorSession) -> Result<T, Error> + Send + 'static) -> Result<T, Error> {
+        let tx = self.tx.as_ref().ok_or(Error::Closed)?;
         let (reply_tx, reply_rx) = std::sync::mpsc::sync_channel(1);
         tx.send(Box::new(move |session| {
             let _ = reply_tx.send(f(session));
         }))
-        .map_err(|_| "openbof-editor-ffi owner thread disconnected".to_string())?;
-        reply_rx.recv().map_err(|_| "openbof-editor-ffi owner thread closed reply channel".to_string())?
+        .map_err(|_| Error::ThreadDisconnected)?;
+        reply_rx.recv().map_err(|_| Error::ThreadDisconnected)?
     }
 
     #[cfg(unix)]
@@ -516,72 +551,60 @@ impl DynamicEditorLibrary {
     }
 
     #[cfg(unix)]
-    pub fn set_play_state(&mut self, state: u32) -> Result<(), String> {
+    pub fn set_play_state(&mut self, state: u32) -> Result<(), Error> {
         self.call(move |s| {
-            let vt = s.vt.as_ref().ok_or_else(|| "engine editor not loaded".to_string())?;
+            let vt = s.vtable()?;
             let rc = unsafe { (vt.set_play_state)(s.session_ptr, state) };
-            if rc != ENGINE_EDITOR_OK {
-                return Err(format!("engine_editor_set_play_state({state}) failed ({rc}): {}", s.last_error()));
-            }
-            Ok(())
+            s.check_rc("engine_editor_set_play_state", rc)
         })
     }
 
     #[cfg(unix)]
-    pub fn step_ticks(&mut self, tick_count: u32) -> Result<(), String> {
+    pub fn step_ticks(&mut self, tick_count: u32) -> Result<(), Error> {
         self.call(move |s| {
-            let vt = s.vt.as_ref().ok_or_else(|| "engine editor not loaded".to_string())?;
+            let vt = s.vtable()?;
             let rc = unsafe { (vt.step_ticks)(s.session_ptr, tick_count) };
-            if rc != ENGINE_EDITOR_OK {
-                return Err(format!("engine_editor_step_ticks({tick_count}) failed ({rc}): {}", s.last_error()));
-            }
-            Ok(())
+            s.check_rc("engine_editor_step_ticks", rc)
         })
     }
 
     #[cfg(unix)]
-    pub fn rewind_to_tick(&mut self, target_tick: u64) -> Result<u64, String> {
+    pub fn rewind_to_tick(&mut self, target_tick: u64) -> Result<u64, Error> {
         self.call(move |s| {
-            let vt = s.vt.as_ref().ok_or_else(|| "engine editor not loaded".to_string())?;
+            let vt = s.vtable()?;
             let mut restored = 0u64;
             let rc = unsafe { (vt.rewind_to_tick)(s.session_ptr, target_tick, &mut restored) };
-            if rc != ENGINE_EDITOR_OK {
-                return Err(format!("engine_editor_rewind_to_tick({target_tick}) failed ({rc}): {}", s.last_error()));
-            }
+            s.check_rc("engine_editor_rewind_to_tick", rc)?;
             Ok(restored)
         })
     }
 
     #[cfg(unix)]
-    pub fn step_back(&mut self) -> Result<u64, String> {
+    pub fn step_back(&mut self) -> Result<u64, Error> {
         self.call(move |s| {
-            let vt = s.vt.as_ref().ok_or_else(|| "engine editor not loaded".to_string())?;
+            let vt = s.vtable()?;
             let mut restored = 0u64;
             let rc = unsafe { (vt.step_back)(s.session_ptr, &mut restored) };
-            if rc != ENGINE_EDITOR_OK {
-                return Err(format!("engine_editor_step_back failed ({rc}): {}", s.last_error()));
-            }
+            s.check_rc("engine_editor_step_back", rc)?;
             Ok(restored)
         })
     }
 
     #[cfg(unix)]
-    pub fn get_timeline(&self) -> Result<EngineEditorTimeline, String> {
+    pub fn get_timeline(&self) -> Result<EngineEditorTimeline, Error> {
         self.call(move |s| {
-            let vt = s.vt.as_ref().ok_or_else(|| "engine editor not loaded".to_string())?;
+            let vt = s.vtable()?;
             let mut tl = EngineEditorTimeline::zeroed();
             let rc = unsafe { (vt.get_timeline)(s.session_ptr, &mut tl) };
-            if rc != ENGINE_EDITOR_OK {
-                return Err(format!("engine_editor_get_timeline failed ({rc}): {}", s.last_error()));
-            }
+            s.check_rc("engine_editor_get_timeline", rc)?;
             Ok(tl)
         })
     }
 
     #[cfg(unix)]
-    pub fn list_prototypes_json(&self) -> Result<String, String> {
+    pub fn list_prototypes_json(&self) -> Result<String, Error> {
         self.call(move |s| {
-            let vt = s.vt.as_ref().ok_or_else(|| "engine editor not loaded".to_string())?;
+            let vt = s.vtable()?;
             let ptr = s.session_ptr;
             let func = vt.list_prototypes_json;
             read_c_query_string(|buf, cap, written| unsafe { func(ptr, buf, cap, written) }, "engine_editor_list_prototypes_json")
@@ -589,36 +612,30 @@ impl DynamicEditorLibrary {
     }
 
     #[cfg(unix)]
-    pub fn stage_patch_prototype_json(&mut self, category: &str, id: &str, patch_json: &str) -> Result<(), String> {
-        let c_cat = std::ffi::CString::new(category).map_err(|_| "invalid category".to_string())?;
-        let c_id = std::ffi::CString::new(id).map_err(|_| "invalid prototype id".to_string())?;
-        let c_patch = std::ffi::CString::new(patch_json).map_err(|_| "invalid patch JSON".to_string())?;
+    pub fn stage_patch_prototype_json(&mut self, category: &str, id: &str, patch_json: &str) -> Result<(), Error> {
+        let c_cat = c_str_arg(category, "category")?;
+        let c_id = c_str_arg(id, "prototype id")?;
+        let c_patch = c_str_arg(patch_json, "patch JSON")?;
         self.call(move |s| {
-            let vt = s.vt.as_ref().ok_or_else(|| "engine editor not loaded".to_string())?;
+            let vt = s.vtable()?;
             let rc = unsafe { (vt.stage_patch_prototype_json)(s.session_ptr, c_cat.as_ptr(), c_id.as_ptr(), c_patch.as_ptr()) };
-            if rc != ENGINE_EDITOR_OK {
-                return Err(format!("engine_editor_stage_patch_prototype_json failed ({rc}): {}", s.last_error()));
-            }
-            Ok(())
+            s.check_rc("engine_editor_stage_patch_prototype_json", rc)
         })
     }
 
     #[cfg(unix)]
-    pub fn commit_prototypes(&mut self) -> Result<(), String> {
+    pub fn commit_prototypes(&mut self) -> Result<(), Error> {
         self.call(move |s| {
-            let vt = s.vt.as_ref().ok_or_else(|| "engine editor not loaded".to_string())?;
+            let vt = s.vtable()?;
             let rc = unsafe { (vt.commit_prototypes)(s.session_ptr) };
-            if rc != ENGINE_EDITOR_OK {
-                return Err(format!("engine_editor_commit_prototypes failed ({rc}): {}", s.last_error()));
-            }
-            Ok(())
+            s.check_rc("engine_editor_commit_prototypes", rc)
         })
     }
 
     #[cfg(unix)]
-    pub fn export_prototypes_toml(&self) -> Result<String, String> {
+    pub fn export_prototypes_toml(&self) -> Result<String, Error> {
         self.call(move |s| {
-            let vt = s.vt.as_ref().ok_or_else(|| "engine editor not loaded".to_string())?;
+            let vt = s.vtable()?;
             let ptr = s.session_ptr;
             let func = vt.export_prototypes_toml;
             read_c_query_string(|buf, cap, written| unsafe { func(ptr, buf, cap, written) }, "engine_editor_export_prototypes_toml")
@@ -626,10 +643,10 @@ impl DynamicEditorLibrary {
     }
 
     #[cfg(unix)]
-    pub fn vfs_list_json(&self, directory: &str) -> Result<String, String> {
-        let c_dir = std::ffi::CString::new(directory).map_err(|_| "invalid directory".to_string())?;
+    pub fn vfs_list_json(&self, directory: &str) -> Result<String, Error> {
+        let c_dir = c_str_arg(directory, "directory")?;
         self.call(move |s| {
-            let vt = s.vt.as_ref().ok_or_else(|| "engine editor not loaded".to_string())?;
+            let vt = s.vtable()?;
             let ptr = s.session_ptr;
             let func = vt.vfs_list_json;
             read_c_query_string(|buf, cap, written| unsafe { func(ptr, c_dir.as_ptr(), buf, cap, written) }, "engine_editor_vfs_list_json")
@@ -637,100 +654,84 @@ impl DynamicEditorLibrary {
     }
 
     #[cfg(unix)]
-    pub fn vfs_read(&self, path: &str) -> Result<Vec<u8>, String> {
-        let c_path = std::ffi::CString::new(path).map_err(|_| "invalid VFS path".to_string())?;
+    pub fn vfs_read(&self, path: &str) -> Result<Vec<u8>, Error> {
+        let c_path = c_str_arg(path, "VFS path")?;
         self.call(move |s| {
-            let vt = s.vt.as_ref().ok_or_else(|| "engine editor not loaded".to_string())?;
+            let vt = s.vtable()?;
             let mut needed: usize = 0;
             let rc = unsafe { (vt.vfs_read)(s.session_ptr, c_path.as_ptr(), core::ptr::null_mut(), 0, &mut needed) };
             if rc != ENGINE_EDITOR_OK && rc != ENGINE_EDITOR_BUFFER_TOO_SMALL {
-                return Err(format!("engine_editor_vfs_read query failed ({rc}): {}", s.last_error()));
+                return Err(Error::Ffi { op: "engine_editor_vfs_read", code: rc, detail: s.last_error() });
             }
             let mut buf = vec![0u8; needed];
             let mut written: usize = 0;
             let rc = unsafe { (vt.vfs_read)(s.session_ptr, c_path.as_ptr(), buf.as_mut_ptr(), buf.len(), &mut written) };
-            if rc != ENGINE_EDITOR_OK {
-                return Err(format!("engine_editor_vfs_read failed ({rc}): {}", s.last_error()));
-            }
+            s.check_rc("engine_editor_vfs_read", rc)?;
             buf.truncate(written);
             Ok(buf)
         })
     }
 
     #[cfg(unix)]
-    pub fn vfs_put_override(&mut self, path: &str, bytes: &[u8]) -> Result<(), String> {
-        let c_path = std::ffi::CString::new(path).map_err(|_| "invalid VFS path".to_string())?;
+    pub fn vfs_put_override(&mut self, path: &str, bytes: &[u8]) -> Result<(), Error> {
+        let c_path = c_str_arg(path, "VFS path")?;
         let owned = bytes.to_vec();
         self.call(move |s| {
-            let vt = s.vt.as_ref().ok_or_else(|| "engine editor not loaded".to_string())?;
+            let vt = s.vtable()?;
             let rc = unsafe { (vt.vfs_put_override)(s.session_ptr, c_path.as_ptr(), owned.as_ptr(), owned.len()) };
-            if rc != ENGINE_EDITOR_OK {
-                return Err(format!("engine_editor_vfs_put_override failed ({rc}): {}", s.last_error()));
-            }
-            Ok(())
+            s.check_rc("engine_editor_vfs_put_override", rc)
         })
     }
 
     #[cfg(unix)]
-    pub fn vfs_clear_override(&mut self, path: &str) -> Result<(), String> {
-        let c_path = std::ffi::CString::new(path).map_err(|_| "invalid VFS path".to_string())?;
+    pub fn vfs_clear_override(&mut self, path: &str) -> Result<(), Error> {
+        let c_path = c_str_arg(path, "VFS path")?;
         self.call(move |s| {
-            let vt = s.vt.as_ref().ok_or_else(|| "engine editor not loaded".to_string())?;
+            let vt = s.vtable()?;
             let rc = unsafe { (vt.vfs_clear_override)(s.session_ptr, c_path.as_ptr()) };
-            if rc != ENGINE_EDITOR_OK {
-                return Err(format!("engine_editor_vfs_clear_override failed ({rc}): {}", s.last_error()));
-            }
-            Ok(())
+            s.check_rc("engine_editor_vfs_clear_override", rc)
         })
     }
 
     #[cfg(unix)]
-    pub fn export_override_pack(&self, pack_id: &str, pack_name: &str, pack_version: &str, out_zip_path: &str) -> Result<(), String> {
-        let c_id = std::ffi::CString::new(pack_id).map_err(|_| "invalid pack_id".to_string())?;
-        let c_name = std::ffi::CString::new(pack_name).map_err(|_| "invalid pack_name".to_string())?;
-        let c_ver = std::ffi::CString::new(pack_version).map_err(|_| "invalid pack_version".to_string())?;
-        let c_out = std::ffi::CString::new(out_zip_path).map_err(|_| "invalid out_zip_path".to_string())?;
+    pub fn export_override_pack(&self, pack_id: &str, pack_name: &str, pack_version: &str, out_zip_path: &str) -> Result<(), Error> {
+        let c_id = c_str_arg(pack_id, "pack_id")?;
+        let c_name = c_str_arg(pack_name, "pack_name")?;
+        let c_ver = c_str_arg(pack_version, "pack_version")?;
+        let c_out = c_str_arg(out_zip_path, "out_zip_path")?;
         self.call(move |s| {
-            let vt = s.vt.as_ref().ok_or_else(|| "engine editor not loaded".to_string())?;
+            let vt = s.vtable()?;
             let rc = unsafe { (vt.export_override_pack)(s.session_ptr, c_id.as_ptr(), c_name.as_ptr(), c_ver.as_ptr(), c_out.as_ptr()) };
-            if rc != ENGINE_EDITOR_OK {
-                return Err(format!("engine_editor_export_override_pack failed ({rc}): {}", s.last_error()));
-            }
-            Ok(())
+            s.check_rc("engine_editor_export_override_pack", rc)
         })
     }
 
     #[cfg(unix)]
-    pub fn get_camera(&self) -> Result<EngineEditorCamera, String> {
+    pub fn get_camera(&self) -> Result<EngineEditorCamera, Error> {
         self.call(move |s| {
-            let vt = s.vt.as_ref().ok_or_else(|| "engine editor not loaded".to_string())?;
+            let vt = s.vtable()?;
             let mut cam = EngineEditorCamera::zeroed();
             let rc = unsafe { (vt.get_camera)(s.session_ptr, &mut cam) };
-            if rc != ENGINE_EDITOR_OK {
-                return Err(format!("engine_editor_get_camera failed ({rc}): {}", s.last_error()));
-            }
+            s.check_rc("engine_editor_get_camera", rc)?;
             Ok(cam)
         })
     }
 
     #[cfg(unix)]
-    pub fn set_camera_override(&mut self, camera: &EngineEditorCamera) -> Result<(), String> {
+    pub fn set_camera_override(&mut self, camera: &EngineEditorCamera) -> Result<(), Error> {
         let cam = *camera;
         self.call(move |s| {
-            let vt = s.vt.as_ref().ok_or_else(|| "engine editor not loaded".to_string())?;
+            let vt = s.vtable()?;
             let rc = unsafe { (vt.set_camera_override)(s.session_ptr, &cam) };
-            if rc != ENGINE_EDITOR_OK {
-                return Err(format!("engine_editor_set_camera_override failed ({rc}): {}", s.last_error()));
-            }
-            Ok(())
+            s.check_rc("engine_editor_set_camera_override", rc)
         })
     }
 
     #[cfg(unix)]
-    pub fn query_domain_json(&self, domain_name: &str) -> Result<String, String> {
-        let c_domain = std::ffi::CString::new(domain_name).map_err(|_| "invalid domain name".to_string())?;
+    pub fn query_domain_json(&self, domain_name: &str) -> Result<String, Error> {
+        let c_domain = c_str_arg(domain_name, "domain name")?;
         self.call(move |s| {
-            let vt = s.vt.as_ref().ok_or_else(|| "engine editor not loaded".to_string())?;
+            let vt = s.vtable()?;
             let ptr = s.session_ptr;
             let func = vt.query_domain_json;
             read_c_query_string(|buf, cap, written| unsafe { func(ptr, c_domain.as_ptr(), buf, cap, written) }, "engine_editor_query_domain_json")
@@ -738,10 +739,10 @@ impl DynamicEditorLibrary {
     }
 
     #[cfg(unix)]
-    pub fn exec_command(&mut self, command_line: &str) -> Result<String, String> {
-        let c_cmd = std::ffi::CString::new(command_line).map_err(|_| "invalid console command".to_string())?;
+    pub fn exec_command(&mut self, command_line: &str) -> Result<String, Error> {
+        let c_cmd = c_str_arg(command_line, "console command")?;
         self.call(move |s| {
-            let vt = s.vt.as_ref().ok_or_else(|| "engine editor not loaded".to_string())?;
+            let vt = s.vtable()?;
             let ptr = s.session_ptr;
             let func = vt.exec_command;
             read_c_query_string(|buf, cap, written| unsafe { func(ptr, c_cmd.as_ptr(), buf, cap, written) }, "engine_editor_exec_command")
@@ -749,38 +750,32 @@ impl DynamicEditorLibrary {
     }
 
     #[cfg(unix)]
-    pub fn luau_eval(&mut self, mod_id: &str, chunk_name: &str, source: &str) -> Result<(), String> {
-        let c_mod = std::ffi::CString::new(mod_id).map_err(|_| "invalid mod_id".to_string())?;
-        let c_chunk = std::ffi::CString::new(chunk_name).map_err(|_| "invalid chunk_name".to_string())?;
-        let c_src = std::ffi::CString::new(source).map_err(|_| "invalid Luau source".to_string())?;
+    pub fn luau_eval(&mut self, mod_id: &str, chunk_name: &str, source: &str) -> Result<(), Error> {
+        let c_mod = c_str_arg(mod_id, "mod_id")?;
+        let c_chunk = c_str_arg(chunk_name, "chunk_name")?;
+        let c_src = c_str_arg(source, "Luau source")?;
         self.call(move |s| {
-            let vt = s.vt.as_ref().ok_or_else(|| "engine editor not loaded".to_string())?;
+            let vt = s.vtable()?;
             let rc = unsafe { (vt.luau_eval)(s.session_ptr, c_mod.as_ptr(), c_chunk.as_ptr(), c_src.as_ptr()) };
-            if rc != ENGINE_EDITOR_OK {
-                return Err(format!("engine_editor_luau_eval failed ({rc}): {}", s.last_error()));
-            }
-            Ok(())
+            s.check_rc("engine_editor_luau_eval", rc)
         })
     }
 
     #[cfg(unix)]
-    pub fn luau_reload_mod(&mut self, mod_id: &str, source: &str) -> Result<(), String> {
-        let c_mod = std::ffi::CString::new(mod_id).map_err(|_| "invalid mod_id".to_string())?;
-        let c_src = std::ffi::CString::new(source).map_err(|_| "invalid Luau source".to_string())?;
+    pub fn luau_reload_mod(&mut self, mod_id: &str, source: &str) -> Result<(), Error> {
+        let c_mod = c_str_arg(mod_id, "mod_id")?;
+        let c_src = c_str_arg(source, "Luau source")?;
         self.call(move |s| {
-            let vt = s.vt.as_ref().ok_or_else(|| "engine editor not loaded".to_string())?;
+            let vt = s.vtable()?;
             let rc = unsafe { (vt.luau_reload_mod)(s.session_ptr, c_mod.as_ptr(), c_src.as_ptr()) };
-            if rc != ENGINE_EDITOR_OK {
-                return Err(format!("engine_editor_luau_reload_mod failed ({rc}): {}", s.last_error()));
-            }
-            Ok(())
+            s.check_rc("engine_editor_luau_reload_mod", rc)
         })
     }
 
     #[cfg(unix)]
-    pub fn luau_take_rule_error(&mut self) -> Result<String, String> {
+    pub fn luau_take_rule_error(&mut self) -> Result<String, Error> {
         self.call(move |s| {
-            let vt = s.vt.as_ref().ok_or_else(|| "engine editor not loaded".to_string())?;
+            let vt = s.vtable()?;
             let ptr = s.session_ptr;
             let func = vt.luau_take_rule_error;
             read_c_query_string(|buf, cap, written| unsafe { func(ptr, buf, cap, written) }, "engine_editor_luau_take_rule_error")
@@ -788,9 +783,9 @@ impl DynamicEditorLibrary {
     }
 
     #[cfg(unix)]
-    pub fn cook_inspect_json(&self) -> Result<String, String> {
+    pub fn cook_inspect_json(&self) -> Result<String, Error> {
         self.call(move |s| {
-            let vt = s.vt.as_ref().ok_or_else(|| "engine editor not loaded".to_string())?;
+            let vt = s.vtable()?;
             let ptr = s.session_ptr;
             let func = vt.cook_inspect_json;
             read_c_query_string(|buf, cap, written| unsafe { func(ptr, buf, cap, written) }, "engine_editor_cook_inspect_json")
@@ -798,31 +793,26 @@ impl DynamicEditorLibrary {
     }
 
     #[cfg(unix)]
-    pub fn cook_recook(&mut self, virtual_path: &str) -> Result<(), String> {
-        let c_path = std::ffi::CString::new(virtual_path).map_err(|_| "invalid virtual_path".to_string())?;
+    pub fn cook_recook(&mut self, virtual_path: &str) -> Result<(), Error> {
+        let c_path = c_str_arg(virtual_path, "virtual_path")?;
         self.call(move |s| {
-            let vt = s.vt.as_ref().ok_or_else(|| "engine editor not loaded".to_string())?;
+            let vt = s.vtable()?;
             let rc = unsafe { (vt.cook_recook)(s.session_ptr, c_path.as_ptr()) };
-            if rc != ENGINE_EDITOR_OK {
-                return Err(format!("engine_editor_cook_recook failed ({rc}): {}", s.last_error()));
-            }
-            Ok(())
+            s.check_rc("engine_editor_cook_recook", rc)
         })
     }
 
     #[cfg(unix)]
-    pub fn render_rgba(&mut self, width: u32, height: u32, out_rgba: &mut [u8]) -> Result<(), String> {
+    pub fn render_rgba(&mut self, width: u32, height: u32, out_rgba: &mut [u8]) -> Result<(), Error> {
         let expected = out_rgba.len();
         let pixels = self.call(move |s| {
-            let vt = s.vt.as_ref().ok_or_else(|| "engine editor not loaded".to_string())?;
-            let func = vt.render_rgba.ok_or_else(|| "engine_editor_render_rgba not exported by loaded library".to_string())?;
+            let vt = s.vtable()?;
+            let func = vt.render_rgba.ok_or(Error::MissingRenderRgba)?;
             let mut buf = vec![0u8; expected];
             let mut out_w = width;
             let mut out_h = height;
             let rc = unsafe { func(s.session_ptr, buf.as_mut_ptr(), buf.len(), &mut out_w, &mut out_h) };
-            if rc != ENGINE_EDITOR_OK {
-                return Err(format!("engine_editor_render_rgba failed ({rc}) for {out_w}x{out_h}: {}", s.last_error()));
-            }
+            s.check_rc("engine_editor_render_rgba", rc)?;
             Ok(buf)
         })?;
         out_rgba.copy_from_slice(&pixels);
@@ -846,20 +836,25 @@ impl Drop for DynamicEditorLibrary {
 mod tests {
     use super::*;
 
-    #[test]
-    fn engine_editor_abi_contract_and_pod_layouts_match_c11_header() {
+    fn assert_editor_symbols() {
         assert_eq!(ENGINE_EDITOR_ABI_VERSION, 1);
         assert_eq!(REQUIRED_ENGINE_EDITOR_SYMBOLS.len(), 30);
-        assert!(REQUIRED_ENGINE_EDITOR_SYMBOLS.contains(&"engine_editor_abi_version"));
-        assert!(REQUIRED_ENGINE_EDITOR_SYMBOLS.contains(&"engine_editor_create_standalone"));
-        assert!(REQUIRED_ENGINE_EDITOR_SYMBOLS.contains(&"engine_editor_get_timeline"));
-        assert!(REQUIRED_ENGINE_EDITOR_SYMBOLS.contains(&"engine_editor_list_prototypes_json"));
-        assert!(REQUIRED_ENGINE_EDITOR_SYMBOLS.contains(&"engine_editor_vfs_list_json"));
-        assert!(REQUIRED_ENGINE_EDITOR_SYMBOLS.contains(&"engine_editor_query_domain_json"));
-        assert!(REQUIRED_ENGINE_EDITOR_SYMBOLS.contains(&"engine_editor_luau_eval"));
-        assert!(REQUIRED_ENGINE_EDITOR_SYMBOLS.contains(&"engine_editor_cook_recook"));
+        for name in [
+            "engine_editor_abi_version",
+            "engine_editor_create_standalone",
+            "engine_editor_get_timeline",
+            "engine_editor_list_prototypes_json",
+            "engine_editor_vfs_list_json",
+            "engine_editor_query_domain_json",
+            "engine_editor_luau_eval",
+            "engine_editor_cook_recook",
+        ] {
+            assert!(REQUIRED_ENGINE_EDITOR_SYMBOLS.contains(&name), "missing {name}");
+        }
         assert_eq!(OPTIONAL_RENDER_RGBA_SYMBOL, "engine_editor_render_rgba");
+    }
 
+    fn assert_editor_pod_layouts() {
         assert_eq!(core::mem::size_of::<EngineEditorTimeline>(), 64);
         assert_eq!(core::mem::offset_of!(EngineEditorTimeline, play_state), 4);
         assert_eq!(core::mem::offset_of!(EngineEditorTimeline, current_tick), 8);
@@ -884,6 +879,12 @@ mod tests {
             assert_eq!(core::mem::offset_of!(EngineEditorConfig, viewport_height), 40);
             assert_eq!(core::mem::offset_of!(EngineEditorConfig, rng_seed), 48);
         }
+    }
+
+    #[test]
+    fn engine_editor_abi_contract_and_pod_layouts_match_c11_header() {
+        assert_editor_symbols();
+        assert_editor_pod_layouts();
     }
 
     #[cfg(unix)]

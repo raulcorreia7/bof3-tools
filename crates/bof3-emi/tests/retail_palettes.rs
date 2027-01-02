@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Whole-archive CLUT gate: every palette payload decodes and re-encodes to the
 //! same bytes.
 //!
@@ -35,14 +36,14 @@ fn read_payload(archive_path: &Path, entry: &Entry) -> Vec<u8> {
 
 /// Decodes one payload and checks what the codec promises for it: the encoded
 /// bank is the payload again, and the RGBA view loses nothing but STP.
-fn round_trip(where_: &str, payload: &[u8]) -> Result<clut::Palette, String> {
-    let palette = clut::Palette::decode(payload).map_err(|error| format!("{where_}: {error}"))?;
+fn round_trip(where_: &str, payload: &[u8]) -> bof3_emi::Result<clut::Palette> {
+    let palette = clut::Palette::decode(payload).map_err(|error| bof3_emi::Error::Input(format!("{where_}: {error}")))?;
     if palette.encode() != payload {
-        return Err(format!("{where_}: re-encoded palette differs from the {}-byte payload", payload.len()));
+        return Err(bof3_emi::Error::Input(format!("{where_}: re-encoded palette differs from the {}-byte payload", payload.len())));
     }
     for &word in palette.words() {
         if clut::rgba_to_word(clut::word_to_rgba(word)) != word & 0x7fff {
-            return Err(format!("{where_}: the RGBA view of {word:#06x} does not return its RGB"));
+            return Err(bof3_emi::Error::Input(format!("{where_}: the RGBA view of {word:#06x} does not return its RGB")));
         }
     }
     Ok(palette)
@@ -92,7 +93,7 @@ fn retail_palettes_round_trip_byte_exactly() {
                         sample = Some((where_, palette));
                     }
                 }
-                Err(failure) => failures.push(failure),
+                Err(failure) => failures.push(failure.to_string()),
             }
         }
     }

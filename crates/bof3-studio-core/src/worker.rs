@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Non-blocking background worker thread for ComfyUI, chaiNNer/CLI hooks, exports, and compaction.
 //!
 //! Keeps the UI thread responsive (60+ fps) and enforces clean thread shutdown in `Drop`.
@@ -10,9 +11,9 @@ use std::thread::{self, JoinHandle};
 
 use serde_json::Value;
 
-use crate::layers::LayerStack;
-use crate::pack::{PackOptions, export_layered_pack_zip, sync_to_dev_mods_dir};
-use crate::state::JobState;
+use crate::layers::Stack;
+use crate::pack::{Options, export_layered_pack_zip, sync_to_dev_mods_dir};
+use crate::state::JobStatus;
 use crate::workflow::{ComfyClient, run_cli_hook};
 use crate::workspace::Workspace;
 
@@ -20,8 +21,8 @@ use crate::workspace::Workspace;
 pub enum JobKind {
     ComfyUiPrompt { host_port: String, prompt: Value },
     ChainnerCli { program: String, args: Vec<String> },
-    ExportPackZip { workspace_root: PathBuf, stack: LayerStack, out_path: PathBuf, options: PackOptions },
-    DevHotReloadSync { workspace_root: PathBuf, stack: LayerStack, mods_root: PathBuf, options: PackOptions },
+    ExportPackZip { workspace_root: PathBuf, stack: Stack, out_path: PathBuf, options: Options },
+    DevHotReloadSync { workspace_root: PathBuf, stack: Stack, mods_root: PathBuf, options: Options },
     WorkspaceCompact { workspace_root: PathBuf },
 }
 
@@ -29,7 +30,7 @@ pub enum JobKind {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct JobEvent {
     pub id: u64,
-    pub state: JobState,
+    pub state: JobStatus,
     pub output: Option<String>,
 }
 
@@ -38,7 +39,7 @@ pub struct JobEvent {
 pub struct JobRecord {
     pub id: u64,
     pub label: String,
-    pub state: JobState,
+    pub state: JobStatus,
     pub output: Option<String>,
 }
 
@@ -47,8 +48,8 @@ enum WorkerMsg {
     Shutdown,
 }
 
-/// Off-UI worker thread with validated `JobState` FSM transitions and non-blocking polling.
-pub struct StudioWorker {
+/// Off-UI worker thread with validated `JobStatus` FSM transitions and non-blocking polling.
+pub struct Worker {
     tx: Option<mpsc::Sender<WorkerMsg>>,
     rx: mpsc::Receiver<JobEvent>,
     handle: Option<JoinHandle<()>>,
@@ -57,13 +58,13 @@ pub struct StudioWorker {
     cancel_flags: BTreeMap<u64, Arc<AtomicBool>>,
 }
 
-impl Default for StudioWorker {
+impl Default for Worker {
     fn default() -> Self {
         Self::spawn()
     }
 }
 
-impl StudioWorker {
+impl Worker {
     pub fn spawn() -> Self {
         let (cmd_tx, cmd_rx) = mpsc::channel::<WorkerMsg>();
         let (evt_tx, evt_rx) = mpsc::channel::<JobEvent>();
@@ -76,7 +77,7 @@ impl StudioWorker {
         let id = self.next_id;
         self.next_id = self.next_id.saturating_add(1);
         let cancelled = Arc::new(AtomicBool::new(false));
-        self.jobs.push(JobRecord { id, label: label.into(), state: JobState::Queued, output: None });
+        self.jobs.push(JobRecord { id, label: label.into(), state: JobStatus::Queued, output: None });
         self.cancel_flags.insert(id, cancelled.clone());
         if let Some(tx) = &self.tx {
             let _ = tx.send(WorkerMsg::Run { id, kind: Box::new(kind), cancelled });
@@ -121,7 +122,7 @@ impl StudioWorker {
     }
 }
 
-impl Drop for StudioWorker {
+impl Drop for Worker {
     fn drop(&mut self) {
         for flag in self.cancel_flags.values() {
             flag.store(true, Ordering::Release);
@@ -141,17 +142,17 @@ fn worker_loop(rx: mpsc::Receiver<WorkerMsg>, tx: mpsc::Sender<JobEvent>) {
             WorkerMsg::Shutdown => break,
             WorkerMsg::Run { id, kind, cancelled } => {
                 if cancelled.load(Ordering::Acquire) {
-                    let _ = tx.send(JobEvent { id, state: JobState::Cancelled, output: None });
+                    let _ = tx.send(JobEvent { id, state: JobStatus::Cancelled, output: None });
                     continue;
                 }
-                let _ = tx.send(JobEvent { id, state: JobState::Running { progress_pct: 10 }, output: None });
+                let _ = tx.send(JobEvent { id, state: JobStatus::Running { progress_pct: 10 }, output: None });
                 let result = execute_job(*kind);
                 let final_evt = if cancelled.load(Ordering::Acquire) {
-                    JobEvent { id, state: JobState::Cancelled, output: None }
+                    JobEvent { id, state: JobStatus::Cancelled, output: None }
                 } else {
                     match result {
-                        Ok(output) => JobEvent { id, state: JobState::Succeeded, output: Some(output) },
-                        Err(error) => JobEvent { id, state: JobState::Failed { error }, output: None },
+                        Ok(output) => JobEvent { id, state: JobStatus::Succeeded, output: Some(output) },
+                        Err(error) => JobEvent { id, state: JobStatus::Failed { error: error.to_string() }, output: None },
                     }
                 };
                 let _ = tx.send(final_evt);
@@ -160,7 +161,7 @@ fn worker_loop(rx: mpsc::Receiver<WorkerMsg>, tx: mpsc::Sender<JobEvent>) {
     }
 }
 
-fn execute_job(kind: JobKind) -> Result<String, String> {
+fn execute_job(kind: JobKind) -> crate::Result<String> {
     match kind {
         JobKind::ComfyUiPrompt { host_port, prompt } => {
             let client = ComfyClient::new(&host_port);
@@ -193,7 +194,7 @@ mod tests {
     use std::net::TcpListener;
     use std::time::{Duration, Instant};
 
-    fn wait_for_terminal(worker: &mut StudioWorker, id: u64) -> JobRecord {
+    fn wait_for_terminal(worker: &mut Worker, id: u64) -> JobRecord {
         let deadline = Instant::now() + Duration::from_secs(5);
         while Instant::now() < deadline {
             let _ = worker.poll();
@@ -235,10 +236,10 @@ mod tests {
             let _ = sock.shutdown(std::net::Shutdown::Write);
         });
 
-        let mut worker = StudioWorker::spawn();
+        let mut worker = Worker::spawn();
         let id = worker.submit("ComfyUI upscale", JobKind::ComfyUiPrompt { host_port: addr, prompt: json!({"prompt": {}}) });
         let done = wait_for_terminal(&mut worker, id);
-        assert_eq!(done.state, JobState::Succeeded);
+        assert_eq!(done.state, JobStatus::Succeeded);
         assert!(done.output.unwrap_or_default().contains("studio-job-42"));
         assert_eq!(worker.active_count(), 0);
         server.join().expect("server join");
@@ -246,10 +247,10 @@ mod tests {
 
     #[test]
     fn worker_reports_failure_and_joins_cleanly_on_drop() {
-        let mut worker = StudioWorker::spawn();
+        let mut worker = Worker::spawn();
         let id = worker.submit("Bad CLI", JobKind::ChainnerCli { program: "definitely-nonexistent-studio-binary".into(), args: Vec::new() });
         let done = wait_for_terminal(&mut worker, id);
-        assert!(matches!(done.state, JobState::Failed { .. }));
+        assert!(matches!(done.state, JobStatus::Failed { .. }));
         drop(worker);
     }
 }

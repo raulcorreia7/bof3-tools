@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! A VAG sample as a WAVE file, and a WAVE file back to a VAG.
 
 use psx_formats::{VAB_SAMPLE_RATE, adpcm};

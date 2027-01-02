@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The message font: the glyph sheet the game uploads to the font texture page, the cell each byte reads and
 //! the palettes the text and the window frame draw with.
 //!

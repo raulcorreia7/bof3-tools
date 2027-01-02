@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Ranked depth and CLUT suggestions for a texture no rule joins.
 //!
 //! The suggestion is computed from the texture's words and the scene's palette rows; it is shown

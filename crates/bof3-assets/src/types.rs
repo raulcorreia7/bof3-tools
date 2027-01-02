@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The asset types `bof3-assets` sorts the disc into.
 //!
 //! A type is a directory of the output tree and a value of the `asset_type` column of

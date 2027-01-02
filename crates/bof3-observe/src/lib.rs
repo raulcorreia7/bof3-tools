@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The game's own draws as evidence: run the retail disc on a scripted route and record which
 //! depth and CLUT row the game draws each texture upload with.
 //!

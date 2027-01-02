@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! A sequence package as Standard MIDI Files, and MIDI files back to a package.
 
 use crate::error::Result;

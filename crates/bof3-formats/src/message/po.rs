@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! A message table as a PO catalogue for translators (GNU gettext, "PO Files").
 //!
 //! Each message is one entry: `msgctxt` is the stable id `message[<first slot>]`, `msgid` is the message's text with

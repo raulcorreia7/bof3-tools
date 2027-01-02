@@ -1,4 +1,5 @@
-//! Transport-agnostic headless Studio API core (`StudioState`, `ApiRequest`, `ApiResponse`,
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
+//! Transport-agnostic headless Studio API core (`StudioState`, `Request`, `Response`,
 //! `FramePacket`, and all 52 Studio authoring routes with zero `TcpStream` coupling).
 
 pub(crate) mod assets;
@@ -16,12 +17,12 @@ use std::sync::Mutex;
 use serde::Serialize;
 use serde_json::json;
 
-use crate::cache::StudioAssetCache;
-use crate::data_dir::DataDirLayout;
-use crate::engine_host::{EngineHost, EngineHostFactory, EngineHostKind, PlayMode};
-use crate::history::CommandHistory;
-use crate::layers::LayerStack;
-use crate::substitutions::SubstitutionRegistry;
+use crate::cache::Assets;
+use crate::data_dir::Layout;
+use crate::engine_host::{EngineHost, Factory, Kind, PlayMode};
+use crate::history::History;
+use crate::layers::Stack;
+use crate::substitutions::Registry;
 use crate::workspace::Workspace;
 
 /// Maximum accepted HTTP request body size (16 MiB).
@@ -72,18 +73,18 @@ impl FramePacket {
 /// Shared headless Studio state protecting the workspace, layer stack, substitutions, cache, and host.
 pub struct StudioState {
     pub workspace: Mutex<Workspace>,
-    pub layers: Mutex<LayerStack>,
-    pub substitutions: Mutex<SubstitutionRegistry>,
-    pub asset_cache: Mutex<StudioAssetCache>,
+    pub layers: Mutex<Stack>,
+    pub substitutions: Mutex<Registry>,
+    pub asset_cache: Mutex<Assets>,
     pub frame_cache: Mutex<FrameRenderCache>,
-    pub history: Mutex<CommandHistory>,
+    pub history: Mutex<History>,
     pub engine_host: Mutex<Box<dyn EngineHost + Send>>,
-    pub engine_host_kind: EngineHostKind,
+    pub engine_host_kind: Kind,
     pub memcard: Mutex<Option<(String, Vec<u8>)>>,
     pub media_dir: Option<PathBuf>,
     pub disc_dir: Option<PathBuf>,
     pub static_dir: Option<PathBuf>,
-    pub data_layout: Option<DataDirLayout>,
+    pub data_layout: Option<Layout>,
     pub bind_addr: String,
 }
 
@@ -104,10 +105,10 @@ pub struct ServeOptions {
 impl ServeOptions {
     /// Auto-discovers subdirectories under `data_dir` (or `BOF3_DATA_DIR` when unset)
     /// without overwriting explicit CLI options, returning the resolved layout if any.
-    pub fn resolve_data_dir(&mut self) -> Option<DataDirLayout> {
+    pub fn resolve_data_dir(&mut self) -> Option<Layout> {
         let mut layout = match self.data_dir.as_deref() {
-            Some(root) => DataDirLayout::discover(root),
-            None => DataDirLayout::from_env()?,
+            Some(root) => Layout::discover(root),
+            None => Layout::from_env()?,
         };
         if self.disc_dir.is_none() {
             self.disc_dir = layout.disc_dir.clone();
@@ -152,17 +153,17 @@ impl StudioState {
 
     /// Builds Studio state with optional retail disc and static Svelte frontend directories.
     pub fn from_workspace_with_options(workspace: Workspace, bind_addr: String, media_dir: Option<PathBuf>, disc_dir: Option<PathBuf>, static_dir: Option<PathBuf>) -> Self {
-        let layers = LayerStack::load_from_workspace(&workspace).unwrap_or_default();
-        let substitutions = SubstitutionRegistry::load_from_workspace(&workspace).unwrap_or_default();
+        let layers = Stack::load_from_workspace(&workspace).unwrap_or_default();
+        let substitutions = Registry::load_from_workspace(&workspace).unwrap_or_default();
         let mods_root = workspace.root.join("mods");
-        let (engine_host_kind, engine_host) = EngineHostFactory::auto_connect(Some(workspace.root.clone()), Some(mods_root));
+        let (engine_host_kind, engine_host) = Factory::auto_connect(Some(workspace.root.clone()), Some(mods_root));
         Self {
             workspace: Mutex::new(workspace),
             layers: Mutex::new(layers),
             substitutions: Mutex::new(substitutions),
-            asset_cache: Mutex::new(StudioAssetCache::default()),
+            asset_cache: Mutex::new(Assets::default()),
             frame_cache: Mutex::new(FrameRenderCache::default()),
-            history: Mutex::new(CommandHistory::default()),
+            history: Mutex::new(History::default()),
             engine_host: Mutex::new(engine_host),
             engine_host_kind,
             memcard: Mutex::new(None),
@@ -175,7 +176,7 @@ impl StudioState {
     }
 
     /// Attaches a resolved `--data-dir` / `BOF3_DATA_DIR` layout to this Studio state.
-    pub fn with_data_dirs(mut self, data_layout: Option<DataDirLayout>) -> Self {
+    pub fn with_data_dirs(mut self, data_layout: Option<Layout>) -> Self {
         if self.disc_dir.is_none() {
             self.disc_dir = data_layout.as_ref().and_then(|d| d.disc_dir.clone());
         }
@@ -197,16 +198,16 @@ impl StudioState {
 
     /// Renders a raw RGBA8 binary frame packet directly from `EngineHost` without PNG encoding overhead.
     /// When `advance_tick` is true and the host is in `PlayMode::Playing`, advances one fixed 1/60s tick first.
-    pub fn render_frame_rgba_packet(&self, width: u32, height: u32, advance_tick: bool) -> Result<FramePacket, String> {
+    pub fn render_frame_rgba_packet(&self, width: u32, height: u32, advance_tick: bool) -> crate::Result<FramePacket> {
         let w = width.clamp(32, 640);
         let h = height.clamp(32, 360);
-        let mut host = self.engine_host.lock().map_err(|_| "engine host lock poisoned".to_string())?;
+        let mut host = self.engine_host.lock().map_err(|_| crate::Error::LockPoisoned("engine host"))?;
         if advance_tick && host.mode() == PlayMode::Playing {
             let _ = host.tick(1.0 / 60.0);
         }
         let m = host.poll_metrics();
         let mode = host.mode() as u8;
-        let mut fc = self.frame_cache.lock().map_err(|_| "frame cache lock poisoned".to_string())?;
+        let mut fc = self.frame_cache.lock().map_err(|_| crate::Error::LockPoisoned("frame cache"))?;
         let sig = (mode, m.frame_index, m.hot_reload_count, m.entity_count, w, h, fc.revision);
         let needed = (w as usize) * (h as usize) * 4;
         if fc.last_sig != Some(sig) || fc.rgba_buf.len() != needed {
@@ -223,14 +224,14 @@ impl StudioState {
 
 /// Transport-agnostic request passed into `api::routes::dispatch`.
 #[derive(Clone, Debug)]
-pub struct ApiRequest {
+pub struct Request {
     pub method: String,
     pub path: String,
     pub query: String,
     pub body: Vec<u8>,
 }
 
-impl ApiRequest {
+impl Request {
     pub fn get(target: &str) -> Self {
         Self::new("GET", target, Vec::new())
     }
@@ -247,14 +248,14 @@ impl ApiRequest {
 
 /// Transport-agnostic response produced by Studio API route handlers.
 #[derive(Clone, Debug)]
-pub struct ApiResponse {
+pub struct Response {
     pub status: u16,
     pub content_type: &'static str,
     pub content_disposition: Option<String>,
     pub body: Vec<u8>,
 }
 
-impl ApiResponse {
+impl Response {
     pub fn bytes(status: u16, content_type: &'static str, body: Vec<u8>) -> Self {
         Self { status, content_type, content_disposition: None, body }
     }
@@ -341,38 +342,38 @@ pub(crate) fn sanitize_id(raw: &str) -> String {
 }
 
 /// Strictly validates a relative logical or filesystem path against traversal escapes.
-pub fn validate_safe_rel_path(raw: &str) -> Result<String, String> {
+pub fn validate_safe_rel_path(raw: &str) -> crate::Result<String> {
     if raw.is_empty() {
-        return Err("empty path".into());
+        return Err(crate::Error::Invalid("empty path".into()));
     }
     if raw.contains('\0') || raw.contains('\\') {
-        return Err("invalid path separator or NUL byte".into());
+        return Err(crate::Error::Invalid("invalid path separator or NUL byte".into()));
     }
     if raw.starts_with('/') || (raw.len() >= 2 && raw.as_bytes()[1] == b':') {
-        return Err("absolute paths are forbidden".into());
+        return Err(crate::Error::Invalid("absolute paths are forbidden".into()));
     }
     let path = Path::new(raw);
     let mut parts = Vec::new();
     for comp in path.components() {
         match comp {
             Component::Normal(seg) => {
-                let s = seg.to_str().ok_or_else(|| "non-UTF-8 path segment".to_string())?;
+                let s = seg.to_str().ok_or_else(|| crate::Error::Invalid("non-UTF-8 path segment".into()))?;
                 if s.is_empty() {
                     continue;
                 }
                 parts.push(s);
             }
             Component::CurDir => continue,
-            Component::ParentDir | Component::RootDir | Component::Prefix(_) => return Err("path traversal is forbidden".into()),
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => return Err(crate::Error::Invalid("path traversal is forbidden".into())),
         }
     }
     if parts.is_empty() {
-        return Err("empty normalized path".into());
+        return Err(crate::Error::Invalid("empty normalized path".into()));
     }
     Ok(parts.join("/"))
 }
 
-pub fn base64_decode(input: &str) -> Result<Vec<u8>, String> {
+pub fn base64_decode(input: &str) -> crate::Result<Vec<u8>> {
     let mut out = Vec::with_capacity(input.len() * 3 / 4);
     let mut buf = 0u32;
     let mut bits = 0u8;
@@ -384,7 +385,7 @@ pub fn base64_decode(input: &str) -> Result<Vec<u8>, String> {
             b'+' | b'-' => 62,
             b'/' | b'_' => 63,
             b'=' | b'\r' | b'\n' | b' ' | b'\t' => continue,
-            _ => return Err("invalid base64 character".into()),
+            _ => return Err(crate::Error::Invalid("invalid base64 character".into())),
         };
         buf = (buf << 6) | u32::from(val);
         bits += 6;

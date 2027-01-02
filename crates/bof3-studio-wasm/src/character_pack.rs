@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Pure-Rust port of `/character-pack` (`actors/character_packs.py`):
 //! exact BOF3 `GFX_DecodeLzss` ring decoder, actor texel unpacker, FNV-1a cell draw keys,
 //! and deterministic `character.zip` packager.
@@ -10,12 +11,12 @@ use serde::Deserialize;
 use serde_json::json;
 
 use crate::palettes::bgr555_to_rgb;
-use crate::zip_io::{base64_decode, write_pk4_bytes};
+use crate::zip_io::{Error, base64_decode, write_pk4_bytes};
 
 /// Exact BOF3 `GFX_DecodeLzss` decoder: 512-byte ring initialized with 494 zero bytes.
-pub fn decode_bof3_lzss(source: &[u8], count: usize) -> Result<Vec<u8>, String> {
+pub fn decode_bof3_lzss(source: &[u8], count: usize) -> Result<Vec<u8>, Error> {
     if count > 4 * 1024 * 1024 {
-        return Err("LZSS output count exceeds 4 MiB safety limit".into());
+        return Err(Error::Invalid("LZSS output count exceeds 4 MiB safety limit".into()));
     }
     let mut out = vec![0u8; 494];
     out.reserve(count);
@@ -23,16 +24,16 @@ pub fn decode_bof3_lzss(source: &[u8], count: usize) -> Result<Vec<u8>, String> 
     let target = count + 494;
 
     while out.len() < target {
-        let flags = *source.get(pos_in).ok_or("truncated LZSS flag byte")?;
+        let flags = *source.get(pos_in).ok_or_else(|| Error::Invalid("truncated LZSS flag byte".into()))?;
         pos_in += 1;
         for bit in 0..8 {
             if (flags & (1 << bit)) != 0 {
-                let lit = *source.get(pos_in).ok_or("truncated LZSS literal")?;
+                let lit = *source.get(pos_in).ok_or_else(|| Error::Invalid("truncated LZSS literal".into()))?;
                 pos_in += 1;
                 out.push(lit);
             } else {
-                let lo = usize::from(*source.get(pos_in).ok_or("truncated LZSS match lo")?);
-                let hi = usize::from(*source.get(pos_in + 1).ok_or("truncated LZSS match hi")?);
+                let lo = usize::from(*source.get(pos_in).ok_or_else(|| Error::Invalid("truncated LZSS match lo".into()))?);
+                let hi = usize::from(*source.get(pos_in + 1).ok_or_else(|| Error::Invalid("truncated LZSS match hi".into()))?);
                 pos_in += 2;
                 let ring_pos = lo | ((hi & 16) << 4);
                 let mut rel = (ring_pos as isize) - ((out.len() & 511) as isize);
@@ -75,7 +76,7 @@ pub struct CharacterCellSpec {
 }
 
 #[derive(Clone, Debug, Deserialize)]
-pub struct CharacterPackRequest {
+pub struct Request {
     pub id: String,
     pub name: String,
     pub clut: Vec<u16>,
@@ -83,15 +84,15 @@ pub struct CharacterPackRequest {
 }
 
 /// Decodes raw/LZSS actor cells against a PS1 BGR555 CLUT and packages `character.zip`.
-pub fn cook_character_pack_zip(req: &CharacterPackRequest) -> Result<Vec<u8>, String> {
+pub fn cook_character_pack_zip(req: &Request) -> Result<Vec<u8>, Error> {
     if req.id.is_empty() || !req.id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_' | b'.')) {
-        return Err(format!("invalid character pack id: {:?}", req.id));
+        return Err(Error::Invalid(format!("invalid character pack id: {:?}", req.id)));
     }
     if req.clut.len() != 16 && req.clut.len() != 256 {
-        return Err("character CLUT must contain 16 or 256 BGR555 words".into());
+        return Err(Error::Invalid("character CLUT must contain 16 or 256 BGR555 words".into()));
     }
     if req.cells.is_empty() || req.cells.len() > 256 {
-        return Err("character pack must contain 1..=256 cells".into());
+        return Err(Error::Invalid("character pack must contain 1..=256 cells".into()));
     }
 
     let mut entries = BTreeMap::new();
@@ -99,7 +100,7 @@ pub fn cook_character_pack_zip(req: &CharacterPackRequest) -> Result<Vec<u8>, St
 
     for (idx, cell) in req.cells.iter().enumerate() {
         if cell.width == 0 || cell.height == 0 || cell.width > 512 || cell.height > 512 {
-            return Err(format!("invalid character cell dimensions {}x{}", cell.width, cell.height));
+            return Err(Error::Invalid(format!("invalid character cell dimensions {}x{}", cell.width, cell.height)));
         }
         let expected_pixels = (cell.width as usize) * (cell.height as usize);
         let raw = base64_decode(&cell.data_base64)?;
@@ -107,11 +108,11 @@ pub fn cook_character_pack_zip(req: &CharacterPackRequest) -> Result<Vec<u8>, St
             "lzss" => decode_bof3_lzss(&raw, expected_pixels)?,
             "" | "raw" => {
                 if raw.len() != expected_pixels {
-                    return Err(format!("cell {idx} raw pixel length mismatch"));
+                    return Err(Error::Invalid(format!("cell {idx} raw pixel length mismatch")));
                 }
                 raw
             }
-            other => return Err(format!("unsupported cell encoding: {other}")),
+            other => return Err(Error::Invalid(format!("unsupported cell encoding: {other}"))),
         };
 
         let mut img = RgbaImage::new(cell.width, cell.height);
@@ -123,7 +124,7 @@ pub fn cook_character_pack_zip(req: &CharacterPackRequest) -> Result<Vec<u8>, St
         }
         let draw_key = cell.key.clone().unwrap_or_else(|| format!("cell-{}", fnv1a64_cell_key(img.as_raw())));
         let mut png_buf = Cursor::new(Vec::new());
-        img.write_to(&mut png_buf, ImageFormat::Png).map_err(|e| format!("encode cell PNG: {e}"))?;
+        img.write_to(&mut png_buf, ImageFormat::Png).map_err(|e| Error::Invalid(format!("encode cell PNG: {e}")))?;
         entries.insert(format!("media/render/{draw_key}.png"), png_buf.into_inner());
         cell_records.push(json!({ "index": idx, "key": draw_key, "width": cell.width, "height": cell.height }));
     }
@@ -131,9 +132,8 @@ pub fn cook_character_pack_zip(req: &CharacterPackRequest) -> Result<Vec<u8>, St
     let mod_toml =
         format!("schema = 1\nid = \"{}\"\nname = {}\nversion = \"1.0.0\"\ncategory = \"characters\"\n", req.id, serde_json::to_string(&req.name).unwrap_or_else(|_| "\"Character Pack\"".into()));
     entries.insert("mod.toml".into(), mod_toml.into_bytes());
-    entries
-        .insert("character.json".into(), serde_json::to_vec_pretty(&json!({ "schema": 1, "id": req.id, "name": req.name, "cells": cell_records })).map_err(|e| format!("encode character.json: {e}"))?);
-    write_pk4_bytes(&entries)
+    entries.insert("character.json".into(), serde_json::to_vec_pretty(&json!({ "schema": 1, "id": req.id, "name": req.name, "cells": cell_records }))?);
+    write_pk4_bytes(&entries).map_err(Error::from)
 }
 
 #[cfg(test)]
@@ -156,7 +156,7 @@ mod tests {
         let mut clut = vec![0u16; 16];
         clut[1] = 0x7C00;
         clut[2] = 0x03E0;
-        let zip = cook_character_pack_zip(&CharacterPackRequest {
+        let zip = cook_character_pack_zip(&Request {
             id: "bof3.ryu_custom".into(),
             name: "Ryu Custom".into(),
             clut,

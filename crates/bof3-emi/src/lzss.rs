@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The LZSS codec of the transfer queue's packed images.
 //!
 //! `GFX_UpdateTransferQueue` (`exe/slus_004_22@0x8014E6D0`) hands an image record of type 2 to

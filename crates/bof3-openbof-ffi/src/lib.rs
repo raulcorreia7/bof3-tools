@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Thin Rust consumer over the coarse OpenBOF C11 ABI (`openbof/ffi.h`).
 //!
 //! All canonical native retail format parsing and memory card codecs live in

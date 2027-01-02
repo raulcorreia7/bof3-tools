@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! `import vag` encodes a WAVE file, which carries no loop points, so no block of the VAG has a loop flag.
 
 const BLOCK_BYTES: usize = 16;

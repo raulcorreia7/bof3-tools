@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Whole-archive coverage gate: the scoreboard's totals are the pinned ones and
 //! every format with a codec rebuilds its payloads byte-exactly.
 //!

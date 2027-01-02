@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Format coverage scoreboard over the retail archives.
 //!
 //! One row per entry format: how many entries and bytes the retail archives
@@ -171,18 +172,18 @@ impl Report {
             slot.1 += u64::from(entry.size);
         }
 
-        let outcome = match format.describe().round_trip {
-            RoundTrip::Payload(check) => check(entry, payload),
-            RoundTrip::Bank => banks.outcome(index),
+        let failure = match format.describe().round_trip {
+            RoundTrip::Payload(check) => check(entry, payload).err().map(|e| e.to_string()),
+            RoundTrip::Bank => banks.failure(index).map(str::to_owned),
             RoundTrip::None => return,
         };
-        match outcome {
-            Ok(()) => {
+        match failure {
+            None => {
                 let row = &mut self.rows[format as usize];
                 row.covered_entries += 1;
                 row.covered_bytes += u64::from(entry.size);
             }
-            Err(reason) => self.failures.push(format!("{source}#{index}: {reason}")),
+            Some(reason) => self.failures.push(format!("{source}#{index}: {reason}")),
         }
     }
 }
@@ -227,12 +228,16 @@ impl Report {
 /// is covered when the header that carries it rebuilds both byte runs.
 #[derive(Default)]
 struct BankResults {
-    outcomes: BTreeMap<usize, std::result::Result<(), String>>,
+    outcomes: BTreeMap<usize, Option<String>>,
 }
 
 impl BankResults {
-    fn outcome(&self, index: usize) -> std::result::Result<(), String> {
-        self.outcomes.get(&index).cloned().unwrap_or_else(|| Err("no VAB header carries this entry".into()))
+    fn failure(&self, index: usize) -> Option<&str> {
+        match self.outcomes.get(&index) {
+            Some(None) => None,
+            Some(Some(reason)) => Some(reason.as_str()),
+            None => Some("no VAB header carries this entry"),
+        }
     }
 }
 
@@ -242,7 +247,7 @@ fn check_banks(archive: &Archive, container: &[u8]) -> BankResults {
         if !vab::is_header(entry) {
             continue;
         }
-        let outcome = round_trip_bank(archive, container, index);
+        let outcome = round_trip_bank(archive, container, index).err().map(|e| e.to_string());
         if let Ok(body) = bof3_emi::entry::vab_body_index(archive.entries(), index) {
             results.outcomes.insert(body, outcome.clone());
         }
@@ -251,11 +256,10 @@ fn check_banks(archive: &Archive, container: &[u8]) -> BankResults {
     results
 }
 
-fn round_trip_bank(archive: &Archive, container: &[u8], index: usize) -> std::result::Result<(), String> {
-    let describe = |error: &dyn ToString| error.to_string();
-    let header = archive.payload(container, index).map_err(|e| describe(&e))?;
-    let body_index = bof3_emi::entry::vab_body_index(archive.entries(), index).map_err(|e| describe(&e))?;
-    let body = archive.payload(container, body_index).map_err(|e| describe(&e))?;
+fn round_trip_bank(archive: &Archive, container: &[u8], index: usize) -> crate::error::Result<()> {
+    let header = archive.payload(container, index)?;
+    let body_index = bof3_emi::entry::vab_body_index(archive.entries(), index)?;
+    let body = archive.payload(container, body_index)?;
     vab::round_trip(header, body)
 }
 

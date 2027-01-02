@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The join of a texture to the palette rows it is drawn with.
 //!
 //! A join reads a whole archive: the texture uploads, the CLUT blocks and the map bundles beside
@@ -10,9 +11,9 @@ use bof3_emi::texture as draw;
 
 use crate::clut;
 use crate::formation;
-use crate::map::MapBundle;
+use crate::map::Bundle;
 use crate::registry::{Format, classify};
-use crate::scene::SceneTable;
+use crate::scene::Table;
 use crate::vram::RowUse;
 
 /// The palette rows each texture of one archive is drawn with, keyed by texture slot.
@@ -39,9 +40,9 @@ pub fn joined_rows_in(source: &str, entries: &[bof3_emi::Entry], payloads: &[&[u
     for (slot, (entry, payload)) in entries.iter().zip(payloads).enumerate() {
         match classify(entry, payload) {
             Format::VramUpload => sheets.extend(draw::sheet(slot, entry.ram_ptr, payload.len())),
-            Format::ClutBlock => own.extend(draw::ResidentClutBlock::new(source, slot, entry.ram_ptr, payload)),
+            Format::Block => own.extend(draw::ResidentClutBlock::new(source, slot, entry.ram_ptr, payload)),
             Format::AreaMapBundle => {
-                if let Ok(bundle) = MapBundle::decode(payload) {
+                if let Ok(bundle) = Bundle::decode(payload) {
                     bundles.push(bundle);
                 }
             }
@@ -107,12 +108,12 @@ fn push_row(rows: &mut HashMap<usize, Vec<RowUse>>, source: &str, join: draw::Jo
 pub fn scene_rules<'a>(archive: &'a str, entry: &bof3_emi::Entry, payload: &[u8], descriptors: &mut Vec<u32>, actors: &mut Vec<draw::scene::ActorSheet<'a>>) {
     match classify(entry, payload) {
         Format::AreaMapBundle => {
-            if let Ok(bundle) = MapBundle::decode(payload) {
+            if let Ok(bundle) = Bundle::decode(payload) {
                 descriptors.extend(bundle.descriptors());
             }
         }
         Format::AreaActorDefsTable => {
-            let Ok(table) = SceneTable::decode(payload) else { return };
+            let Ok(table) = Table::decode(payload) else { return };
             for record in table.records() {
                 let placement = formation::placement(record);
                 let (column, row) = placement.texture_page();

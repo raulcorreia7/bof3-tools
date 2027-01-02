@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Modern replacement registry, `dev/` overlay sync, `.zip` v2 export, RML validation,
 //! modern `--!strict` Luau prototypes, and Save Schema v2 API handlers.
 
@@ -6,21 +7,21 @@ use std::collections::BTreeMap;
 use serde_json::{Value, json};
 
 use crate::dev_sync::sync_to_dev_overlay;
-use crate::modern_validators::{ModernLuauKind, modern_luau_template, validate_rml};
-use crate::pack::{PackOptionsV2, export_pack_v2};
+use crate::modern_validators::{self, Kind, validate_rml};
+use crate::pack::{OptionsV2, export_pack_v2};
 use crate::placeholder::{PLACEHOLDER_CELL_SIZE, PLACEHOLDER_SIZE, flat_normal_png, missing_texture_png};
-use crate::save_v2::{demo_save_v2, inspect_save_v2, patch_save_v2};
-use crate::substitutions::{FallbackChain, PbrCompanions, SubstitutionEntry, SubstitutionKind};
+use crate::save_v2;
+use crate::substitutions::{Entry, FallbackChain, PbrCompanions, SubstitutionKind};
 
 use super::common::parse_json_body;
-use super::{ApiResponse, StudioState, base64_decode, base64_encode, query_param, sanitize_id, validate_safe_rel_path};
+use super::{Response, StudioState, base64_decode, base64_encode, query_param, sanitize_id, validate_safe_rel_path};
 
-pub(crate) fn workspace_mode(state: &StudioState) -> ApiResponse {
-    let Ok(ws) = state.workspace.lock() else { return ApiResponse::error(500, "workspace lock poisoned") };
-    let Ok(subs) = state.substitutions.lock() else { return ApiResponse::error(500, "substitutions lock poisoned") };
-    let Ok(cache) = state.asset_cache.lock() else { return ApiResponse::error(500, "cache lock poisoned") };
+pub(crate) fn workspace_mode(state: &StudioState) -> Response {
+    let Ok(ws) = state.workspace.lock() else { return Response::error(500, "workspace lock poisoned") };
+    let Ok(subs) = state.substitutions.lock() else { return Response::error(500, "substitutions lock poisoned") };
+    let Ok(cache) = state.asset_cache.lock() else { return Response::error(500, "cache lock poisoned") };
     let mode = state.workspace_mode_unlocked(&ws);
-    ApiResponse::ok_json(&json!({
+    Response::ok_json(&json!({
         "mode": mode,
         "disc_attached": state.disc_dir.is_some(),
         "substitution_count": subs.entries.len(),
@@ -29,45 +30,45 @@ pub(crate) fn workspace_mode(state: &StudioState) -> ApiResponse {
     }))
 }
 
-pub(crate) fn list_substitutions(state: &StudioState, query: &str) -> ApiResponse {
+pub(crate) fn list_substitutions(state: &StudioState, query: &str) -> Response {
     let kind = query_param(query, "kind").and_then(|s| if s.is_empty() { None } else { SubstitutionKind::from_label(&s) });
-    let Ok(subs) = state.substitutions.lock() else { return ApiResponse::error(500, "substitutions lock poisoned") };
-    let entries: Vec<&SubstitutionEntry> = subs.list(kind);
-    ApiResponse::ok_json(&json!({ "schema": subs.schema, "count": entries.len(), "entries": entries }))
+    let Ok(subs) = state.substitutions.lock() else { return Response::error(500, "substitutions lock poisoned") };
+    let entries: Vec<&Entry> = subs.list(kind);
+    Response::ok_json(&json!({ "schema": subs.schema, "count": entries.len(), "entries": entries }))
 }
 
-pub(crate) fn register_substitution(state: &StudioState, body: &[u8]) -> ApiResponse {
+pub(crate) fn register_substitution(state: &StudioState, body: &[u8]) -> Response {
     let req = match parse_json_body::<Value>(body, "JSON") {
         Ok(v) => v,
         Err(resp) => return resp,
     };
     let id = req["id"].as_str().unwrap_or("").trim().to_string();
     let Some(kind) = req["kind"].as_str().and_then(SubstitutionKind::from_label) else {
-        return ApiResponse::error(400, "invalid or missing substitution kind");
+        return Response::error(400, "invalid or missing substitution kind");
     };
     let path = match validate_safe_rel_path(req["path"].as_str().unwrap_or("")) {
         Ok(p) => p,
-        Err(e) => return ApiResponse::error(400, &e),
+        Err(e) => return Response::error(400, &e.to_string()),
     };
     let replaces = req["replaces"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
 
-    let Ok(mut ws) = state.workspace.lock() else { return ApiResponse::error(500, "workspace lock poisoned") };
+    let Ok(mut ws) = state.workspace.lock() else { return Response::error(500, "workspace lock poisoned") };
     let bytes = if let Some(b64) = req["data_base64"].as_str() {
         match base64_decode(b64) {
             Ok(b) => b,
-            Err(e) => return ApiResponse::error(400, &e),
+            Err(e) => return Response::error(400, &e.to_string()),
         }
     } else if let Some(text) = req["content"].as_str() {
         text.as_bytes().to_vec()
     } else if let Ok(existing) = ws.read_asset(&path) {
         existing
     } else {
-        return ApiResponse::error(400, "provide `data_base64`, `content`, or an existing workspace `path`");
+        return Response::error(400, "provide `data_base64`, `content`, or an existing workspace `path`");
     };
 
-    let mut entry = match SubstitutionEntry::from_bytes(&id, kind, &path, replaces, &bytes) {
+    let mut entry = match Entry::from_bytes(&id, kind, &path, replaces, &bytes) {
         Ok(e) => e,
-        Err(e) => return ApiResponse::error(400, &e),
+        Err(e) => return Response::error(400, &e.to_string()),
     };
     if let Some(comp) = req.get("companions") {
         entry.companions = PbrCompanions {
@@ -89,37 +90,37 @@ pub(crate) fn register_substitution(state: &StudioState, body: &[u8]) -> ApiResp
         }
     }
     if let Err(err) = entry.validate() {
-        return ApiResponse::error(400, &err);
+        return Response::error(400, &err.to_string());
     }
 
     let _ = ws.put_asset(&path, kind.label(), &bytes, None, None, entry.meta.clone());
     let _ = ws.save();
-    let Ok(mut subs) = state.substitutions.lock() else { return ApiResponse::error(500, "substitutions lock poisoned") };
+    let Ok(mut subs) = state.substitutions.lock() else { return Response::error(500, "substitutions lock poisoned") };
     if let Err(err) = subs.register(entry.clone()) {
-        return ApiResponse::error(400, &err);
+        return Response::error(400, &err.to_string());
     }
     if let Err(err) = subs.save_to_workspace(&ws) {
-        return ApiResponse::error(500, &err);
+        return Response::error(500, &err.to_string());
     }
     if let Ok(mut cache) = state.asset_cache.lock() {
         cache.invalidate_path(&path);
     }
-    ApiResponse::ok_json(&json!({ "ok": true, "entry": entry }))
+    Response::ok_json(&json!({ "ok": true, "entry": entry }))
 }
 
-pub(crate) fn remove_substitution(state: &StudioState, body: &[u8]) -> ApiResponse {
+pub(crate) fn remove_substitution(state: &StudioState, body: &[u8]) -> Response {
     let req = match parse_json_body::<Value>(body, "JSON") {
         Ok(v) => v,
         Err(resp) => return resp,
     };
     let id = req["id"].as_str().unwrap_or("");
-    let Ok(ws) = state.workspace.lock() else { return ApiResponse::error(500, "workspace lock poisoned") };
-    let Ok(mut subs) = state.substitutions.lock() else { return ApiResponse::error(500, "substitutions lock poisoned") };
+    let Ok(ws) = state.workspace.lock() else { return Response::error(500, "workspace lock poisoned") };
+    let Ok(mut subs) = state.substitutions.lock() else { return Response::error(500, "substitutions lock poisoned") };
     let removed_path = subs.get(id).map(|e| e.path.clone());
     let removed = subs.remove(id);
     if removed {
         if let Err(err) = subs.save_to_workspace(&ws) {
-            return ApiResponse::error(500, &err);
+            return Response::error(500, &err.to_string());
         }
         if let Some(p) = removed_path
             && let Ok(mut cache) = state.asset_cache.lock()
@@ -127,17 +128,17 @@ pub(crate) fn remove_substitution(state: &StudioState, body: &[u8]) -> ApiRespon
             cache.invalidate_path(&p);
         }
     }
-    ApiResponse::ok_json(&json!({ "ok": true, "removed": removed, "remaining": subs.entries.len() }))
+    Response::ok_json(&json!({ "ok": true, "removed": removed, "remaining": subs.entries.len() }))
 }
 
-pub(crate) fn dev_sync(state: &StudioState) -> ApiResponse {
-    let Ok(ws) = state.workspace.lock() else { return ApiResponse::error(500, "workspace lock poisoned") };
-    let Ok(layers) = state.layers.lock() else { return ApiResponse::error(500, "layers lock poisoned") };
-    let Ok(subs) = state.substitutions.lock() else { return ApiResponse::error(500, "substitutions lock poisoned") };
-    let Ok(mut host) = state.engine_host.lock() else { return ApiResponse::error(500, "engine host lock poisoned") };
+pub(crate) fn dev_sync(state: &StudioState) -> Response {
+    let Ok(ws) = state.workspace.lock() else { return Response::error(500, "workspace lock poisoned") };
+    let Ok(layers) = state.layers.lock() else { return Response::error(500, "layers lock poisoned") };
+    let Ok(subs) = state.substitutions.lock() else { return Response::error(500, "substitutions lock poisoned") };
+    let Ok(mut host) = state.engine_host.lock() else { return Response::error(500, "engine host lock poisoned") };
     let report = match sync_to_dev_overlay(&ws, &layers, &subs, host.as_mut()) {
         Ok(r) => r,
-        Err(e) => return ApiResponse::error(400, &e),
+        Err(e) => return Response::error(400, &e.to_string()),
     };
     if let Ok(mut cache) = state.asset_cache.lock() {
         for p in &report.reloaded_paths {
@@ -145,39 +146,39 @@ pub(crate) fn dev_sync(state: &StudioState) -> ApiResponse {
         }
     }
     state.invalidate_frame_cache();
-    ApiResponse::ok_json(&report)
+    Response::ok_json(&report)
 }
 
-pub(crate) fn export_pack_v2_route(state: &StudioState, body: &[u8]) -> ApiResponse {
-    let opts: PackOptionsV2 = if body.is_empty() {
-        PackOptionsV2::default_for("custom-pack", "Custom BOF3 Pack", "1.0.0")
+pub(crate) fn export_pack_v2_route(state: &StudioState, body: &[u8]) -> Response {
+    let opts: OptionsV2 = if body.is_empty() {
+        OptionsV2::default_for("custom-pack", "Custom BOF3 Pack", "1.0.0")
     } else {
-        match parse_json_body::<PackOptionsV2>(body, "PackOptionsV2") {
+        match parse_json_body::<OptionsV2>(body, "OptionsV2") {
             Ok(v) => v,
             Err(resp) => return resp,
         }
     };
-    let Ok(ws) = state.workspace.lock() else { return ApiResponse::error(500, "workspace lock poisoned") };
-    let Ok(layers) = state.layers.lock() else { return ApiResponse::error(500, "layers lock poisoned") };
-    let Ok(subs) = state.substitutions.lock() else { return ApiResponse::error(500, "substitutions lock poisoned") };
+    let Ok(ws) = state.workspace.lock() else { return Response::error(500, "workspace lock poisoned") };
+    let Ok(layers) = state.layers.lock() else { return Response::error(500, "layers lock poisoned") };
+    let Ok(subs) = state.substitutions.lock() else { return Response::error(500, "substitutions lock poisoned") };
     let safe_id = sanitize_id(&opts.id);
     let out = ws.root.join("dist").join(format!("{safe_id}-v2.zip"));
     match export_pack_v2(&ws, &layers, &subs, &out, &opts) {
-        Ok(report) => ApiResponse::ok_json(&json!({ "path": out.display().to_string(), "report": report })),
-        Err(err) => ApiResponse::error(400, &err),
+        Ok(report) => Response::ok_json(&json!({ "path": out.display().to_string(), "report": report })),
+        Err(err) => Response::error(400, &err.to_string()),
     }
 }
 
-pub(crate) fn rml_validate_route(body: &[u8]) -> ApiResponse {
+pub(crate) fn rml_validate_route(body: &[u8]) -> Response {
     let req = match parse_json_body::<Value>(body, "JSON") {
         Ok(v) => v,
         Err(resp) => return resp,
     };
     let source = req["source"].as_str().unwrap_or("");
-    ApiResponse::ok_json(&validate_rml(source))
+    Response::ok_json(&validate_rml(source))
 }
 
-pub(crate) fn save_v2_inspect_route(body: &[u8]) -> ApiResponse {
+pub(crate) fn save_v2_inspect_route(body: &[u8]) -> Response {
     let req: Value = if body.is_empty() {
         json!({ "demo": true })
     } else {
@@ -187,23 +188,23 @@ pub(crate) fn save_v2_inspect_route(body: &[u8]) -> ApiResponse {
         }
     };
     let bytes = if req["demo"].as_bool() == Some(true) {
-        demo_save_v2()
+        save_v2::demo()
     } else if let Some(b64) = req["data_base64"].as_str() {
         match base64_decode(b64) {
             Ok(b) => b,
-            Err(e) => return ApiResponse::error(400, &e),
+            Err(e) => return Response::error(400, &e.to_string()),
         }
     } else {
-        demo_save_v2()
+        save_v2::demo()
     };
     let expected_mods: Vec<String> = req["expected_mods"].as_array().map(|arr| arr.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
-    match inspect_save_v2(&bytes, &expected_mods) {
-        Ok(report) => ApiResponse::ok_json(&json!({ "report": report, "data_base64": base64_encode(&bytes) })),
-        Err(err) => ApiResponse::error(400, &err),
+    match save_v2::inspect(&bytes, &expected_mods) {
+        Ok(report) => Response::ok_json(&json!({ "report": report, "data_base64": base64_encode(&bytes) })),
+        Err(err) => Response::error(400, &err.to_string()),
     }
 }
 
-pub(crate) fn save_v2_patch_route(body: &[u8]) -> ApiResponse {
+pub(crate) fn save_v2_patch_route(body: &[u8]) -> Response {
     let req = match parse_json_body::<Value>(body, "JSON") {
         Ok(v) => v,
         Err(resp) => return resp,
@@ -211,10 +212,10 @@ pub(crate) fn save_v2_patch_route(body: &[u8]) -> ApiResponse {
     let bytes = if let Some(b64) = req["data_base64"].as_str() {
         match base64_decode(b64) {
             Ok(b) => b,
-            Err(e) => return ApiResponse::error(400, &e),
+            Err(e) => return Response::error(400, &e.to_string()),
         }
     } else {
-        demo_save_v2()
+        save_v2::demo()
     };
     let mut upserts = BTreeMap::new();
     if let Some(obj) = req["upserts"].as_object() {
@@ -226,29 +227,29 @@ pub(crate) fn save_v2_patch_route(body: &[u8]) -> ApiResponse {
     let removals: Vec<String> = req["removals"].as_array().map(|arr| arr.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
     let mods = req.get("mods").and_then(Value::as_array).map(|arr| arr.iter().filter_map(Value::as_str).map(str::to_string).collect());
     let expected_mods: Vec<String> = req["expected_mods"].as_array().map(|arr| arr.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
-    let patched = match patch_save_v2(&bytes, &upserts, &removals, mods) {
+    let patched = match save_v2::patch(&bytes, &upserts, &removals, mods) {
         Ok(p) => p,
-        Err(e) => return ApiResponse::error(400, &e),
+        Err(e) => return Response::error(400, &e.to_string()),
     };
-    match inspect_save_v2(&patched, &expected_mods) {
-        Ok(report) => ApiResponse::ok_json(&json!({ "ok": true, "report": report, "data_base64": base64_encode(&patched) })),
-        Err(err) => ApiResponse::error(400, &err),
+    match save_v2::inspect(&patched, &expected_mods) {
+        Ok(report) => Response::ok_json(&json!({ "ok": true, "report": report, "data_base64": base64_encode(&patched) })),
+        Err(err) => Response::error(400, &err.to_string()),
     }
 }
 
-pub(crate) fn luau_modern_template_route(query: &str) -> ApiResponse {
-    let kind = ModernLuauKind::from_label(&query_param(query, "kind").unwrap_or_default());
+pub(crate) fn luau_modern_template_route(query: &str) -> Response {
+    let kind = Kind::from_label(&query_param(query, "kind").unwrap_or_default());
     let mod_id = sanitize_id(&query_param(query, "mod_id").unwrap_or_else(|| "demo.mod".into()));
     let proto_id = sanitize_id(&query_param(query, "id").unwrap_or_else(|| "custom".into()));
-    let (path, source, summary) = modern_luau_template(kind, &mod_id, &proto_id);
-    ApiResponse::ok_json(&json!({ "path": path, "source": source, "summary": summary }))
+    let (path, source, summary) = modern_validators::template(kind, &mod_id, &proto_id);
+    Response::ok_json(&json!({ "path": path, "source": source, "summary": summary }))
 }
 
-pub(crate) fn placeholder_texture_route(query: &str) -> ApiResponse {
+pub(crate) fn placeholder_texture_route(query: &str) -> Response {
     let kind = query_param(query, "kind").unwrap_or_default();
     let png = if kind == "normal" { flat_normal_png(PLACEHOLDER_SIZE) } else { missing_texture_png(PLACEHOLDER_SIZE, PLACEHOLDER_CELL_SIZE) };
     match png {
-        Some(bytes) => ApiResponse::bytes(200, "image/png", bytes),
-        None => ApiResponse::error(500, "failed to encode placeholder texture"),
+        Some(bytes) => Response::bytes(200, "image/png", bytes),
+        None => Response::error(500, "failed to encode placeholder texture"),
     }
 }

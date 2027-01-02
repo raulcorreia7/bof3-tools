@@ -1,19 +1,12 @@
-# The unified Rust workspace for Breath of Fire III: shared libraries, tools, player and studio.
+# The unified Rust workspace for Breath of Fire III: shared libraries, tools and headless Studio.
 #
 #   crates/  shared libraries (formats, decoders, Studio core, schema, WASM cookers)
-#   cli/     command lines and player apps (`bof3`, `bof3player`, `bof3player-tui`, `bof3-edit`)
-#   data/    shipped data files (names)
+#   cli/     command lines (`bof3`, `bof3-edit`)
 #
 # Every first-party crate is MITNC-1.0 (LICENSE). `cargo deny check` keeps dependencies permissive.
 [workspace]
 resolver = "3"
 members = [
-    "crates/psx-formats",
-    "crates/psx-cd",
-    "crates/psx-audio",
-    "crates/psx-machine",
-    "crates/emi",
-    "crates/bof3player",
     "crates/bof3-emi",
     "crates/bof3-formats",
     "crates/bof3-catalog",
@@ -26,7 +19,6 @@ members = [
     "crates/bof3-studio-wasm",
     "crates/psx-render",
     "cli/bof3",
-    "cli/bof3-player",
     "cli/bof3-studio",
 ]
 
@@ -55,26 +47,23 @@ tower = { version = "0.5", features = ["util"] }
 ts-rs = "12"
 ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier"] }
 bof3-emi = { path = "crates/bof3-emi", version = "0.2.0", default-features = false }
-emi = { path = "crates/emi", version = "0.1.6", default-features = false }
-bof3player = { path = "crates/bof3player", version = "0.1.6", default-features = false }
-psx-audio = { path = "crates/psx-audio", version = "0.1.6", default-features = false }
-psx-cd = { path = "crates/psx-cd", version = "0.1.6" }
-psx-formats = { path = "crates/psx-formats", version = "0.1.6", default-features = false }
-psx-machine = { path = "crates/psx-machine", version = "0.1.6" }
+emi = { git = "https://github.com/raulcorreia7/bof3-player.git", rev = "3f2b93ae58a66ced9b26aae6bc98da7b3861edef", version = "0.1.7", default-features = false }
+bof3player = { git = "https://github.com/raulcorreia7/bof3-player.git", rev = "3f2b93ae58a66ced9b26aae6bc98da7b3861edef", version = "0.1.7", default-features = false }
+psx-audio = { git = "https://github.com/raulcorreia7/bof3-player.git", rev = "3f2b93ae58a66ced9b26aae6bc98da7b3861edef", version = "0.1.7", default-features = false }
+psx-cd = { git = "https://github.com/raulcorreia7/bof3-player.git", rev = "3f2b93ae58a66ced9b26aae6bc98da7b3861edef", version = "0.1.7" }
+psx-formats = { git = "https://github.com/raulcorreia7/bof3-player.git", rev = "3f2b93ae58a66ced9b26aae6bc98da7b3861edef", version = "0.1.7", default-features = false }
+psx-machine = { git = "https://github.com/raulcorreia7/bof3-player.git", rev = "3f2b93ae58a66ced9b26aae6bc98da7b3861edef", version = "0.1.7" }
 clap = { version = "4.6.10", default-features = false, features = ["std", "derive", "error-context", "help", "usage", "wrap_help"] }
-claxon = "0.4.3"
+crc32fast = { version = "1.5.6", default-features = false }
 flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
-hound = "3.5.1"
-lewton = "0.10.2"
-ratatui = "0.30.2"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.157"
 sha2 = "0.11.3"
+thiserror = { version = "2", default-features = false }
 toml = { version = "1.2.3", default-features = false, features = ["parse", "serde", "std"] }
 glow = "0.18.0"
 khronos-egl = { version = "6.0.0", features = ["dynamic"] }
 image = { version = "0.25.10", default-features = false }
-cpal = "0.18.2"
 
 [workspace.metadata.blaze]
 native-proc-macros = ["hidden-trait", "const-random-macro"]
@@ -84,6 +73,10 @@ unsafe_op_in_unsafe_fn = "deny"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
+too_many_arguments = "warn"
+fn_params_excessive_bools = "warn"
+cognitive_complexity = "warn"
+module_name_repetitions = "warn"
 
 [profile.release]
 strip = true
@@ -126,21 +119,6 @@ opt-level = 2
 opt-level = 2
 
 [profile.test-disc.package.bof3-observe]
-opt-level = 2
-
-[profile.test-disc.package.bof3player]
-opt-level = 2
-
-[profile.test-disc.package.emi]
-opt-level = 2
-
-[profile.test-disc.package.psx-audio]
-opt-level = 2
-
-[profile.test-disc.package.psx-cd]
-opt-level = 2
-
-[profile.test-disc.package.psx-formats]
 opt-level = 2
 
 [profile.test-disc.package.psx-machine]

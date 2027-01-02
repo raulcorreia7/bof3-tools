@@ -13,7 +13,7 @@ runners cover fork pull requests and owner runs when no self-hosted runner varia
 ## Self-hosted environment
 
 The self-hosted Linux x64 image provides a preinstalled Rust 1.100.1 toolchain with `rustfmt`,
-`clippy` and `cargo-deny`, plus ALSA development headers (`libasound2-dev`) and fast linkers.
+`clippy` and `cargo-deny`, plus fast linkers.
 Workflows skip `apt-get`, `Swatinem/rust-cache` and `rustup` component installs on
 `runner.environment == 'self-hosted'`. The `dependencies` job runs `EmbarkStudios/cargo-deny-action`
 on `ubuntu-26.04` when `Cargo.toml` or `Cargo.lock` changes (or outside pull requests). Persistent

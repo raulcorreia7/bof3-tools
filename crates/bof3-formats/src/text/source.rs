@@ -1,7 +1,8 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Where a text file's strings sit: the disc path, the EMI entry, the byte in that entry, the disc
 //! offset and the address the payload loads at.
 //!
-//! One [`PayloadSource`] describes a whole payload; [`PayloadSource::origin`] turns a string's offset
+//! One [`Payload`] describes a whole payload; [`Payload::origin`] turns a string's offset
 //! inside that payload into the [`Origin`] a JSON row carries. The output directory holds one payload
 //! per EMI slot, so the source chain is the same for every row of its JSON.
 
@@ -47,7 +48,7 @@ impl Origin {
 
 /// One payload's source chain, from which each string's [`Origin`] is made.
 #[derive(Clone, Debug)]
-pub struct PayloadSource {
+pub struct Payload {
     /// Disc path of the archive.
     pub source: String,
     /// Entry index in the archive.
@@ -60,7 +61,7 @@ pub struct PayloadSource {
     pub load: Option<u32>,
 }
 
-impl PayloadSource {
+impl Payload {
     /// The origin of the string at `offset` in the entry payload.
     pub fn origin(&self, offset: usize) -> Origin {
         let file_offset = self.entry_offset + offset as u64;

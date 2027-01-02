@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Type-1 LZ77 payload codec.
 //!
 //! A type-1 EMI entry is `[u32 LE decoded size][u16 0xFFFF][control stream]`.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Disc media browser, header inspector, and WAV/metadata exporter for XA, STR, and CD-DA assets.
 //!
 //! Reuses `psx_formats::xa` and `psx_formats::wav` directly so decoding and inspection stay exact
@@ -23,14 +24,14 @@ const STR_USER_SECTOR_BYTES: usize = 2048;
 /// Supported disc media categories.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub enum MediaKind {
+pub enum Kind {
     XaAudio,
     StrVideo,
     CdDa,
     Wav,
 }
 
-impl MediaKind {
+impl Kind {
     pub fn classify_path(path: &Path) -> Option<Self> {
         match path.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).as_deref() {
             Some("xa") => Some(Self::XaAudio),
@@ -44,9 +45,9 @@ impl MediaKind {
 
 /// Discovered disc media entry (lightweight metadata, without loading full payloads).
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-pub struct MediaEntry {
+pub struct Entry {
     pub rel_path: String,
-    pub kind: MediaKind,
+    pub kind: Kind,
     pub size_bytes: u64,
 }
 
@@ -102,7 +103,7 @@ pub struct CdDaTrackInfo {
 
 /// Exported audio payload paired with metadata.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct MediaExportResult {
+pub struct ExportResult {
     pub filename: String,
     pub mime: &'static str,
     pub sample_rate: u32,
@@ -111,7 +112,7 @@ pub struct MediaExportResult {
 }
 
 /// Recursively enumerates XA, STR, CD-DA, and WAV media entries under `root`.
-pub fn enumerate_media_dir(root: &Path) -> Result<Vec<MediaEntry>, String> {
+pub fn enumerate_media_dir(root: &Path) -> Result<Vec<Entry>, String> {
     if !root.exists() {
         return Ok(Vec::new());
     }
@@ -122,7 +123,7 @@ pub fn enumerate_media_dir(root: &Path) -> Result<Vec<MediaEntry>, String> {
     Ok(entries)
 }
 
-fn walk_media(root: &Path, current: &Path, out: &mut Vec<MediaEntry>) {
+fn walk_media(root: &Path, current: &Path, out: &mut Vec<Entry>) {
     let Ok(rd) = fs::read_dir(current) else { return };
     for item in rd.flatten() {
         let name = item.file_name();
@@ -133,19 +134,19 @@ fn walk_media(root: &Path, current: &Path, out: &mut Vec<MediaEntry>) {
         let path = item.path();
         if path.is_dir() {
             walk_media(root, &path, out);
-        } else if let Some(kind) = MediaKind::classify_path(&path)
+        } else if let Some(kind) = Kind::classify_path(&path)
             && let Ok(meta) = item.metadata()
             && let Ok(rel) = path.strip_prefix(root)
         {
-            out.push(MediaEntry { rel_path: rel.to_string_lossy().replace('\\', "/"), kind, size_bytes: meta.len() });
+            out.push(Entry { rel_path: rel.to_string_lossy().replace('\\', "/"), kind, size_bytes: meta.len() });
         }
     }
 }
 
 /// Inspects an in-memory CD-ROM XA stream (2336-byte sectors) and lists all channels.
-pub fn inspect_xa(bytes: &[u8], name: &str) -> Result<XaInspection, String> {
+pub fn inspect_xa(bytes: &[u8], name: &str) -> crate::Result<XaInspection> {
     if bytes.len() < SECTOR_BYTES {
-        return Err(format!("XA stream too short: {} bytes (need at least {SECTOR_BYTES})", bytes.len()));
+        return Err(crate::Error::Invalid(format!("XA stream too short: {} bytes (need at least {SECTOR_BYTES})", bytes.len())));
     }
     let total_sectors = bytes.len() / SECTOR_BYTES;
     let scanned = xa::scan(bytes);
@@ -166,22 +167,22 @@ pub fn inspect_xa(bytes: &[u8], name: &str) -> Result<XaInspection, String> {
 }
 
 /// Decodes one XA ADPCM channel into a 16-bit PCM RIFF/WAVE file.
-pub fn export_xa_channel_wav(bytes: &[u8], channel: u8) -> Result<MediaExportResult, String> {
+pub fn export_xa_channel_wav(bytes: &[u8], channel: u8) -> crate::Result<ExportResult> {
     if bytes.len() < SECTOR_BYTES {
-        return Err("XA stream shorter than one sector".into());
+        return Err(crate::Error::Invalid("XA stream shorter than one sector".into()));
     }
     let mut decoder = ChannelDecoder::new(channel);
     let mut pcm = Vec::new();
     for sector in bytes.as_chunks::<SECTOR_BYTES>().0 {
-        decoder.decode(sector, &mut pcm).map_err(|e| format!("decode XA sector: {e}"))?;
+        decoder.decode(sector, &mut pcm).map_err(|e| crate::Error::Invalid(format!("decode XA sector: {e}")))?;
     }
-    let (channels, sample_rate) = decoder.shape().ok_or_else(|| format!("no audio sectors found for XA channel {channel}"))?;
-    let wav_bytes = wav::pcm(&pcm, sample_rate, channels).map_err(|e| format!("encode WAV: {e}"))?;
-    Ok(MediaExportResult { filename: format!("xa_ch{channel:02}.wav"), mime: "audio/wav", sample_rate, channels, bytes: wav_bytes })
+    let (channels, sample_rate) = decoder.shape().ok_or_else(|| crate::Error::NotFound(format!("audio sectors for XA channel {channel}")))?;
+    let wav_bytes = wav::pcm(&pcm, sample_rate, channels).map_err(|e| crate::Error::Invalid(format!("encode WAV: {e}")))?;
+    Ok(ExportResult { filename: format!("xa_ch{channel:02}.wav"), mime: "audio/wav", sample_rate, channels, bytes: wav_bytes })
 }
 
 /// Inspects a PlayStation STR (MDEC) video stream (2336-byte Mode 2 Form 2 or 2048-byte user sectors).
-pub fn inspect_str(bytes: &[u8], name: &str) -> Result<StrHeaderInfo, String> {
+pub fn inspect_str(bytes: &[u8], name: &str) -> crate::Result<StrHeaderInfo> {
     let stride = if bytes.len() >= SECTOR_BYTES && bytes.len().is_multiple_of(SECTOR_BYTES) {
         SECTOR_BYTES
     } else if bytes.len() >= STR_USER_SECTOR_BYTES && bytes.len().is_multiple_of(STR_USER_SECTOR_BYTES) {
@@ -189,7 +190,7 @@ pub fn inspect_str(bytes: &[u8], name: &str) -> Result<StrHeaderInfo, String> {
     } else if bytes.len() >= SECTOR_BYTES {
         SECTOR_BYTES
     } else {
-        return Err(format!("STR stream too short: {} bytes", bytes.len()));
+        return Err(crate::Error::Invalid(format!("STR stream too short: {} bytes", bytes.len())));
     };
     let payload_off = if stride == SECTOR_BYTES { 8 } else { 0 };
     let total_sectors = bytes.len() / stride;
@@ -227,9 +228,9 @@ pub fn inspect_str(bytes: &[u8], name: &str) -> Result<StrHeaderInfo, String> {
 }
 
 /// Inspects a raw CD-DA audio track (44.1 kHz, 16-bit signed little-endian stereo PCM).
-pub fn inspect_cdda(bytes: &[u8], name: &str) -> Result<CdDaTrackInfo, String> {
+pub fn inspect_cdda(bytes: &[u8], name: &str) -> crate::Result<CdDaTrackInfo> {
     if bytes.len() < 4 {
-        return Err("CD-DA track too short (need at least 4 bytes per stereo frame)".into());
+        return Err(crate::Error::Invalid("CD-DA track too short (need at least 4 bytes per stereo frame)".into()));
     }
     let sample_frames = bytes.len() / 4;
     let sectors = bytes.len().div_ceil(CDDA_SECTOR_BYTES);
@@ -262,20 +263,20 @@ pub fn inspect_cdda(bytes: &[u8], name: &str) -> Result<CdDaTrackInfo, String> {
 }
 
 /// Wraps raw CD-DA PCM bytes into a standard 16-bit stereo 44.1 kHz RIFF/WAVE file.
-pub fn export_cdda_wav(bytes: &[u8]) -> Result<Vec<u8>, String> {
+pub fn export_cdda_wav(bytes: &[u8]) -> crate::Result<Vec<u8>> {
     let trimmed = bytes.len() - (bytes.len() % 4);
     let samples: Vec<i16> = bytes[..trimmed].as_chunks::<2>().0.iter().map(|c| i16::from_le_bytes(*c)).collect();
-    wav::pcm(&samples, CDDA_SAMPLE_RATE, CDDA_CHANNELS).map_err(|e| format!("encode CD-DA WAV: {e}"))
+    wav::pcm(&samples, CDDA_SAMPLE_RATE, CDDA_CHANNELS).map_err(|e| crate::Error::Invalid(format!("encode CD-DA WAV: {e}")))
 }
 
 /// Produces a unified JSON metadata object for any supported media entry.
-pub fn inspect_media_metadata_json(name: &str, kind: MediaKind, bytes: &[u8]) -> Result<Value, String> {
+pub fn inspect_media_metadata_json(name: &str, kind: Kind, bytes: &[u8]) -> crate::Result<Value> {
     match kind {
-        MediaKind::XaAudio => Ok(json!({ "kind": "xa_audio", "info": inspect_xa(bytes, name)? })),
-        MediaKind::StrVideo => Ok(json!({ "kind": "str_video", "info": inspect_str(bytes, name)? })),
-        MediaKind::CdDa => Ok(json!({ "kind": "cdda", "info": inspect_cdda(bytes, name)? })),
-        MediaKind::Wav => {
-            let info = wav::parse(bytes).map_err(|e| format!("parse WAV: {e}"))?;
+        Kind::XaAudio => Ok(json!({ "kind": "xa_audio", "info": inspect_xa(bytes, name)? })),
+        Kind::StrVideo => Ok(json!({ "kind": "str_video", "info": inspect_str(bytes, name)? })),
+        Kind::CdDa => Ok(json!({ "kind": "cdda", "info": inspect_cdda(bytes, name)? })),
+        Kind::Wav => {
+            let info = wav::parse(bytes).map_err(|e| crate::Error::Invalid(format!("parse WAV: {e}")))?;
             Ok(json!({
                 "kind": "wav",
                 "info": {

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! `bof3 migrate`: convert legacy `schema = 1` packs (`.zip` or `.pk4`) or loose folders to
 //! deterministic `schema = 2` `.zip` archives or unpacked `dev/` workspaces.
 
@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
-use clap::{Args, ValueEnum};
+use clap::{Args as ClapArgs, ValueEnum};
 
 use archive::{is_zip_file, read_dir_entries, read_zip_entries, sha256_hex, tree_sha256_hex, write_dir_entries, write_stored_zip};
 use transform::{MigrationPlan, migrate_entries};
@@ -25,8 +25,8 @@ pub enum OutputFormat {
 }
 
 /// CLI arguments for `bof3 migrate`.
-#[derive(Args, Debug)]
-pub struct MigrateArgs {
+#[derive(ClapArgs, Debug)]
+pub struct Args {
     /// Legacy `.zip`/`.pk4` archive or loose override directory.
     pub input: PathBuf,
     /// Output `.zip` path or `dev/` directory.
@@ -47,9 +47,9 @@ pub struct MigrateArgs {
 }
 
 /// Executes `bof3 migrate` and returns the process exit code.
-pub fn run(args: MigrateArgs) -> Result<i32, String> {
+pub fn run(args: Args) -> crate::error::Result<i32> {
     if !args.input.exists() {
-        return Err(format!("input does not exist: {}", args.input.display()));
+        return Err(crate::error::Error::Invalid(format!("input does not exist: {}", args.input.display())));
     }
     let input_is_dir = args.input.is_dir();
     let input_entries = load_input(&args.input, input_is_dir)?;
@@ -69,7 +69,7 @@ pub fn run(args: MigrateArgs) -> Result<i32, String> {
     let format = resolve_output_format(&args, &output, input_is_dir);
     let same_target = paths_match(&args.input, &output);
     if same_target && !args.in_place {
-        return Err(format!("refusing to overwrite input '{}' without --in-place", args.input.display()));
+        return Err(crate::error::Error::Invalid(format!("refusing to overwrite input '{}' without --in-place", args.input.display())));
     }
 
     let (digest_label, digest_hex) = if same_target { write_in_place(&output, format, &plan.entries)? } else { write_output(&output, format, &plan.entries)? };
@@ -77,25 +77,25 @@ pub fn run(args: MigrateArgs) -> Result<i32, String> {
     Ok(0)
 }
 
-fn load_input(input: &Path, is_dir: bool) -> Result<BTreeMap<String, Vec<u8>>, String> {
+fn load_input(input: &Path, is_dir: bool) -> crate::error::Result<BTreeMap<String, Vec<u8>>> {
     if is_dir {
         read_dir_entries(input)
     } else if is_zip_file(input) {
         read_zip_entries(input)
     } else {
-        Err(format!("input must be a directory or a valid .pk4/.zip archive: {}", input.display()))
+        Err(crate::error::Error::Invalid(format!("input must be a directory or a valid .pk4/.zip archive: {}", input.display())))
     }
 }
 
-fn resolve_output_path(args: &MigrateArgs) -> Result<PathBuf, String> {
+fn resolve_output_path(args: &Args) -> crate::error::Result<PathBuf> {
     match &args.output {
         Some(path) => Ok(path.clone()),
         None if args.in_place => Ok(args.input.clone()),
-        None => Err("--output <path> is required unless --check, --diff, or --in-place is set".into()),
+        None => Err(crate::error::Error::Invalid("--output <path> is required unless --check, --diff, or --in-place is set".into())),
     }
 }
 
-fn resolve_output_format(args: &MigrateArgs, output: &Path, input_is_dir: bool) -> OutputFormat {
+fn resolve_output_format(args: &Args, output: &Path, input_is_dir: bool) -> OutputFormat {
     if let Some(fmt) = args.format {
         return fmt;
     }
@@ -170,18 +170,18 @@ fn sibling_temp_path(target: &Path, tag: &str) -> PathBuf {
     candidate
 }
 
-fn write_output(output: &Path, format: OutputFormat, entries: &BTreeMap<String, Vec<u8>>) -> Result<(&'static str, String), String> {
+fn write_output(output: &Path, format: OutputFormat, entries: &BTreeMap<String, Vec<u8>>) -> crate::error::Result<(&'static str, String)> {
     match format {
         OutputFormat::Zip => {
             if output.is_dir() {
-                return Err(format!("output '{}' is a directory; pass --format dev or a .zip file path", output.display()));
+                return Err(crate::error::Error::Invalid(format!("output '{}' is a directory; pass --format dev or a .zip file path", output.display())));
             }
             let bytes = write_stored_zip(output, entries)?;
             Ok(("sha256", sha256_hex(&bytes)))
         }
         OutputFormat::Dev => {
             if output.is_file() {
-                return Err(format!("output '{}' is a file; pass --format zip or a directory path", output.display()));
+                return Err(crate::error::Error::Invalid(format!("output '{}' is a file; pass --format zip or a directory path", output.display())));
             }
             write_dir_entries(output, entries)?;
             Ok(("tree_sha256", tree_sha256_hex(entries)))
@@ -189,7 +189,7 @@ fn write_output(output: &Path, format: OutputFormat, entries: &BTreeMap<String, 
     }
 }
 
-fn write_in_place(target: &Path, format: OutputFormat, entries: &BTreeMap<String, Vec<u8>>) -> Result<(&'static str, String), String> {
+fn write_in_place(target: &Path, format: OutputFormat, entries: &BTreeMap<String, Vec<u8>>) -> crate::error::Result<(&'static str, String)> {
     match format {
         OutputFormat::Zip => {
             let tmp = sibling_temp_path(target, "migrate-tmp");
@@ -198,7 +198,7 @@ fn write_in_place(target: &Path, format: OutputFormat, entries: &BTreeMap<String
             })?;
             if let Err(err) = fs::rename(&tmp, target) {
                 let _ = fs::remove_file(&tmp);
-                return Err(format!("replace {}: {err}", target.display()));
+                return Err(crate::error::Error::Invalid(format!("replace {}: {err}", target.display())));
             }
             Ok(("sha256", sha256_hex(&bytes)))
         }
@@ -211,7 +211,7 @@ fn write_in_place(target: &Path, format: OutputFormat, entries: &BTreeMap<String
             if target.exists() {
                 fs::rename(target, &backup).map_err(|err| {
                     let _ = fs::remove_dir_all(&staging);
-                    format!("backup {}: {err}", target.display())
+                    crate::error::Error::Invalid(format!("backup {}: {err}", target.display()))
                 })?;
             }
             if let Err(err) = fs::rename(&staging, target) {
@@ -219,7 +219,7 @@ fn write_in_place(target: &Path, format: OutputFormat, entries: &BTreeMap<String
                     let _ = fs::rename(&backup, target);
                 }
                 let _ = fs::remove_dir_all(&staging);
-                return Err(format!("replace {}: {err}", target.display()));
+                return Err(crate::error::Error::Invalid(format!("replace {}: {err}", target.display())));
             }
             if backup.exists() {
                 let _ = fs::remove_dir_all(&backup);

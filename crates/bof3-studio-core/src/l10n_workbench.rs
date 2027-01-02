@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Full-game localization workbench helpers: textbox line-wrap preview and control-code validation.
 
 use std::collections::BTreeSet;

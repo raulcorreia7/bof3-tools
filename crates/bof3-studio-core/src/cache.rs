@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Bounded byte-budgeted LRU asset cache with hit/miss/eviction metrics.
 //!
 //! Caches decoded textures/sprites, PBR maps, 3D area meshes, and resampled PCM clips without
@@ -11,7 +12,7 @@ pub const DEFAULT_CACHE_BUDGET_BYTES: usize = 64 * 1024 * 1024;
 
 /// Logical cache category used for selective invalidation and telemetry.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub enum CacheBucket {
+pub enum Bucket {
     Texture,
     Pbr,
     AreaMesh,
@@ -20,20 +21,20 @@ pub enum CacheBucket {
 
 /// Unique key identifying one cached decoded asset.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
-pub struct CacheKey {
-    pub bucket: CacheBucket,
+pub struct Key {
+    pub bucket: Bucket,
     pub path: String,
 }
 
-impl CacheKey {
-    pub fn new(bucket: CacheBucket, path: impl Into<String>) -> Self {
+impl Key {
+    pub fn new(bucket: Bucket, path: impl Into<String>) -> Self {
         Self { bucket, path: path.into() }
     }
 }
 
 /// Snapshot of cache hit, miss, eviction, invalidation, and budget statistics.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Serialize)]
-pub struct CacheMetrics {
+pub struct Metrics {
     pub hits: u64,
     pub misses: u64,
     pub evictions: u64,
@@ -43,7 +44,7 @@ pub struct CacheMetrics {
     pub entry_count: usize,
 }
 
-impl CacheMetrics {
+impl Metrics {
     /// Returns the cache hit ratio in `0.0..=1.0`, or `0.0` if no lookups occurred.
     pub fn hit_rate(&self) -> f64 {
         let total = self.hits.saturating_add(self.misses);
@@ -58,7 +59,7 @@ struct CacheEntry<V> {
 }
 
 /// Bounded byte-budgeted LRU cache using monotonic access stamps for O(1) amortized eviction.
-pub struct StudioAssetCache<V = Arc<Vec<u8>>> {
+pub struct Assets<V = Arc<Vec<u8>>> {
     max_bytes: usize,
     used_bytes: usize,
     stamp: u64,
@@ -66,23 +67,23 @@ pub struct StudioAssetCache<V = Arc<Vec<u8>>> {
     misses: u64,
     evictions: u64,
     invalidations: u64,
-    entries: HashMap<CacheKey, CacheEntry<V>>,
-    lru_queue: VecDeque<(CacheKey, u64)>,
+    entries: HashMap<Key, CacheEntry<V>>,
+    lru_queue: VecDeque<(Key, u64)>,
 }
 
-impl<V: Clone> Default for StudioAssetCache<V> {
+impl<V: Clone> Default for Assets<V> {
     fn default() -> Self {
         Self::new(DEFAULT_CACHE_BUDGET_BYTES)
     }
 }
 
-impl<V: Clone> StudioAssetCache<V> {
+impl<V: Clone> Assets<V> {
     pub fn new(max_bytes: usize) -> Self {
         Self { max_bytes, used_bytes: 0, stamp: 0, hits: 0, misses: 0, evictions: 0, invalidations: 0, entries: HashMap::new(), lru_queue: VecDeque::new() }
     }
 
     /// Looks up `key`, promoting it to most-recently-used on hit.
-    pub fn get(&mut self, key: &CacheKey) -> Option<V> {
+    pub fn get(&mut self, key: &Key) -> Option<V> {
         let Some(entry) = self.entries.get_mut(key) else {
             self.misses = self.misses.saturating_add(1);
             return None;
@@ -98,7 +99,7 @@ impl<V: Clone> StudioAssetCache<V> {
 
     /// Inserts `value` accounting for `byte_size`, evicting least-recently-used entries until
     /// within the byte budget. Entries larger than `max_bytes` are not stored.
-    pub fn insert(&mut self, key: CacheKey, value: V, byte_size: usize) -> bool {
+    pub fn insert(&mut self, key: Key, value: V, byte_size: usize) -> bool {
         if self.max_bytes == 0 || byte_size > self.max_bytes {
             self.invalidate_key(&key);
             return false;
@@ -121,7 +122,7 @@ impl<V: Clone> StudioAssetCache<V> {
     }
 
     /// Removes one key if present and returns whether it existed.
-    pub fn invalidate_key(&mut self, key: &CacheKey) -> bool {
+    pub fn invalidate_key(&mut self, key: &Key) -> bool {
         if let Some(removed) = self.entries.remove(key) {
             self.used_bytes = self.used_bytes.saturating_sub(removed.bytes);
             self.invalidations = self.invalidations.saturating_add(1);
@@ -133,7 +134,7 @@ impl<V: Clone> StudioAssetCache<V> {
 
     /// Invalidates all cached entries matching `path` across every bucket.
     pub fn invalidate_path(&mut self, path: &str) -> usize {
-        let keys: Vec<CacheKey> = self.entries.keys().filter(|k| k.path == path).cloned().collect();
+        let keys: Vec<Key> = self.entries.keys().filter(|k| k.path == path).cloned().collect();
         let mut count = 0usize;
         for key in keys {
             if self.invalidate_key(&key) {
@@ -144,8 +145,8 @@ impl<V: Clone> StudioAssetCache<V> {
     }
 
     /// Invalidates all cached entries belonging to `bucket`.
-    pub fn invalidate_bucket(&mut self, bucket: CacheBucket) -> usize {
-        let keys: Vec<CacheKey> = self.entries.keys().filter(|k| k.bucket == bucket).cloned().collect();
+    pub fn invalidate_bucket(&mut self, bucket: Bucket) -> usize {
+        let keys: Vec<Key> = self.entries.keys().filter(|k| k.bucket == bucket).cloned().collect();
         let mut count = 0usize;
         for key in keys {
             if self.invalidate_key(&key) {
@@ -165,8 +166,8 @@ impl<V: Clone> StudioAssetCache<V> {
     }
 
     /// Returns a point-in-time telemetry snapshot.
-    pub fn metrics(&self) -> CacheMetrics {
-        CacheMetrics {
+    pub fn metrics(&self) -> Metrics {
+        Metrics {
             hits: self.hits,
             misses: self.misses,
             evictions: self.evictions,
@@ -205,10 +206,10 @@ mod tests {
 
     #[test]
     fn lru_evicts_oldest_tracks_hit_rate_and_invalidates_paths() {
-        let mut cache = StudioAssetCache::new(100);
-        let a = CacheKey::new(CacheBucket::Texture, "textures/a.png");
-        let b = CacheKey::new(CacheBucket::Texture, "textures/b.png");
-        let c = CacheKey::new(CacheBucket::Pbr, "textures/a.png");
+        let mut cache = Assets::new(100);
+        let a = Key::new(Bucket::Texture, "textures/a.png");
+        let b = Key::new(Bucket::Texture, "textures/b.png");
+        let c = Key::new(Bucket::Pbr, "textures/a.png");
 
         assert!(cache.get(&a).is_none());
         assert!(cache.insert(a.clone(), Arc::new(vec![1u8; 40]), 40));
@@ -228,7 +229,7 @@ mod tests {
         assert!((m.hit_rate() - 0.5).abs() < f64::EPSILON);
 
         // Oversized entry is rejected cleanly without polluting cache.
-        let huge = CacheKey::new(CacheBucket::AreaMesh, "meshes/huge.glb");
+        let huge = Key::new(Bucket::AreaMesh, "meshes/huge.glb");
         assert!(!cache.insert(huge, Arc::new(vec![0u8; 200]), 200));
 
         // Invalidating by path removes both Texture and Pbr buckets for that path.

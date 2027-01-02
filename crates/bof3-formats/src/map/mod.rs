@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Area map bundle codec (`0x80104000`).
 //!
 //! [`terrain`] exports the bundle as OBJ and glTF and imports edited heights; [`layout`] exports and
@@ -5,8 +6,8 @@
 //!
 //! The WORLD* archives' map payload: a 0x30-byte header of section offsets in
 //! 4-byte units, the per-cell tables, the tile records and four record regions.
-//! [`MapBundle::decode`] splits a payload into its sections and
-//! [`MapBundle::encode`] lays them out again, deriving every header offset and
+//! [`Bundle::decode`] splits a payload into its sections and
+//! [`Bundle::encode`] lays them out again, deriving every header offset and
 //! every size field from the section contents, so a decode → encode cycle is
 //! byte-exact and a section can be edited without touching the header.
 //!
@@ -35,12 +36,12 @@
 //! Each of the four record regions ends with a zero word: the walks in
 //! `Area_RunBundleOpcodes` (both loops), `Area_CyclePalette`, `Area_IndexCells`,
 //! `Area_SetCellPalette` and `Area_DrawCellLayer` stop on it. Every region's records tile
-//! exactly onto the next region's start, which is why [`MapBundle::encode`]
+//! exactly onto the next region's start, which is why [`Bundle::encode`]
 //! derives the offsets from the sections rather than storing them.
 //!
 //! `height_off4` equals the payload end in 187 payloads (the engine builds the
 //! height table in RAM right after the bundle) and holds the last `W*H` bytes
-//! in the other 13, so [`MapBundle::heights`] is `Some` exactly there.
+//! in the other 13, so [`Bundle::heights`] is `Some` exactly there.
 
 use bof3_emi::Entry;
 
@@ -84,7 +85,7 @@ fn open(site: &Site<'_>) -> Extras {
         extras.files.push(Extra { role, tag: tag.to_string(), extension, evidence: EVIDENCE.to_string(), data });
     };
     let mut skipped = None;
-    match MapBundle::decode(payload) {
+    match Bundle::decode(payload) {
         Ok(bundle) => {
             let text = terrain::of_bundle(&bundle, &format!("{slot}.mtl"));
             push("obj", "", "obj", text.obj.into_bytes());
@@ -104,8 +105,8 @@ fn open(site: &Site<'_>) -> Extras {
 }
 
 /// Decodes the bundle and encodes it again; `Err` names the first difference.
-fn round_trip(_entry: &Entry, payload: &[u8]) -> Result<(), String> {
-    let bundle = MapBundle::decode(payload).map_err(|error| error.to_string())?;
+fn round_trip(_entry: &Entry, payload: &[u8]) -> crate::error::Result<()> {
+    let bundle = Bundle::decode(payload).map_err(|error| crate::error::Error::RoundTrip(error.to_string()))?;
     difference(&bundle.encode(), payload)
 }
 
@@ -192,7 +193,7 @@ impl ListRecord {
 /// isometric transform (`Area_IndexCells`), and the two walkers advance through
 /// the chain by each record's size byte (`Area_SetCellPalette`, `Area_DrawCellLayer`).
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct MapCell {
+pub struct RecordCell {
     /// Head byte 0: map row.
     pub y: u8,
     /// Head byte 1: map column.
@@ -205,7 +206,7 @@ pub struct MapCell {
 /// reader takes from the head (`func_801576FC` walks one object's body,
 /// `Area_RunBundleOpcodes`'s second loop walks the objects).
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct MapObject {
+pub struct Object {
     /// The tag `func_801576FC` passes to `Area_TestCondition`.
     pub tag: u16,
     /// The body words after the head.
@@ -218,7 +219,7 @@ pub struct MapObject {
 /// bytes and `grid` values. A list record holds at most 255 words and a cell at
 /// most 65,535, the ranges their size fields carry.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct MapBundle {
+pub struct Bundle {
     pub width: u8,
     pub height: u8,
     /// Runtime colour words, indexed `(mask >> 3)` by `@0x80156ED4`.
@@ -243,9 +244,9 @@ pub struct MapBundle {
     /// The `+0x22` record list, opcode byte `& 0x7f`.
     pub list_b: Vec<ListRecord>,
     /// The `+0x28` object list.
-    pub objects: Vec<MapObject>,
+    pub objects: Vec<Object>,
     /// The `+0x24` record cells, ids held in `D_80141880`.
-    pub cells_24: Vec<MapCell>,
+    pub cells_24: Vec<RecordCell>,
     /// The height-byte table, when the payload ships it (13 payloads).
     pub heights: Option<Vec<u8>>,
     /// The five header words that are zero in all 200 payloads and read by
@@ -269,7 +270,7 @@ struct Layout {
     end: usize,
 }
 
-impl MapBundle {
+impl Bundle {
     /// Every tile descriptor the bundle draws: the grid records and the record words the object patch lists put in their place (`func_801576FC`).
     pub fn descriptors(&self) -> Vec<u32> {
         let mut words = self.records.clone();
@@ -480,7 +481,7 @@ fn read_list(bytes: &[u8], start: usize, end: usize) -> Result<Vec<ListRecord>, 
 
 /// Reads a `+0x24` region: cells until the zero terminator, each holding a
 /// record chain that tiles its body exactly.
-fn read_cells(bytes: &[u8], start: usize, end: usize) -> Result<Vec<MapCell>, Error> {
+fn read_cells(bytes: &[u8], start: usize, end: usize) -> Result<Vec<RecordCell>, Error> {
     let mut cells = Vec::new();
     let mut at = start;
     while at + 4 <= end {
@@ -504,7 +505,7 @@ fn read_cells(bytes: &[u8], start: usize, end: usize) -> Result<Vec<MapCell>, Er
             records.push(ListRecord { opcode: (record >> 24) as u8, head: [record as u8, (record >> 8) as u8], operands: (1..record_words).map(|index| u32_le(bytes, cursor + index * 4)).collect() });
             cursor += record_words * 4;
         }
-        cells.push(MapCell { y: word as u8, x: (word >> 8) as u8, records });
+        cells.push(RecordCell { y: word as u8, x: (word >> 8) as u8, records });
         at = body_end;
     }
     Err(Error::MapBundleShape("the cell region has no zero terminator"))
@@ -512,7 +513,7 @@ fn read_cells(bytes: &[u8], start: usize, end: usize) -> Result<Vec<MapCell>, Er
 
 /// Reads a `+0x28` region: objects until the zero terminator, each holding the
 /// body words its head counts.
-fn read_objects(bytes: &[u8], start: usize, end: usize) -> Result<Vec<MapObject>, Error> {
+fn read_objects(bytes: &[u8], start: usize, end: usize) -> Result<Vec<Object>, Error> {
     let mut objects = Vec::new();
     let mut at = start;
     while at + 4 <= end {
@@ -524,7 +525,7 @@ fn read_objects(bytes: &[u8], start: usize, end: usize) -> Result<Vec<MapObject>
         if at + 4 + body_words * 4 > end {
             return Err(Error::MapBundleShape("an object's size runs outside the object region"));
         }
-        objects.push(MapObject { tag: word as u16, words: (0..body_words).map(|index| u32_le(bytes, at + 4 + index * 4)).collect() });
+        objects.push(Object { tag: word as u16, words: (0..body_words).map(|index| u32_le(bytes, at + 4 + index * 4)).collect() });
         at += 4 + body_words * 4;
     }
     Err(Error::MapBundleShape("the object region has no zero terminator"))
@@ -544,13 +545,13 @@ fn list_words(records: &[ListRecord]) -> usize {
 }
 
 /// The words a `+0x28` object takes, head included, terminator excluded.
-fn object_words(object: &MapObject) -> usize {
+fn object_words(object: &Object) -> usize {
     1 + object.words.len()
 }
 
 /// The words a `+0x24` cell takes, head included, terminator excluded. The
 /// cell's own size field counts its head too (`next = cell + u16[+0x2] * 4`).
-fn cell_words(cell: &MapCell) -> usize {
+fn cell_words(cell: &RecordCell) -> usize {
     1 + list_words(&cell.records)
 }
 

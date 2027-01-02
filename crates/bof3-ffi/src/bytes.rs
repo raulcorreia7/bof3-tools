@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Caller-freed byte buffers returned across the C ABI.
 
 use std::ptr;

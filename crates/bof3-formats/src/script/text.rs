@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! A script table as text: one op per line, labels for the steps jumps reach.
 //!
 //! ```text

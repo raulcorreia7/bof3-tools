@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! A project: a read-only disc folder, and a separate project folder that holds the edits and the
 //! rebuilt archives.
 
@@ -7,7 +8,7 @@ use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-pub use bof3_catalog::archive::{ArchivePath, Key, Loaded};
+pub use bof3_catalog::archive::{Key, Loaded, Path as ArchivePath};
 pub use bof3_catalog::edits::Edits;
 
 pub struct Project {
@@ -17,7 +18,7 @@ pub struct Project {
     archives_indexed: bool,
     edits: Edits,
     cache: BTreeMap<ArchivePath, Arc<Loaded>>,
-    cached_substitutions: Option<crate::substitutions::SubstitutionRegistry>,
+    cached_substitutions: Option<crate::substitutions::Registry>,
 }
 
 impl Deref for Project {
@@ -37,30 +38,30 @@ impl DerefMut for Project {
 impl Project {
     /// Opens a disc folder (the one that holds `BIN/`) with a project folder for the edits. The two
     /// folders must not contain each other, so nothing the project writes can land on a disc file.
-    pub fn open(disc: &Path, folder: &Path) -> Result<Self, String> {
+    pub fn open(disc: &Path, folder: &Path) -> crate::Result<Self> {
         Self::open_optional(Some(disc), folder)
     }
 
     /// Opens a standalone disc-free Studio project folder with zero PS1 `.EMI` disc required.
-    pub fn open_standalone(folder: &Path) -> Result<Self, String> {
+    pub fn open_standalone(folder: &Path) -> crate::Result<Self> {
         Self::open_optional(None, folder)
     }
 
     /// Opens a project either in standalone mode (`disc = None`) or with an optional retail disc
     /// overlay (`disc = Some(path)`). Disc indexing is skipped completely in standalone mode.
-    pub fn open_optional(disc: Option<&Path>, folder: &Path) -> Result<Self, String> {
-        fs::create_dir_all(folder).map_err(|error| format!("project folder {}: {error}", folder.display()))?;
-        let folder = folder.canonicalize().map_err(|error| format!("project folder: {error}"))?;
+    pub fn open_optional(disc: Option<&Path>, folder: &Path) -> crate::Result<Self> {
+        fs::create_dir_all(folder)?;
+        let folder = folder.canonicalize()?;
         let (disc, archives, archives_indexed) = match disc {
             Some(disc_path) => {
-                let disc = disc_path.canonicalize().map_err(|error| format!("disc folder {}: {error}", disc_path.display()))?;
+                let disc = disc_path.canonicalize()?;
                 if folder.starts_with(&disc) || disc.starts_with(&folder) {
-                    return Err("the project folder must be outside the disc folder, and the other way round".into());
+                    return Err(crate::Error::Invalid("the project folder must be outside the disc folder, and the other way round".into()));
                 }
                 let mut archives = Vec::new();
                 collect_archives(&disc, &disc, &mut archives);
                 if archives.is_empty() {
-                    return Err(format!("no .EMI archives under {}", disc.display()));
+                    return Err(crate::Error::NotFound(format!(".EMI archives under {}", disc.display())));
                 }
                 archives.sort();
                 (Some(disc), archives, true)
@@ -73,18 +74,18 @@ impl Project {
     }
 
     /// Opens a disc-backed project with lazy archive indexing (zero upfront directory walk).
-    pub fn open_lazy(disc: &Path, folder: &Path) -> Result<Self, String> {
-        let disc = disc.canonicalize().map_err(|error| format!("disc folder {}: {error}", disc.display()))?;
-        fs::create_dir_all(folder).map_err(|error| format!("project folder {}: {error}", folder.display()))?;
-        let folder = folder.canonicalize().map_err(|error| format!("project folder: {error}"))?;
+    pub fn open_lazy(disc: &Path, folder: &Path) -> crate::Result<Self> {
+        let disc = disc.canonicalize()?;
+        fs::create_dir_all(folder)?;
+        let folder = folder.canonicalize()?;
         if folder.starts_with(&disc) || disc.starts_with(&folder) {
-            return Err("the project folder must be outside the disc folder, and the other way round".into());
+            return Err(crate::Error::Invalid("the project folder must be outside the disc folder, and the other way round".into()));
         }
         Ok(Self { disc: Some(disc), folder, archives: Vec::new(), archives_indexed: false, edits: Edits::default(), cache: BTreeMap::new(), cached_substitutions: None })
     }
 
     /// Lazily indexes `.EMI` archives once when a retail disc is attached.
-    pub fn ensure_archives_indexed(&mut self) -> Result<&[ArchivePath], String> {
+    pub fn ensure_archives_indexed(&mut self) -> crate::Result<&[ArchivePath]> {
         if !self.archives_indexed {
             if let Some(disc) = &self.disc {
                 let mut archives = Vec::new();
@@ -109,14 +110,14 @@ impl Project {
     }
 
     /// Returns the cached modern substitution registry, loading from disk once if needed.
-    pub fn substitutions(&mut self) -> Result<&crate::substitutions::SubstitutionRegistry, String> {
+    pub fn substitutions(&mut self) -> crate::Result<&crate::substitutions::Registry> {
         if self.cached_substitutions.is_none() {
             let ws_dir = self.folder.join("studio-workspace");
             let reg = if ws_dir.join(crate::substitutions::SUBSTITUTIONS_FILE).exists() {
                 let ws = crate::workspace::Workspace::open_or_create(&ws_dir)?;
-                crate::substitutions::SubstitutionRegistry::load_from_workspace(&ws)?
+                crate::substitutions::Registry::load_from_workspace(&ws)?
             } else {
-                crate::substitutions::SubstitutionRegistry::default()
+                crate::substitutions::Registry::default()
             };
             self.cached_substitutions = Some(reg);
         }
@@ -129,13 +130,13 @@ impl Project {
     }
 
     /// Reads an archive from the disc, once.
-    pub fn load(&mut self, path: &ArchivePath) -> Result<Arc<Loaded>, String> {
+    pub fn load(&mut self, path: &ArchivePath) -> crate::Result<Arc<Loaded>> {
         if let Some(loaded) = self.cache.get(path) {
             return Ok(loaded.clone());
         }
-        let disc = self.disc.as_ref().ok_or_else(|| "standalone workspace has no retail PS1 disc attached".to_string())?;
-        let bytes = fs::read(disc.join(&path.0)).map_err(|error| format!("{}: {error}", path.0))?;
-        let loaded = Arc::new(Loaded::parse(path.clone(), bytes).map_err(|error| format!("{}: {error}", path.0))?);
+        let disc = self.disc.as_ref().ok_or_else(|| crate::Error::Invalid("standalone workspace has no retail PS1 disc attached".to_string()))?;
+        let bytes = fs::read(disc.join(&path.0))?;
+        let loaded = Arc::new(Loaded::parse(path.clone(), bytes).map_err(|error| crate::Error::Invalid(format!("{}: {error}", path.0)))?);
         self.cache.insert(path.clone(), loaded.clone());
         Ok(loaded)
     }
@@ -185,20 +186,20 @@ impl Project {
         self.edits.restore(payloads, loads);
     }
 
-    fn validate(&self) -> Result<(), String> {
-        use bof3_formats::game_tables::{GameTables, SHOP_SLOTS};
+    fn validate(&self) -> crate::Result<()> {
+        use bof3_formats::game_tables::{SHOP_SLOTS, Tables};
 
         let key = (ArchivePath(crate::schema::GAME.into()), 0);
         let Some(payload) = self.payloads().get(&key) else { return Ok(()) };
-        let tables = GameTables::parse(payload).map_err(|error| format!("GAME.EMI entry 0: {error}"))?;
+        let tables = Tables::parse(payload).map_err(|error| crate::Error::Invalid(format!("GAME.EMI entry 0: {error}")))?;
         let limits = [tables.items.len(), tables.weapons.len(), tables.armor.len(), tables.accessories.len(), tables.vital_items.len()];
         for (row, shop) in tables.shops.iter().enumerate() {
             let Some(stock) = shop.slots.get(..usize::from(shop.count)) else {
-                return Err(format!("shops row {row}: {} items, legacy limit {SHOP_SLOTS}", shop.count));
+                return Err(crate::Error::Invalid(format!("shops row {row}: {} items, legacy limit {SHOP_SLOTS}", shop.count)));
             };
             for (slot, item) in stock.iter().enumerate() {
                 if limits.get(usize::from(item.item_type)).is_none_or(|&limit| usize::from(item.item_index) >= limit) {
-                    return Err(format!("shops row {row} slot {slot}: unknown item {}:{}", item.item_type, item.item_index));
+                    return Err(crate::Error::Invalid(format!("shops row {row} slot {slot}: unknown item {}:{}", item.item_type, item.item_index)));
                 }
             }
         }
@@ -206,7 +207,7 @@ impl Project {
     }
 
     /// Writes every edit to the project folder and removes the files of dropped edits.
-    pub fn save(&mut self) -> Result<usize, String> {
+    pub fn save(&mut self) -> crate::Result<usize> {
         self.validate()?;
         let (payloads, loads) = self.edits.dropped();
         for key in &payloads {
@@ -227,7 +228,7 @@ impl Project {
 
     /// Rebuilds every edited archive into `disc/` in the project folder, and checks that each rebuilt
     /// archive reads back with the edited payloads and the disc's other payloads.
-    pub fn export(&mut self) -> Result<Vec<PathBuf>, String> {
+    pub fn export(&mut self) -> crate::Result<Vec<PathBuf>> {
         self.validate()?;
         let mut written = Vec::new();
         for plan in self.edits.plan() {
@@ -241,11 +242,11 @@ impl Project {
 }
 
 /// Writes `bytes` to `file`, making its folder first.
-fn write_file(file: &Path, bytes: &[u8]) -> Result<(), String> {
+fn write_file(file: &Path, bytes: &[u8]) -> crate::Result<()> {
     if let Some(parent) = file.parent() {
-        fs::create_dir_all(parent).map_err(|error| format!("{}: {error}", parent.display()))?;
+        fs::create_dir_all(parent)?;
     }
-    fs::write(file, bytes).map_err(|error| format!("{}: {error}", file.display()))
+    Ok(fs::write(file, bytes)?)
 }
 
 fn collect_archives(root: &Path, folder: &Path, archives: &mut Vec<ArchivePath>) {

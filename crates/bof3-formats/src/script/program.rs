@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! A script table read as the programs its records hold: one animation stream per record.
 //!
 //! `Actor_BeginScript` (`exe/slus_004_22@0x8014D6DC`) points work `+0x50` at a record of the table
@@ -17,9 +18,9 @@ use std::collections::BTreeMap;
 use crate::animation::{Animation, CELL_BYTES, Cell, JUMP, Step};
 use crate::error::{Error, Result};
 
-use super::{ScriptSection, ScriptTable};
+use super::{Section as TableSection, Table};
 
-/// The size of one directory word and of one table word, as [`ScriptTable`] reads them.
+/// The size of one directory word and of one table word, as [`Table`] reads them.
 const DIRECTORY_WORD: usize = 4;
 const TABLE_WORD: usize = 2;
 /// Bytes of the two counts that open a stream, of one step and of one frame-table word.
@@ -298,13 +299,13 @@ pub struct Program {
 impl Program {
     /// Reads an area, battle or magic-effect script table.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
-        Ok(Self::from_table(&ScriptTable::decode(bytes)?))
+        Ok(Self::from_table(&Table::decode(bytes)?))
     }
 
     /// The programs of a table read as sections and record bytes.
-    pub fn from_table(table: &ScriptTable) -> Self {
+    pub fn from_table(table: &Table) -> Self {
         let sections =
-            table.sections.iter().map(|section: &ScriptSection| Section { slots: section.slots.clone(), records: section.records.iter().map(|record| Record::decode(record)).collect() }).collect();
+            table.sections.iter().map(|section: &TableSection| Section { slots: section.slots.clone(), records: section.records.iter().map(|record| Record::decode(record)).collect() }).collect();
         Self { sections }
     }
 

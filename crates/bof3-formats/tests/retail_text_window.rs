@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The message window over every retail text table: the font decodes, every message lays out and renders, and
 //! the tables rebuild byte for byte.
 

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Integration tests for `bof3 migrate` (schema v1 to v2 `.zip` and `dev/`, with legacy `.pk4` input support).
 
 use std::collections::BTreeMap;
@@ -33,16 +33,7 @@ impl Drop for TempDir {
     }
 }
 
-fn crc32(data: &[u8]) -> u32 {
-    let mut crc = 0xFFFF_FFFFu32;
-    for &byte in data {
-        crc ^= u32::from(byte);
-        for _ in 0..8 {
-            crc = if crc & 1 != 0 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
-        }
-    }
-    !crc
-}
+use bof3_emi::stored_zip::crc32;
 
 fn write_test_zip(path: &Path, entries: &[(&str, &[u8])], deflate: bool) {
     let mut out = Vec::new();
@@ -242,20 +233,20 @@ fn check_and_diff_do_not_write_and_reject_invalid_inputs() {
     assert!(diff_out.contains("mod.toml"));
     assert!(!unused_out.exists());
 
-    let bad_schema = tmp.path().join("bad_schema.pk4");
-    write_test_zip(&bad_schema, &[("pack.toml", b"schema = 99\nid = \"bad\"\n")], false);
-    let bad_schema_res = Command::new(BIN).args(["migrate", bad_schema.to_str().unwrap(), "--check"]).output().expect("run bad schema");
-    assert!(!bad_schema_res.status.success());
-
-    let forbidden = tmp.path().join("forbidden.pk4");
-    write_test_zip(&forbidden, &[("mod.toml", b"schema = 1\nid = \"movie\"\n"), ("media/movies/opening-60fps.mpg", b"nope")], false);
-    let forbidden_res = Command::new(BIN).args(["migrate", forbidden.to_str().unwrap(), "--check"]).output().expect("run forbidden");
-    assert!(!forbidden_res.status.success());
-
-    let corrupt = tmp.path().join("corrupt.pk4");
-    fs::write(&corrupt, b"PK\x03\x04truncated").expect("write corrupt");
-    let corrupt_res = Command::new(BIN).args(["migrate", corrupt.to_str().unwrap(), "--check"]).output().expect("run corrupt");
-    assert!(!corrupt_res.status.success());
+    for (name, entries, raw) in [
+        ("bad_schema.pk4", Some([("pack.toml", b"schema = 99\nid = \"bad\"\n".as_slice())].as_slice()), None),
+        ("forbidden.pk4", Some([("mod.toml", b"schema = 1\nid = \"movie\"\n".as_slice()), ("media/movies/opening-60fps.mpg", b"nope".as_slice())].as_slice()), None),
+        ("corrupt.pk4", None, Some(b"PK\x03\x04truncated".as_slice())),
+    ] {
+        let path = tmp.path().join(name);
+        match (entries, raw) {
+            (Some(items), _) => write_test_zip(&path, items, false),
+            (_, Some(bytes)) => fs::write(&path, bytes).expect("write raw fixture"),
+            _ => unreachable!(),
+        }
+        let res = Command::new(BIN).args(["migrate", path.to_str().unwrap(), "--check"]).output().expect("run invalid check");
+        assert!(!res.status.success(), "{name} should fail --check");
+    }
 }
 
 #[test]

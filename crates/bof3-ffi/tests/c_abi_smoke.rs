@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Compiles and executes the strict C11 smoke test (`tests/c_smoke.c`) against both
 //! `cdylib` and `staticlib` outputs of `bof3-ffi`, checks C++11 header compatibility,
 //! and verifies Python `ctypes` can load and invoke the shared library.
@@ -8,7 +9,7 @@ use std::process::Command;
 
 use bof3_emi::fixtures::archive_at;
 use bof3_emi::{TYPE_SEP, TYPE_VAB_BODY, TYPE_VAB_HEADER, TYPE_VRAM};
-use bof3_formats::map::{Cell, ListRecord, MapBundle, MapCell, MapObject, TileQuad, TileRect};
+use bof3_formats::map::{Bundle, Cell, ListRecord, Object, RecordCell, TileQuad, TileRect};
 use bof3_formats::message::table as msg_table;
 use psx_formats::fixtures::{tiny_bank, tiny_sep};
 
@@ -33,7 +34,7 @@ fn synthetic_emi_archive() -> Vec<u8> {
     rects[0].push(TileRect { u: 1, v: 2, du: 3, dv: 4 });
     let mut quads: [Vec<TileQuad>; 4] = Default::default();
     quads[1].push(TileQuad { uvs: [[1, 2], [3, 4], [5, 6], [7, 8]] });
-    let map = MapBundle {
+    let map = Bundle {
         width: 2,
         height: 2,
         colour: [0x1234, 0x5678],
@@ -46,8 +47,8 @@ fn synthetic_emi_archive() -> Vec<u8> {
         quads,
         list_a: vec![ListRecord { opcode: 1, head: [2, 3], operands: vec![4] }],
         list_b: vec![ListRecord { opcode: 5, head: [6, 7], operands: vec![] }],
-        objects: vec![MapObject { tag: 0x1234, words: vec![0x5678] }],
-        cells_24: vec![MapCell { y: 1, x: 2, records: vec![ListRecord { opcode: 9, head: [0, 0], operands: vec![] }] }],
+        objects: vec![Object { tag: 0x1234, words: vec![0x5678] }],
+        cells_24: vec![RecordCell { y: 1, x: 2, records: vec![ListRecord { opcode: 9, head: [0, 0], operands: vec![] }] }],
         heights: Some(vec![1, 2, 3, 4]),
         reserved: [0, 0, 0, 0, 0],
     }

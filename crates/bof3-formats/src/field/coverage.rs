@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Field records on the US disc. A lossless layout alone does not establish a code's meaning.
 
 use std::collections::BTreeMap;
@@ -6,7 +7,7 @@ use serde::Serialize;
 
 use crate::cells::Grid;
 use crate::error::{Error, Result};
-use crate::map::{MapBundle, codes};
+use crate::map::{Bundle, codes};
 
 /// Counts by stored value. Draft readings have a reader but no matching implementation.
 #[derive(Debug, Default, Serialize)]
@@ -46,7 +47,7 @@ pub struct Terrain {
 
 impl Terrain {
     /// Counts a validated pair from the same area, excluding both tables' padding.
-    pub fn add(&mut self, map: &MapBundle, grid: &Grid) -> Result<()> {
+    pub fn add(&mut self, map: &Bundle, grid: &Grid) -> Result<()> {
         let battle = grid.cells(map.width, map.height)?;
         let count = battle.len();
         if map.cells.len() != count || map.codes.len() != count.next_multiple_of(4) || map.heights.as_ref().is_some_and(|table| table.len() != count) {
@@ -82,7 +83,7 @@ mod tests {
         let mut bytes = vec![0xFF; GRID_BYTES];
         bytes[..2].copy_from_slice(&[0xCD, 0x0F]);
         let grid = Grid::decode(&bytes).unwrap();
-        let mut map = MapBundle { width: 3, height: 1, cells: vec![Cell::default(); 3], codes: vec![0xA7, 0, 0x40, 0xFF], ..MapBundle::default() };
+        let mut map = Bundle { width: 3, height: 1, cells: vec![Cell::default(); 3], codes: vec![0xA7, 0, 0x40, 0xFF], ..Bundle::default() };
         let mut report = Terrain::default();
         report.add(&map, &grid).unwrap();
         assert_eq!(report.codes.known[&0xA7], 1);

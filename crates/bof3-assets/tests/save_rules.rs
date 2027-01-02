@@ -1,10 +1,11 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The save edit's tables read the same from an extracted disc and from a disc image, both synthetic.
 
 mod support;
 
 use bof3_assets::coverage::source::{Directory, Disc};
 use bof3_assets::tables::save_rules;
-use bof3_emi::{Payload, pack_payloads};
+use bof3_emi::pack::{self, Payload};
 use bof3_formats::characters::PAYLOAD_OFFSET;
 use bof3_formats::game_tables::{LEVEL_GROWTH, PAYLOAD_START};
 use bof3_formats::save::{LEVELS, RECORD_BYTES};
@@ -19,7 +20,7 @@ fn archives() -> [(&'static str, Vec<u8>); 2] {
     game[row..row + 8].copy_from_slice(&[0x2C, 0x01, 7, 3, 0x52, 0x14, 9, 0]);
     let mut start = vec![0u8; PAYLOAD_OFFSET + 8 * RECORD_BYTES];
     start[PAYLOAD_OFFSET + RECORD_BYTES + 6] = 4;
-    let pack = |payloads: &[&[u8]]| pack_payloads(1, &payloads.iter().map(|bytes| Payload { bytes, file_type: 1, ram_ptr: 0 }).collect::<Vec<_>>()).expect("the archive packs");
+    let pack = |payloads: &[&[u8]]| pack::payloads(1, &payloads.iter().map(|bytes| Payload { bytes, file_type: 1, ram_ptr: 0 }).collect::<Vec<_>>()).expect("the archive packs");
     let empty: &[u8] = &[0; 4];
     [("GAME.EMI", pack(&[&game])), ("START.EMI", pack(&[empty, empty, empty, empty, empty, empty, empty, empty, &start]))]
 }

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The exported faces against the retail font page: every atlas glyph is the cell the game draws for its byte.
 
 mod support;

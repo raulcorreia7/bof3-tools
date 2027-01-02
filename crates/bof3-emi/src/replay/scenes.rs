@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The default resident sets: which archives a scene has loaded, in order, and the palette steps
 //! between them.
 //!

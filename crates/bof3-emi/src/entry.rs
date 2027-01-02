@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Decoders applied to one entry of an EMI container on disk.
 //!
 //! The format modules in `psx-formats` work on bytes and know

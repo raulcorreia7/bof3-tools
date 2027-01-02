@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! A format module depends on the registry and the primitives, never on another format module
 //! (`docs/adr/0002-self-contained-formats.md`, rule 1).
 

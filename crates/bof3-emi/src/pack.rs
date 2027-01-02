@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Writing containers: byte-exact repacking of an extracted folder, a manifest
 //! or an explicit file list (`wiki: formats/emi#padding`).
 
@@ -8,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use crate::emi::{Archive, HEADER_SIZE, MAGIC, SECTOR_SIZE, TOC_ENTRY_SIZE, align_sector, ensure_parent};
 use crate::error::{Error, Result};
-use crate::manifest::manifest_entries;
+use crate::manifest::entries as manifest_entries;
 
 /// TOC padding value and the byte that fills the space between the TOC and the
 /// first payload in the US `Breath of Fire III (USA)` archives.
@@ -23,7 +24,7 @@ const UNKNOWN_TYPE: u16 = 255;
 
 /// One file to pack and the table fields it is stored under.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct PackEntry {
+pub struct Entry {
     pub path: PathBuf,
     pub file_type: u16,
     pub ram_ptr: u32,
@@ -38,7 +39,7 @@ pub struct Payload<'a> {
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct PackFolderOptions {
+pub struct FolderOptions {
     pub default_type: Option<u16>,
     pub include_patterns: Vec<String>,
     pub exclude_patterns: Vec<String>,
@@ -98,7 +99,7 @@ fn first_word(bytes: &[u8]) -> u32 {
 
 /// What a pack wrote.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct PackReport {
+pub struct Report {
     /// The entries in the container.
     pub entries: usize,
     /// The container's size in bytes.
@@ -106,14 +107,14 @@ pub struct PackReport {
 }
 
 /// Packs files into the container `output`: reads each file, packs the payloads, writes the container.
-pub fn pack(output: impl AsRef<Path>, inputs: &[PackEntry], archive_version: u32) -> Result<PackReport> {
+pub fn pack(output: impl AsRef<Path>, inputs: &[Entry], archive_version: u32) -> Result<Report> {
     table_end(inputs.len())?;
     let files = inputs.iter().map(|input| fs::read(&input.path)).collect::<std::io::Result<Vec<_>>>()?;
     let payloads: Vec<Payload> = inputs.iter().zip(&files).map(|(input, bytes)| Payload { bytes, file_type: input.file_type, ram_ptr: input.ram_ptr }).collect();
-    let packed = pack_payloads(archive_version, &payloads)?;
+    let packed = self::payloads(archive_version, &payloads)?;
     ensure_parent(output.as_ref())?;
     fs::write(output.as_ref(), &packed)?;
-    Ok(PackReport { entries: inputs.len(), bytes: packed.len() as u64 })
+    Ok(Report { entries: inputs.len(), bytes: packed.len() as u64 })
 }
 
 /// Rebuilds an EMI container from its own entries, with the entries named in `replace` swapped for new payloads.
@@ -162,31 +163,31 @@ pub fn rebuild_placed(container: &[u8], replace: &[(usize, &[u8])], placed: &[(u
         let ram_ptr = placed.iter().find(|(at, _)| *at == index).map_or(entry.ram_ptr, |(_, ram)| *ram);
         payloads.push(Payload { bytes, file_type: entry.file_type, ram_ptr });
     }
-    pack_payloads(archive.version(), &payloads)
+    self::payloads(archive.version(), &payloads)
 }
 
 /// Packs in-memory payloads into container bytes.
-pub fn pack_payloads(archive_version: u32, payloads: &[Payload<'_>]) -> Result<Vec<u8>> {
+pub fn payloads(archive_version: u32, payloads: &[Payload<'_>]) -> Result<Vec<u8>> {
     let mut out = Vec::new();
     write_archive(&mut out, archive_version, payloads)?;
     Ok(out)
 }
 
 /// Packs the entries `manifest_path` names, resolved against its own folder.
-pub fn pack_manifest(output: impl AsRef<Path>, manifest_path: impl AsRef<Path>) -> Result<PackReport> {
+pub fn manifest(output: impl AsRef<Path>, manifest_path: impl AsRef<Path>) -> Result<Report> {
     let manifest_path = manifest_path.as_ref();
     let root = manifest_path.parent().unwrap_or(Path::new("."));
-    pack_manifest_from(output, root, manifest_path)
+    manifest_from(output, root, manifest_path)
 }
 
 /// Packs the entries `manifest_path` names, resolved against `folder`.
-pub fn pack_manifest_from(output: impl AsRef<Path>, folder: impl AsRef<Path>, manifest_path: impl AsRef<Path>) -> Result<PackReport> {
+pub fn manifest_from(output: impl AsRef<Path>, folder: impl AsRef<Path>, manifest_path: impl AsRef<Path>) -> Result<Report> {
     let (inputs, archive_version) = manifest_entries(folder, manifest_path)?;
     pack(output, &inputs, archive_version)
 }
 
 /// Packs the regular files of `folder` in name order, typed by extension.
-pub fn pack_folder(output: impl AsRef<Path>, folder: impl AsRef<Path>, options: &PackFolderOptions) -> Result<PackReport> {
+pub fn folder(output: impl AsRef<Path>, folder: impl AsRef<Path>, options: &FolderOptions) -> Result<Report> {
     let mut inputs = Vec::new();
     for entry in fs::read_dir(folder.as_ref())? {
         let entry = entry?;
@@ -202,7 +203,7 @@ pub fn pack_folder(output: impl AsRef<Path>, folder: impl AsRef<Path>, options: 
             continue;
         }
         let guessed = guess_type(entry.path());
-        inputs.push(PackEntry { path: entry.path(), file_type: guessed.or(options.default_type).unwrap_or(UNKNOWN_TYPE), ram_ptr: 0 });
+        inputs.push(Entry { path: entry.path(), file_type: guessed.or(options.default_type).unwrap_or(UNKNOWN_TYPE), ram_ptr: 0 });
     }
     inputs.sort_by(|left, right| left.path.cmp(&right.path));
     pack(output, &inputs, 0)

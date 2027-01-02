@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Draws a field scene as the PlayStation GPU draws its primitives, into an RGBA frame that any
 //! window toolkit can show.
 //!

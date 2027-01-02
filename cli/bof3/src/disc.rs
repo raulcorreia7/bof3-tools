@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 use std::env;
 use std::path::{Path, PathBuf};
 
@@ -89,7 +89,7 @@ const VOLUME_IDENTIFIER: &str = "BOF3 SYNTHETIC";
 const ARCHIVE_EXTENSION: &str = "EMI";
 const MANIFEST_NAME: &str = "emi.json";
 
-pub(crate) fn run(cli: DiscCli) -> Result<i32, String> {
+pub(crate) fn run(cli: DiscCli) -> crate::error::Result<i32> {
     let Some(command) = cli.command else {
         let _ = DiscCli::command().print_help();
         println!();
@@ -104,15 +104,15 @@ pub(crate) fn run(cli: DiscCli) -> Result<i32, String> {
     }
 }
 
-fn extract(options: ExtractArgs) -> Result<i32, String> {
-    let current = env::current_dir().map_err(|error| error.to_string())?;
+fn extract(options: ExtractArgs) -> crate::error::Result<i32> {
+    let current = env::current_dir()?;
     let input = match options.input {
         Some(path) => path,
         None => find_disc_image(&current).map_err(|error| {
-            format!(
+            crate::error::Error::Invalid(format!(
                 "extract has no disc image: pass -i IMAGE.cue or put one in inputs/external ({error}); \
                  run `bof3 disc extract --help`"
-            )
+            ))
         })?,
     };
     let output = options.output.unwrap_or_else(|| current.join("build/extracted"));
@@ -129,15 +129,16 @@ fn file_stem(path: &Path) -> &str {
     path.file_stem().and_then(|value| value.to_str()).unwrap_or("disc")
 }
 
-fn rebuild(options: DirOutputArgs) -> Result<i32, String> {
-    psx_cd::rebuild::iso_with_labels(&options.input, &options.output, psx_cd::rebuild::VolumeLabels { system: SYSTEM_IDENTIFIER, volume: VOLUME_IDENTIFIER }).map_err(display_error(&options.input))?;
+fn rebuild(options: DirOutputArgs) -> crate::error::Result<i32> {
+    psx_cd::rebuild::iso_with_labels(&options.input, &options.output, psx_cd::rebuild::VolumeLabels { system: SYSTEM_IDENTIFIER, volume: VOLUME_IDENTIFIER })
+        .map_err(|error| crate::error::Error::Invalid(format!("{}: {error}", options.input.display())))?;
     if !options.quiet {
         eprintln!("wrote synthetic ISO: {}", options.output.display());
     }
     Ok(EXIT_OK)
 }
 
-fn lba_json(options: LbaJsonArgs) -> Result<i32, String> {
+fn lba_json(options: LbaJsonArgs) -> crate::error::Result<i32> {
     let entries = open_walk_extract(&options.input, &options.extract, &options.project)?;
     metadata::write_lba_json_with(
         &options.output,
@@ -145,28 +146,27 @@ fn lba_json(options: LbaJsonArgs) -> Result<i32, String> {
         options.raw_root.as_deref().unwrap_or(Path::new("processed/emi_raw")),
         &options.extract,
         metadata::ArchiveNaming { extension: Some(ARCHIVE_EXTENSION), manifest: MANIFEST_NAME },
-    )
-    .map_err(|error| error.to_string())?;
+    )?;
     if !options.quiet {
         eprintln!("wrote LBA JSON: {}", options.output.display());
     }
     Ok(EXIT_OK)
 }
 
-fn checksum_cmd(options: DirOutputArgs) -> Result<i32, String> {
-    let current = env::current_dir().map_err(|error| error.to_string())?;
-    let records = checksum::scan(&options.input, &current).map_err(|error| error.to_string())?;
-    checksum::write(&options.output, &records).map_err(|error| error.to_string())?;
+fn checksum_cmd(options: DirOutputArgs) -> crate::error::Result<i32> {
+    let current = env::current_dir()?;
+    let records = checksum::scan(&options.input, &current)?;
+    checksum::write(&options.output, &records)?;
     if !options.quiet {
         eprintln!("wrote disk checksums: {}", options.output.display());
     }
     Ok(EXIT_OK)
 }
 
-fn verify(options: DirOutputArgs) -> Result<i32, String> {
-    let current = env::current_dir().map_err(|error| error.to_string())?;
-    let expected = checksum::read(&options.output).map_err(|error| error.to_string())?;
-    let mismatches = checksum::verify(&options.input, &current, &expected).map_err(|error| error.to_string())?;
+fn verify(options: DirOutputArgs) -> crate::error::Result<i32> {
+    let current = env::current_dir()?;
+    let expected = checksum::read(&options.output)?;
+    let mismatches = checksum::verify(&options.input, &current, &expected)?;
     if !mismatches.is_empty() {
         for mismatch in &mismatches {
             eprintln!("{mismatch}");
@@ -180,18 +180,14 @@ fn verify(options: DirOutputArgs) -> Result<i32, String> {
     Ok(EXIT_OK)
 }
 
-fn display_error(path: &Path) -> impl FnOnce(psx_cd::Error) -> String + '_ {
-    move |error| format!("{}: {error}", path.display())
-}
-
 /// Extracts every file of `input` into `output` and writes the project XML beside them; returns the file count.
 #[cfg(feature = "assets")]
-pub(crate) fn extract_image(input: &Path, output: &Path) -> Result<usize, String> {
+pub(crate) fn extract_image(input: &Path, output: &Path) -> crate::error::Result<usize> {
     let project = output.join(format!("{}.xml", file_stem(input)));
     let entries = open_walk_extract(input, output, &project)?;
     Ok(entries.iter().filter(|value| !value.is_directory).count())
 }
 
-fn open_walk_extract(input: &Path, output: &Path, project: &Path) -> Result<Vec<Entry>, String> {
-    bof3_emi::disc::extract(input, output, project).map_err(|error| error.to_string())
+fn open_walk_extract(input: &Path, output: &Path, project: &Path) -> crate::error::Result<Vec<Entry>> {
+    Ok(bof3_emi::disc::extract(input, output, project)?)
 }

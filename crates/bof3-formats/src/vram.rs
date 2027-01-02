@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The VRAM texture upload (entry type 3): rectangles of 16-bit words the loader copies into the
 //! frame buffer (`wiki: formats/graphics#chunk-layout`).
 
@@ -28,8 +29,8 @@ pub static UPLOAD: Description = Description {
 };
 
 /// Decodes the upload and encodes it again; `Err` names the first difference.
-fn round_trip(entry: &Entry, payload: &[u8]) -> Result<(), String> {
-    let rectangles = vram::decode(payload, upload::descriptor(entry.ram_ptr)).map_err(|error| error.to_string())?;
+fn round_trip(entry: &Entry, payload: &[u8]) -> crate::error::Result<()> {
+    let rectangles = vram::decode(payload, upload::descriptor(entry.ram_ptr)).map_err(|error| crate::error::Error::RoundTrip(error.to_string()))?;
     difference(&vram::encode(&rectangles), payload)
 }
 
@@ -61,7 +62,7 @@ fn open(site: &Site<'_>) -> Extras {
 /// The 16 bpp PNG view of the upload.
 fn derive(load_arg: u32, payload: &[u8]) -> Result<Vec<Derived>> {
     let image = vram::upload_image(payload, upload::descriptor(load_arg))?;
-    let data = psx_formats::gfx::png::rgba_png(image.width, image.height, &image.rgba);
+    let data = psx_formats::gfx::png::rgba(image.width, image.height, &image.rgba);
     Ok(vec![Derived { role: "png", extension: "png", data }])
 }
 
@@ -301,7 +302,7 @@ pub fn indexed_images(load_arg: u32, payload: &[u8], rows: &[RowUse]) -> Result<
 /// its load argument.
 pub fn texture_view_png(load_arg: u32, payload: &[u8]) -> Result<Vec<u8>> {
     let image = vram::upload_image(payload, upload::descriptor(load_arg))?;
-    Ok(png::rgba_png(image.width, image.height, &image.rgba))
+    Ok(png::rgba(image.width, image.height, &image.rgba))
 }
 
 /// The indexed PNG of a texture upload drawn with one palette row: `bits` is 4 or 8, and `palette` holds
@@ -319,7 +320,7 @@ pub fn texture_row_png(load_arg: u32, payload: &[u8], bits: u32, palette: &[u16]
     let indices = texel_indices(&grid.words, depth);
     let colors: Vec<[u8; 4]> = palette.iter().map(|&word| clut::word_to_view(word)).collect();
     let width = grid.width * depth.texels_per_word();
-    Ok(png::indexed_png(width as u32, grid.height as u32, bits as u8, &colors, &indices))
+    Ok(png::indexed(width as u32, grid.height as u32, bits as u8, &colors, &indices))
 }
 
 /// One indexed PNG per palette row: the upload's texels at the row's depth, in the row's colors.
@@ -329,7 +330,7 @@ pub fn indexed_rows(load_arg: u32, payload: &[u8], rows: &[RowUse]) -> Result<Ve
         .map(|image| {
             let tag = format!(".clut-{}-{}", image.clut.x, image.clut.y);
             let tim = rows.iter().find(|row| row.clut == image.clut && row.depth == image.depth).and_then(|row| texture_tim(load_arg, payload, row).ok());
-            RowFile { tag, data: png::indexed_png(image.width as u32, image.height as u32, image.depth.bits() as u8, &image.colors, &image.indices), evidence: image.evidence, tim }
+            RowFile { tag, data: png::indexed(image.width as u32, image.height as u32, image.depth.bits() as u8, &image.colors, &image.indices), evidence: image.evidence, tim }
         })
         .collect())
 }

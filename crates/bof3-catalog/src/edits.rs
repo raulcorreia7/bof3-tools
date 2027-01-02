@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The edit store: the payloads and load arguments a project changes, kept in memory over the disc's
 //! archives, with undo steps and the plan that rebuilds each edited archive.
 
@@ -5,7 +6,8 @@ use std::collections::BTreeMap;
 
 use bof3_emi::{Archive, Entry};
 
-use crate::archive::{ArchivePath, Key, Loaded};
+use crate::archive::{Key, Loaded, Path};
+use crate::error::{Error, Result};
 
 /// What a change touched, and its state before the step (`None` when the entry had no edit).
 enum Before {
@@ -52,7 +54,7 @@ impl Edits {
         self.edits.contains_key(key) || self.loads.contains_key(key)
     }
 
-    pub fn archive_is_edited(&self, path: &ArchivePath) -> bool {
+    pub fn archive_is_edited(&self, path: &Path) -> bool {
         self.edits.keys().chain(self.loads.keys()).any(|(archive, _)| archive == path)
     }
 
@@ -220,23 +222,23 @@ impl Edits {
 
     /// The bytes of an archive as the project has it now: the disc's archive rebuilt with the archive's
     /// edits, or the disc's bytes when it has none.
-    pub fn current_archive(&self, loaded: &Loaded) -> Result<Vec<u8>, String> {
+    pub fn current_archive(&self, loaded: &Loaded) -> Result<Vec<u8>> {
         let replace: Vec<(usize, &[u8])> = self.edits.iter().filter(|((archive, _), _)| *archive == loaded.path).map(|((_, index), bytes)| (*index, bytes.as_slice())).collect();
         let placed = self.placed(&loaded.path);
         if replace.is_empty() && placed.is_empty() {
             return Ok(loaded.bytes.to_vec());
         }
-        bof3_emi::pack::rebuild_placed(&loaded.bytes, &replace, &placed).map_err(|error| format!("{}: {error}", loaded.path.0))
+        bof3_emi::pack::rebuild_placed(&loaded.bytes, &replace, &placed).map_err(|source| Error::Archive { archive: loaded.path.0.clone(), source })
     }
 
     /// The load arguments the project changes in an archive, by entry.
-    fn placed(&self, path: &ArchivePath) -> Vec<(usize, u32)> {
+    fn placed(&self, path: &Path) -> Vec<(usize, u32)> {
         self.loads.iter().filter(|((archive, _), _)| archive == path).map(|((_, index), load)| (*index, *load)).collect()
     }
 
     /// What rebuilds each edited archive: one plan per archive with a payload or a placement edit.
     pub fn plan(&self) -> Vec<RebuildPlan> {
-        let mut by_archive: BTreeMap<ArchivePath, Vec<(usize, Vec<u8>)>> = BTreeMap::new();
+        let mut by_archive: BTreeMap<Path, Vec<(usize, Vec<u8>)>> = BTreeMap::new();
         for ((archive, index), bytes) in &self.edits {
             by_archive.entry(archive.clone()).or_default().push((*index, bytes.clone()));
         }
@@ -287,7 +289,7 @@ fn replace_entry<T>(map: &mut BTreeMap<Key, T>, revision: &mut u64, key: &Key, n
 
 /// One edited archive and what it takes to rebuild it: the replaced payloads and the placed load arguments.
 pub struct RebuildPlan {
-    pub archive: ArchivePath,
+    pub archive: Path,
     replace: Vec<(usize, Vec<u8>)>,
     placed: Vec<(usize, u32)>,
 }
@@ -295,30 +297,30 @@ pub struct RebuildPlan {
 impl RebuildPlan {
     /// Rebuilds `loaded` with the edits, and checks that the result reads back with the edited payloads
     /// and the disc's other payloads.
-    pub fn rebuild(&self, loaded: &Loaded) -> Result<Vec<u8>, String> {
+    pub fn rebuild(&self, loaded: &Loaded) -> Result<Vec<u8>> {
         let replace: Vec<(usize, &[u8])> = self.replace.iter().map(|(index, bytes)| (*index, bytes.as_slice())).collect();
-        let rebuilt = bof3_emi::pack::rebuild_placed(&loaded.bytes, &replace, &self.placed).map_err(|error| format!("{}: {error}", self.archive.0))?;
-        verify(loaded, &rebuilt, &replace, &self.placed).map_err(|error| format!("{}: {error}", self.archive.0))?;
+        let rebuilt = bof3_emi::pack::rebuild_placed(&loaded.bytes, &replace, &self.placed).map_err(|source| Error::Archive { archive: self.archive.0.clone(), source })?;
+        verify(loaded, &rebuilt, &replace, &self.placed).map_err(|error| Error::Verify(format!("{}: {error}", self.archive.0)))?;
         Ok(rebuilt)
     }
 }
 
 /// Checks a rebuilt archive: same entries, the replaced payloads where they were replaced, the disc's
 /// payloads everywhere else, and the placed load arguments where they were placed.
-fn verify(loaded: &Loaded, rebuilt: &[u8], replace: &[(usize, &[u8])], placed: &[(usize, u32)]) -> Result<(), String> {
-    let archive = Archive::parse(rebuilt).map_err(|error| format!("rebuilt archive does not parse: {error}"))?;
+fn verify(loaded: &Loaded, rebuilt: &[u8], replace: &[(usize, &[u8])], placed: &[(usize, u32)]) -> Result<()> {
+    let archive = Archive::parse(rebuilt).map_err(|error| Error::Verify(format!("rebuilt archive does not parse: {error}")))?;
     if archive.entries().len() != loaded.entries().len() {
-        return Err("rebuilt archive has a different entry count".into());
+        return Err(Error::Verify("rebuilt archive has a different entry count".into()));
     }
     for index in 0..loaded.entries().len() {
         let expected = replace.iter().find(|(at, _)| *at == index).map_or(loaded.original(index), |(_, bytes)| bytes);
-        let actual = archive.payload(rebuilt, index).map_err(|error| error.to_string())?;
+        let actual = archive.payload(rebuilt, index).map_err(|error| Error::Verify(error.to_string()))?;
         if actual != expected {
-            return Err(format!("entry {index} reads back different bytes"));
+            return Err(Error::Verify(format!("entry {index} reads back different bytes")));
         }
         let load = placed.iter().find(|(at, _)| *at == index).map_or(loaded.entries()[index].ram_ptr, |(_, load)| *load);
         if archive.entries()[index].ram_ptr != load {
-            return Err(format!("entry {index} reads back a different load argument"));
+            return Err(Error::Verify(format!("entry {index} reads back a different load argument")));
         }
     }
     Ok(())

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The area message table (`0x80010000`): the strings a scene shows (`wiki: formats/area`).
 
 pub mod po;
@@ -25,7 +26,7 @@ pub static TABLE: Description = Description {
     asset_type: "area-message",
 };
 
-fn round_trip(_: &bof3_emi::Entry, payload: &[u8]) -> Result<(), String> {
-    let encoded = crate::text::offsets::rebuild(payload, Form::Dialogue).map_err(|error| error.to_string())?;
+fn round_trip(_: &bof3_emi::Entry, payload: &[u8]) -> crate::error::Result<()> {
+    let encoded = crate::text::offsets::rebuild(payload, Form::Dialogue).map_err(|error| crate::error::Error::RoundTrip(error.to_string()))?;
     crate::identity::difference(&encoded, payload)
 }

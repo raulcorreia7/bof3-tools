@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The OpenGL ES 3.0 renderer: an offscreen EGL context, a framebuffer object of the frame's size,
 //! and the GPU's texel rules in a fragment shader. The frame is read back into memory, so the
 //! window toolkit shows it like any image.
@@ -110,7 +111,7 @@ void main() {
 
 /// Why the OpenGL ES backend does not open or draw.
 #[derive(Debug)]
-pub enum GlesError {
+pub enum Error {
     /// An EGL call failed: what it was doing and EGL's reason.
     Egl(&'static str, String),
     /// EGL has no display.
@@ -129,7 +130,7 @@ pub enum GlesError {
     Incomplete,
 }
 
-impl std::fmt::Display for GlesError {
+impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Egl(what, reason) => write!(f, "{what}: {reason}"),
@@ -144,9 +145,9 @@ impl std::fmt::Display for GlesError {
     }
 }
 
-impl std::error::Error for GlesError {}
+impl std::error::Error for Error {}
 
-impl From<String> for GlesError {
+impl From<String> for Error {
     fn from(reason: String) -> Self {
         Self::Object(reason)
     }
@@ -170,21 +171,21 @@ pub struct Gles {
 
 impl Gles {
     /// Opens an offscreen OpenGL ES 3.0 context.
-    pub fn new() -> Result<Self, GlesError> {
+    pub fn new() -> Result<Self, Error> {
         // SAFETY: the library is the platform's EGL, loaded by name; its entry points are the EGL 1.5
         // functions the binding declares.
-        let egl = unsafe { load() }.map_err(|error| GlesError::Egl("EGL is not available", error.to_string()))?;
+        let egl = unsafe { load() }.map_err(|error| Error::Egl("EGL is not available", error.to_string()))?;
         let display = open_display(&egl)?;
-        egl.initialize(display).map_err(|error| GlesError::Egl("EGL does not initialize", error.to_string()))?;
-        egl.bind_api(egl::OPENGL_ES_API).map_err(|error| GlesError::Egl("EGL has no OpenGL ES", error.to_string()))?;
+        egl.initialize(display).map_err(|error| Error::Egl("EGL does not initialize", error.to_string()))?;
+        egl.bind_api(egl::OPENGL_ES_API).map_err(|error| Error::Egl("EGL has no OpenGL ES", error.to_string()))?;
         let attributes = [egl::RENDERABLE_TYPE, egl::OPENGL_ES3_BIT, egl::SURFACE_TYPE, egl::PBUFFER_BIT, egl::NONE];
-        let config = egl.choose_first_config(display, &attributes).map_err(|error| GlesError::Egl("EGL has no configuration", error.to_string()))?.ok_or(GlesError::NoConfig)?;
-        let context = egl.create_context(display, config, None, &[egl::CONTEXT_MAJOR_VERSION, 3, egl::NONE]).map_err(|error| GlesError::Egl("EGL makes no OpenGL ES 3 context", error.to_string()))?;
+        let config = egl.choose_first_config(display, &attributes).map_err(|error| Error::Egl("EGL has no configuration", error.to_string()))?.ok_or(Error::NoConfig)?;
+        let context = egl.create_context(display, config, None, &[egl::CONTEXT_MAJOR_VERSION, 3, egl::NONE]).map_err(|error| Error::Egl("EGL makes no OpenGL ES 3 context", error.to_string()))?;
         let surface = if egl.make_current(display, None, None, Some(context)).is_ok() {
             None
         } else {
-            let surface = egl.create_pbuffer_surface(display, config, &[egl::WIDTH, 16, egl::HEIGHT, 16, egl::NONE]).map_err(|error| GlesError::Egl("EGL makes no pbuffer", error.to_string()))?;
-            egl.make_current(display, Some(surface), Some(surface), Some(context)).map_err(|error| GlesError::Egl("EGL cannot make the context current", error.to_string()))?;
+            let surface = egl.create_pbuffer_surface(display, config, &[egl::WIDTH, 16, egl::HEIGHT, 16, egl::NONE]).map_err(|error| Error::Egl("EGL makes no pbuffer", error.to_string()))?;
+            egl.make_current(display, Some(surface), Some(surface), Some(context)).map_err(|error| Error::Egl("EGL cannot make the context current", error.to_string()))?;
             Some(surface)
         };
         // SAFETY: the context is current on this thread, and every name resolves through EGL.
@@ -204,7 +205,7 @@ impl Gles {
         }
     }
 
-    unsafe fn build_objects(gl: &glow::Context) -> Result<(glow::Program, glow::Texture, glow::Buffer, glow::VertexArray), GlesError> {
+    unsafe fn build_objects(gl: &glow::Context) -> Result<(glow::Program, glow::Texture, glow::Buffer, glow::VertexArray), Error> {
         // SAFETY: the caller made the context current.
         unsafe {
             let program = compile_program(gl)?;
@@ -212,7 +213,7 @@ impl Gles {
                 Ok(texture) => texture,
                 Err(reason) => {
                     gl.delete_program(program);
-                    return Err(GlesError::Object(reason));
+                    return Err(Error::Object(reason));
                 }
             };
             gl.bind_texture(glow::TEXTURE_2D, Some(vram));
@@ -226,7 +227,7 @@ impl Gles {
                 Err(reason) => {
                     gl.delete_texture(vram);
                     gl.delete_program(program);
-                    return Err(GlesError::Object(reason));
+                    return Err(Error::Object(reason));
                 }
             };
             let array = match gl.create_vertex_array() {
@@ -235,7 +236,7 @@ impl Gles {
                     gl.delete_buffer(buffer);
                     gl.delete_texture(vram);
                     gl.delete_program(program);
-                    return Err(GlesError::Object(reason));
+                    return Err(Error::Object(reason));
                 }
             };
             gl.bind_vertex_array(Some(array));
@@ -252,13 +253,13 @@ impl Gles {
     }
 
     /// Draws `scene` through `camera` into a `width` x `height` frame.
-    pub fn draw(&mut self, scene: &Scene, camera: &Camera, width: usize, height: usize) -> Result<Frame, GlesError> {
-        self.egl.make_current(self.display, self.surface, self.surface, Some(self.context)).map_err(|error| GlesError::Egl("EGL cannot make the context current", error.to_string()))?;
+    pub fn draw(&mut self, scene: &Scene, camera: &Camera, width: usize, height: usize) -> Result<Frame, Error> {
+        self.egl.make_current(self.display, self.surface, self.surface, Some(self.context)).map_err(|error| Error::Egl("EGL cannot make the context current", error.to_string()))?;
         // SAFETY: the context is current, and every object used was made in it.
         unsafe { self.draw_current(scene, camera, width.max(1), height.max(1)) }
     }
 
-    unsafe fn draw_current(&mut self, scene: &Scene, camera: &Camera, width: usize, height: usize) -> Result<Frame, GlesError> {
+    unsafe fn draw_current(&mut self, scene: &Scene, camera: &Camera, width: usize, height: usize) -> Result<Frame, Error> {
         // SAFETY: the caller made the context current.
         unsafe {
             let gl = Arc::clone(&self.gl);
@@ -341,7 +342,7 @@ impl Gles {
             }
             let error = gl.get_error();
             if error != glow::NO_ERROR {
-                return Err(GlesError::Gl(error));
+                return Err(Error::Gl(error));
             }
             // OpenGL's first row is the bottom one.
             let row = width * 4;
@@ -357,7 +358,7 @@ impl Gles {
     }
 
     /// Makes the framebuffer object of the frame's size current.
-    unsafe fn bind_target(&mut self, width: usize, height: usize) -> Result<(), GlesError> {
+    unsafe fn bind_target(&mut self, width: usize, height: usize) -> Result<(), Error> {
         // SAFETY: the caller made the context current.
         unsafe {
             let gl = &self.gl;
@@ -379,7 +380,7 @@ impl Gles {
                 Err(reason) => {
                     gl.bind_framebuffer(glow::FRAMEBUFFER, None);
                     gl.delete_framebuffer(framebuffer);
-                    return Err(GlesError::Object(reason));
+                    return Err(Error::Object(reason));
                 }
             };
             gl.bind_renderbuffer(glow::RENDERBUFFER, Some(colour));
@@ -391,7 +392,7 @@ impl Gles {
                     gl.bind_framebuffer(glow::FRAMEBUFFER, None);
                     gl.delete_renderbuffer(colour);
                     gl.delete_framebuffer(framebuffer);
-                    return Err(GlesError::Object(reason));
+                    return Err(Error::Object(reason));
                 }
             };
             gl.bind_renderbuffer(glow::RENDERBUFFER, Some(depth));
@@ -402,7 +403,7 @@ impl Gles {
                 gl.delete_renderbuffer(depth);
                 gl.delete_renderbuffer(colour);
                 gl.delete_framebuffer(framebuffer);
-                return Err(GlesError::Incomplete);
+                return Err(Error::Incomplete);
             }
             self.target = Some((width, height, framebuffer, colour, depth));
             Ok(())
@@ -410,7 +411,7 @@ impl Gles {
     }
 
     /// One texture per scene image, for this frame.
-    unsafe fn upload_images(&self, scene: &Scene) -> Result<Vec<glow::Texture>, GlesError> {
+    unsafe fn upload_images(&self, scene: &Scene) -> Result<Vec<glow::Texture>, Error> {
         // SAFETY: the caller made the context current.
         unsafe {
             let gl = &self.gl;
@@ -422,7 +423,7 @@ impl Gles {
                         for uploaded in textures {
                             gl.delete_texture(uploaded);
                         }
-                        return Err(GlesError::Object(reason));
+                        return Err(Error::Object(reason));
                     }
                 };
                 gl.bind_texture(glow::TEXTURE_2D, Some(texture));
@@ -495,7 +496,7 @@ impl Drop for Gles {
 }
 
 /// Compiles and links the shader program, deleting the intermediate shader objects on every path.
-unsafe fn compile_program(gl: &glow::Context) -> Result<glow::Program, GlesError> {
+unsafe fn compile_program(gl: &glow::Context) -> Result<glow::Program, Error> {
     // SAFETY: the caller made the context current.
     unsafe {
         let program = gl.create_program()?;
@@ -509,7 +510,7 @@ unsafe fn compile_program(gl: &glow::Context) -> Result<glow::Program, GlesError
                         gl.delete_shader(attached);
                     }
                     gl.delete_program(program);
-                    return Err(GlesError::Object(reason));
+                    return Err(Error::Object(reason));
                 }
             };
             gl.shader_source(shader, source);
@@ -522,7 +523,7 @@ unsafe fn compile_program(gl: &glow::Context) -> Result<glow::Program, GlesError
                     gl.delete_shader(attached);
                 }
                 gl.delete_program(program);
-                return Err(GlesError::Shader(log));
+                return Err(Error::Shader(log));
             }
             gl.attach_shader(program, shader);
             shaders.push(shader);
@@ -539,14 +540,14 @@ unsafe fn compile_program(gl: &glow::Context) -> Result<glow::Program, GlesError
         if !linked {
             let log = gl.get_program_info_log(program);
             gl.delete_program(program);
-            return Err(GlesError::Link(log));
+            return Err(Error::Link(log));
         }
         Ok(program)
     }
 }
 
 /// Loads the platform's EGL library.
-unsafe fn load() -> Result<egl::DynamicInstance<egl::EGL1_5>, GlesError> {
+unsafe fn load() -> Result<egl::DynamicInstance<egl::EGL1_5>, Error> {
     let names: &[&str] = if cfg!(windows) { &["libEGL.dll"] } else { &["libEGL.so.1", "libEGL.so"] };
     let mut last = String::from("no library name");
     for name in names {
@@ -556,11 +557,11 @@ unsafe fn load() -> Result<egl::DynamicInstance<egl::EGL1_5>, GlesError> {
             Err(error) => last = format!("{name}: {error}"),
         }
     }
-    Err(GlesError::Egl("EGL is not available", last))
+    Err(Error::Egl("EGL is not available", last))
 }
 
 /// Mesa's surfaceless display when the platform offers it, else the default display.
-fn open_display(egl: &egl::DynamicInstance<egl::EGL1_5>) -> Result<egl::Display, GlesError> {
+fn open_display(egl: &egl::DynamicInstance<egl::EGL1_5>) -> Result<egl::Display, Error> {
     let extensions = egl.query_string(None, egl::EXTENSIONS).map(|text| text.to_string_lossy().into_owned());
     if extensions.is_ok_and(|text| text.contains("EGL_MESA_platform_surfaceless")) {
         // SAFETY: the surfaceless platform takes no native display.
@@ -569,7 +570,7 @@ fn open_display(egl: &egl::DynamicInstance<egl::EGL1_5>) -> Result<egl::Display,
         }
     }
     // SAFETY: the default display needs no native handle.
-    unsafe { egl.get_display(egl::DEFAULT_DISPLAY) }.ok_or(GlesError::NoDisplay)
+    unsafe { egl.get_display(egl::DEFAULT_DISPLAY) }.ok_or(Error::NoDisplay)
 }
 
 /// Sets the blend equation of the GPU's semi-transparency mode (psx-spx, "GPU Texpage Attribute").

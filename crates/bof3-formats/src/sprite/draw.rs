@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! A sprite frame drawn as the field draws it: the sheet and palette staged into the VRAM model where
 //! the field reader puts them, then each cell's texels fetched back through the texture page and CLUT
 //! the draw sets.
@@ -36,9 +37,9 @@ use crate::error::{Error, Result};
 use bof3_emi::replay::{Rect, Vram, WriteType, Writer};
 use bof3_emi::texture::ARENA_VRAM_ROW;
 
-/// The address of `g_SpriteSizes` (`exe/slus_004_22@0x8017F53C`): one width and height per shape.
+/// The address of `g_Sizes` (`exe/slus_004_22@0x8017F53C`): one width and height per shape.
 pub const SPRITE_SIZES: u32 = 0x8017_F53C;
-/// Shapes in `g_SpriteSizes`.
+/// Shapes in `g_Sizes`.
 pub const SHAPES: usize = 16;
 /// The PS-X EXE magic, the header word that holds the text address, and where the text starts.
 const EXE_MAGIC: &[u8; 8] = b"PS-X EXE";
@@ -81,13 +82,13 @@ const FIELD_FLAGS: u8 = 1;
 /// The colour word the GPU never draws.
 pub const TRANSPARENT: u16 = 0;
 
-/// `g_SpriteSizes`: the width and height of each cell shape, in texels.
+/// `g_Sizes`: the width and height of each cell shape, in texels.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct SpriteSizes {
+pub struct Sizes {
     rows: [[u8; 2]; SHAPES],
 }
 
-impl SpriteSizes {
+impl Sizes {
     /// The table from its rows.
     pub fn from_rows(rows: [[u8; 2]; SHAPES]) -> Self {
         Self { rows }
@@ -356,7 +357,7 @@ impl Bounds {
 }
 
 /// Where a cell lands on screen: its rectangle and whether its texels run right to left.
-pub fn cell_rect(cell: Cell, sizes: &SpriteSizes, mirror: bool) -> (Bounds, bool) {
+pub fn cell_rect(cell: Cell, sizes: &Sizes, mirror: bool) -> (Bounds, bool) {
     let (width, height) = sizes.size(cell);
     let (width, height) = (width as i32, height as i32);
     let left = if mirror { -i32::from(cell.x) - width } else { i32::from(cell.x) };
@@ -366,12 +367,12 @@ pub fn cell_rect(cell: Cell, sizes: &SpriteSizes, mirror: bool) -> (Bounds, bool
 }
 
 /// The rectangle around a frame's cells, when it has any.
-pub fn frame_bounds(frame: &Frame, sizes: &SpriteSizes, mirror: bool) -> Option<Bounds> {
+pub fn frame_bounds(frame: &Frame, sizes: &Sizes, mirror: bool) -> Option<Bounds> {
     frame.cells.iter().map(|&cell| cell_rect(cell, sizes, mirror).0).reduce(Bounds::union)
 }
 
 /// The rectangle around every frame of `animation`.
-pub fn animation_bounds(animation: &Animation, sizes: &SpriteSizes, mirror: bool) -> Option<Bounds> {
+pub fn animation_bounds(animation: &Animation, sizes: &Sizes, mirror: bool) -> Option<Bounds> {
     animation.frames.iter().filter_map(|frame| frame_bounds(frame, sizes, mirror)).reduce(Bounds::union)
 }
 
@@ -410,7 +411,7 @@ impl Composite {
 }
 
 /// `frame` drawn from `stage` in cell order, over `bounds`.
-pub fn compose(stage: &Stage, frame: &Frame, sizes: &SpriteSizes, mirror: bool, bounds: Bounds) -> Composite {
+pub fn compose(stage: &Stage, frame: &Frame, sizes: &Sizes, mirror: bool, bounds: Bounds) -> Composite {
     let (width, height) = (bounds.width(), bounds.height());
     let mut pixels: Vec<Option<Pixel>> = vec![None; width * height];
     let mut outside = 0;
@@ -446,14 +447,14 @@ pub(crate) mod tests {
     use super::*;
     use crate::sprite::{COLOURS, Encoding};
 
-    /// `g_SpriteSizes` as the retail executable holds it: widths 8 to 32 by the low two bits, heights by
+    /// `g_Sizes` as the retail executable holds it: widths 8 to 32 by the low two bits, heights by
     /// the next two.
-    pub(crate) fn sizes() -> SpriteSizes {
+    pub(crate) fn sizes() -> Sizes {
         let mut rows = [[0; 2]; SHAPES];
         for (shape, row) in rows.iter_mut().enumerate() {
             *row = [8 * (shape as u8 % 4 + 1), 8 * (shape as u8 / 4 + 1)];
         }
-        SpriteSizes::from_rows(rows)
+        Sizes::from_rows(rows)
     }
 
     fn palette() -> Palette {

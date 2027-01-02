@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 use bof3_assets::coverage::source::{Directory, Disc, Source};
 use bof3_assets::tables::save_rules;
 use bof3_formats::save::{self, CHARACTERS};
@@ -51,11 +51,11 @@ pub(crate) struct SetLevelArgs {
     lossy: bool,
 }
 
-pub(crate) fn run(command: Command) -> Result<i32, String> {
+pub(crate) fn run(command: Command) -> crate::error::Result<i32> {
     match command {
         Command::List { card } => {
             let card = read_card(&card)?;
-            for slot in save::slots(&card).map_err(|e| e.to_string())? {
+            for slot in save::slots(&card)? {
                 let fields = save::fields(save::payload(&card, slot.block));
                 let level = fields.iter().find(|(name, _)| name == "summary.level").map_or("?", |(_, value)| value.as_str());
                 println!("{:>2}  {}  level {level}", slot.block, slot.name);
@@ -73,14 +73,14 @@ pub(crate) fn run(command: Command) -> Result<i32, String> {
     }
 }
 
-fn set_level(args: SetLevelArgs) -> Result<i32, String> {
+fn set_level(args: SetLevelArgs) -> crate::error::Result<i32> {
     let mut card = read_card(&args.slot.card)?;
     let original = card.clone();
     let before = slot_payload(&card, args.slot.slot)?.to_vec();
     let index = character(&before, &args.character)?;
     let rules = if args.disc.is_dir() { save_rules(&Directory(&args.disc)) } else { Disc::open(&args.disc).and_then(|disc| save_rules(&disc as &dyn Source)) }
-        .map_err(|e| format!("{}: {e}", args.disc.display()))?;
-    let change = save::set_level(save::payload_mut(&mut card, args.slot.slot), index, args.level, &rules).map_err(|e| e.to_string())?;
+        .map_err(|e| crate::error::Error::Invalid(format!("{}: {e}", args.disc.display())))?;
+    let change = save::set_level(save::payload_mut(&mut card, args.slot.slot), index, args.level, &rules)?;
     for note in &change.lossy {
         println!("lossy: {note}");
     }
@@ -99,7 +99,7 @@ fn set_level(args: SetLevelArgs) -> Result<i32, String> {
         return Ok(0);
     }
     if !change.lossy.is_empty() && !args.lossy {
-        return Err("nothing written: the change is lossy; pass --lossy to accept it".into());
+        return Err(crate::error::Error::Invalid("nothing written: the change is lossy; pass --lossy to accept it".into()));
     }
     let written = write_card(&args.slot.card, args.out.as_deref(), &original, &card)?;
     println!("wrote {written}");
@@ -108,65 +108,65 @@ fn set_level(args: SetLevelArgs) -> Result<i32, String> {
 
 /// Writes `edited` to `out`, which must not exist, or over `card` after a backup, but only while `card` still holds
 /// `original`. A file this creates is new (`create_new`), so nothing is overwritten except `card` itself, by rename.
-fn write_card(card: &Path, out: Option<&Path>, original: &[u8], edited: &[u8]) -> Result<String, String> {
+fn write_card(card: &Path, out: Option<&Path>, original: &[u8], edited: &[u8]) -> crate::error::Result<String> {
     if read(card)? != original {
-        return Err(format!("{} changed while it was being edited; nothing written", card.display()));
+        return Err(crate::error::Error::Invalid(format!("{} changed while it was being edited; nothing written", card.display())));
     }
     if let Some(out) = out {
         create_new(out, edited)?;
         return Ok(out.display().to_string());
     }
-    let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|e| e.to_string())?.as_nanos();
+    let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|e| crate::error::Error::Invalid(e.to_string()))?.as_nanos();
     let backup = card.with_extension(format!("{stamp}.bak"));
     create_new(&backup, original)?;
     let partial = card.with_extension(format!("{stamp}.partial"));
     create_new(&partial, edited)?;
     if read(card)? != original {
         let _ = fs::remove_file(&partial);
-        return Err(format!("{} changed while it was being edited; nothing written", card.display()));
+        return Err(crate::error::Error::Invalid(format!("{} changed while it was being edited; nothing written", card.display())));
     }
     fs::rename(&partial, card).map_err(|e| {
         let _ = fs::remove_file(&partial);
-        format!("{}: {e}", card.display())
+        crate::error::Error::Invalid(format!("{}: {e}", card.display()))
     })?;
     Ok(format!("{} (backup {})", card.display(), backup.display()))
 }
 
-fn read(path: &Path) -> Result<Vec<u8>, String> {
-    fs::read(path).map_err(|e| format!("{}: {e}", path.display()))
+fn read(path: &Path) -> crate::error::Result<Vec<u8>> {
+    fs::read(path).map_err(|e| crate::error::Error::Invalid(format!("{}: {e}", path.display())))
 }
 
 /// A new file holding `bytes`, flushed to disk; an existing file is an error and stays as it was.
-fn create_new(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let mut file = fs::OpenOptions::new().write(true).create_new(true).open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+fn create_new(path: &Path, bytes: &[u8]) -> crate::error::Result<()> {
+    let mut file = fs::OpenOptions::new().write(true).create_new(true).open(path).map_err(|e| crate::error::Error::Invalid(format!("{}: {e}", path.display())))?;
     file.write_all(bytes).and_then(|()| file.sync_all()).map_err(|e| {
         let _ = fs::remove_file(path);
-        format!("{}: {e}", path.display())
+        crate::error::Error::Invalid(format!("{}: {e}", path.display()))
     })
 }
 
-fn read_card(path: &Path) -> Result<Vec<u8>, String> {
+fn read_card(path: &Path) -> crate::error::Result<Vec<u8>> {
     let card = read(path)?;
-    save::slots(&card).map_err(|e| format!("{}: {e}", path.display()))?;
+    save::slots(&card).map_err(|e| crate::error::Error::Invalid(format!("{}: {e}", path.display())))?;
     Ok(card)
 }
 
-fn slot_payload(card: &[u8], block: usize) -> Result<&[u8], String> {
-    if !save::slots(card).map_err(|e| e.to_string())?.iter().any(|slot| slot.block == block) {
-        return Err(format!("block {block} holds no save; `bof3 save list` shows the saves"));
+fn slot_payload(card: &[u8], block: usize) -> crate::error::Result<&[u8]> {
+    if !save::slots(card)?.iter().any(|slot| slot.block == block) {
+        return Err(crate::error::Error::Invalid(format!("block {block} holds no save; `bof3 save list` shows the saves")));
     }
     Ok(save::payload(card, block))
 }
 
 /// A record number, or a character's name.
-fn character(payload: &[u8], wanted: &str) -> Result<usize, String> {
+fn character(payload: &[u8], wanted: &str) -> crate::error::Result<usize> {
     let names = save::names(payload);
     wanted
         .parse::<usize>()
         .ok()
         .filter(|&index| index < CHARACTERS)
         .or_else(|| names.iter().position(|name| name.eq_ignore_ascii_case(wanted)))
-        .ok_or_else(|| format!("no character {wanted:?}; the records are {names:?}"))
+        .ok_or_else(|| crate::error::Error::Invalid(format!("no character {wanted:?}; the records are {names:?}")))
 }
 
 #[cfg(test)]

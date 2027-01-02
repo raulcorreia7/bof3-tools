@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Pure-Rust ports of `/cook/{edition}/{key}`, `/workspace/process`, `/workspace/export`,
 //! `/mix`, and `/mix/subset` for browser WASM modpack cooking with zero Python server.
 
@@ -9,47 +10,47 @@ use image::{ImageFormat, RgbaImage};
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::zip_io::{base64_decode, read_pk4_entries, sha256_hex, write_pk4_bytes};
+use crate::zip_io::{Error, base64_decode, read_pk4_entries, sha256_hex, write_pk4_bytes};
 
 const MAX_PNG_BYTES: usize = 16 * 1024 * 1024;
 const MAX_ARCHIVE_BYTES: usize = 64 * 1024 * 1024;
 const MAX_ARCHIVE_MEMBERS: usize = 1024;
 const MAX_WORKSPACE_PIXELS: u64 = 64 * 1024 * 1024;
 
-fn validate_key(key: &str) -> Result<(), String> {
+fn validate_key(key: &str) -> Result<(), Error> {
     if key.is_empty() || key.len() > 96 || !key.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') {
-        return Err(format!("invalid render key {key:?}"));
+        return Err(Error::Invalid(format!("invalid render key {key:?}")));
     }
     Ok(())
 }
 
-fn validate_edition(edition: &str) -> Result<(), String> {
+fn validate_edition(edition: &str) -> Result<(), Error> {
     match edition {
         "faithful" | "revamp" | "remaster" | "hd" | "classic" | "enhanced" | "modern" => Ok(()),
-        other => Err(format!("unsupported edition: {other}")),
+        other => Err(Error::Invalid(format!("unsupported edition: {other}"))),
     }
 }
 
-fn decode_png(bytes: &[u8], max_axis: u32) -> Result<RgbaImage, String> {
+fn decode_png(bytes: &[u8], max_axis: u32) -> Result<RgbaImage, Error> {
     if bytes.is_empty() || bytes.len() > MAX_PNG_BYTES {
-        return Err("PNG payload empty or exceeds 16 MiB limit".into());
+        return Err(Error::Invalid("PNG payload empty or exceeds 16 MiB limit".into()));
     }
-    let img = image::load_from_memory_with_format(bytes, ImageFormat::Png).map_err(|e| format!("invalid PNG: {e}"))?;
+    let img = image::load_from_memory_with_format(bytes, ImageFormat::Png).map_err(|e| Error::Invalid(format!("invalid PNG: {e}")))?;
     if img.width() == 0 || img.height() == 0 || img.width().max(img.height()) > max_axis {
-        return Err(format!("PNG dimensions {}x{} exceed max axis {max_axis}", img.width(), img.height()));
+        return Err(Error::Invalid(format!("PNG dimensions {}x{} exceed max axis {max_axis}", img.width(), img.height())));
     }
     Ok(img.to_rgba8())
 }
 
-fn encode_png(img: &RgbaImage) -> Result<Vec<u8>, String> {
+fn encode_png(img: &RgbaImage) -> Result<Vec<u8>, Error> {
     let mut out = Cursor::new(Vec::new());
-    img.write_to(&mut out, ImageFormat::Png).map_err(|e| format!("encode PNG: {e}"))?;
+    img.write_to(&mut out, ImageFormat::Png).map_err(|e| Error::Invalid(format!("encode PNG: {e}")))?;
     Ok(out.into_inner())
 }
 
 /// Request for `POST /cook/{edition}/{key}[?layer=...]`.
 #[derive(Clone, Debug, Deserialize)]
-pub struct TextureCookRequest {
+pub struct CookRequest {
     pub edition: String,
     pub key: String,
     #[serde(default = "default_layer")]
@@ -67,7 +68,7 @@ fn default_layer() -> String {
 }
 
 /// Splices validated PNG layer edits (`render`, `brightmaps`, `coverage`, or `bundle`) into a `.pk4`.
-pub fn cook_texture_layer_pk4(req: &TextureCookRequest) -> Result<Vec<u8>, String> {
+pub fn cook_texture_layer_pk4(req: &CookRequest) -> Result<Vec<u8>, Error> {
     validate_edition(&req.edition)?;
     validate_key(&req.key)?;
 
@@ -83,21 +84,21 @@ pub fn cook_texture_layer_pk4(req: &TextureCookRequest) -> Result<Vec<u8>, Strin
 
     let mut layer_inputs: Vec<(String, Vec<u8>)> = Vec::new();
     if req.layer == "bundle" {
-        let bundle = req.bundle.as_ref().ok_or("layer=bundle requires `bundle` map")?;
+        let bundle = req.bundle.as_ref().ok_or_else(|| Error::Invalid("layer=bundle requires `bundle` map".into()))?;
         if bundle.is_empty() {
-            return Err("bundle must contain at least one layer".into());
+            return Err(Error::Invalid("bundle must contain at least one layer".into()));
         }
         for (layer_name, b64) in bundle {
             if !matches!(layer_name.as_str(), "render" | "brightmaps" | "coverage") {
-                return Err(format!("invalid bundle layer: {layer_name}"));
+                return Err(Error::Invalid(format!("invalid bundle layer: {layer_name}")));
             }
             layer_inputs.push((layer_name.clone(), base64_decode(b64)?));
         }
     } else if matches!(req.layer.as_str(), "render" | "brightmaps" | "coverage") {
-        let b64 = req.png_base64.as_deref().ok_or("missing `png_base64`")?;
+        let b64 = req.png_base64.as_deref().ok_or_else(|| Error::Invalid("missing `png_base64`".into()))?;
         layer_inputs.push((req.layer.clone(), base64_decode(b64)?));
     } else {
-        return Err(format!("invalid layer: {}", req.layer));
+        return Err(Error::Invalid(format!("invalid layer: {}", req.layer)));
     }
 
     for (layer_name, png_bytes) in layer_inputs {
@@ -108,9 +109,9 @@ pub fn cook_texture_layer_pk4(req: &TextureCookRequest) -> Result<Vec<u8>, Strin
 
     let total_bytes: usize = entries.values().map(Vec::len).sum();
     if entries.len() > MAX_ARCHIVE_MEMBERS || total_bytes > MAX_ARCHIVE_BYTES {
-        return Err("cooked texture archive exceeds 1024 entries or 64 MiB limit".into());
+        return Err(Error::Invalid("cooked texture archive exceeds 1024 entries or 64 MiB limit".into()));
     }
-    write_pk4_bytes(&entries)
+    write_pk4_bytes(&entries).map_err(Error::from)
 }
 
 /// Request for `POST /workspace/process`.
@@ -123,12 +124,12 @@ pub struct WorkspaceProcessRequest {
 }
 
 /// Pure-Rust 4x PNG processor matching `project/process.py:image4x` with crisp nearest-neighbor alpha.
-pub fn workspace_process_png(req: &WorkspaceProcessRequest) -> Result<Vec<u8>, String> {
+pub fn workspace_process_png(req: &WorkspaceProcessRequest) -> Result<Vec<u8>, Error> {
     let filter = match req.method.as_str() {
         "faithful" => FilterType::Nearest,
         "bicubic" => FilterType::CatmullRom,
         "lanczos" | "revamp" | "remaster" | "hd" | "contours" | "fusion" | "ink" | "silk" | "clarity" => FilterType::Lanczos3,
-        other => return Err(format!("unsupported CPU process method: {other}")),
+        other => return Err(Error::Invalid(format!("unsupported CPU process method: {other}"))),
     };
     let png_bytes = base64_decode(&req.png_base64)?;
     let src = decode_png(&png_bytes, 1024)?;
@@ -171,13 +172,13 @@ pub struct WorkspaceExportRequest {
 }
 
 /// Validates and packages 1..=128 texture edits into a deterministic `studio-project.zip`.
-pub fn workspace_export_zip(req: &WorkspaceExportRequest) -> Result<Vec<u8>, String> {
+pub fn workspace_export_zip(req: &WorkspaceExportRequest) -> Result<Vec<u8>, Error> {
     if req.version != 1 {
-        return Err("workspace export version must equal 1".into());
+        return Err(Error::Invalid("workspace export version must equal 1".into()));
     }
     validate_edition(&req.edition)?;
     if req.items.is_empty() || req.items.len() > 128 {
-        return Err("select between 1 and 128 texture edits".into());
+        return Err(Error::Invalid("select between 1 and 128 texture edits".into()));
     }
 
     let mut entries = BTreeMap::new();
@@ -188,13 +189,13 @@ pub fn workspace_export_zip(req: &WorkspaceExportRequest) -> Result<Vec<u8>, Str
     for item in &req.items {
         validate_key(&item.key)?;
         if !seen_keys.insert(item.key.clone()) {
-            return Err(format!("duplicate texture key: {}", item.key));
+            return Err(Error::Invalid(format!("duplicate texture key: {}", item.key)));
         }
         let png_bytes = base64_decode(&item.png)?;
         let decoded = decode_png(&png_bytes, 4096)?;
         total_pixels = total_pixels.saturating_add(u64::from(decoded.width()) * u64::from(decoded.height()));
         if total_pixels > MAX_WORKSPACE_PIXELS {
-            return Err("total exported pixels exceed 64M limit".into());
+            return Err(Error::Invalid("total exported pixels exceed 64M limit".into()));
         }
         let out_bytes = if req.exact { png_bytes } else { encode_png(&decoded)? };
         manifest_items.push(json!({
@@ -213,10 +214,9 @@ pub fn workspace_export_zip(req: &WorkspaceExportRequest) -> Result<Vec<u8>, Str
         "edition": req.edition,
         "exact": req.exact,
         "items": manifest_items,
-    }))
-    .map_err(|e| format!("encode manifest: {e}"))?;
+    }))?;
     entries.insert("manifest.json".into(), manifest_json);
-    write_pk4_bytes(&entries)
+    write_pk4_bytes(&entries).map_err(Error::from)
 }
 
 /// Request for `POST /mix` and `POST /mix/subset`.
@@ -232,9 +232,9 @@ pub struct MixPk4Request {
 }
 
 /// Merges ordered `.pk4` / `.zip` archives and optionally filters draw-stream keys (`/mix` & `/mix/subset`).
-pub fn mix_pk4_archives(req: &MixPk4Request) -> Result<Vec<u8>, String> {
+pub fn mix_pk4_archives(req: &MixPk4Request) -> Result<Vec<u8>, Error> {
     if req.archives_base64.is_empty() {
-        return Err("provide at least one archive to mix".into());
+        return Err(Error::Invalid("provide at least one archive to mix".into()));
     }
     let include_set: Option<BTreeSet<&str>> = req.include_keys.as_ref().map(|v| v.iter().map(String::as_str).collect());
     let exclude_set: BTreeSet<&str> = req.exclude_keys.iter().map(String::as_str).collect();
@@ -263,13 +263,13 @@ pub fn mix_pk4_archives(req: &MixPk4Request) -> Result<Vec<u8>, String> {
 
     let total_bytes: usize = merged.values().map(Vec::len).sum();
     if merged.len() > MAX_ARCHIVE_MEMBERS || total_bytes > MAX_ARCHIVE_BYTES {
-        return Err("mixed archive exceeds 1024 entries or 64 MiB limit".into());
+        return Err(Error::Invalid("mixed archive exceeds 1024 entries or 64 MiB limit".into()));
     }
     let digest_map: BTreeMap<String, String> = merged.iter().map(|(k, v)| (k.clone(), sha256_hex(v))).collect();
     let mod_toml = format!("schema = 1\nid = \"{}\"\nname = {}\nversion = \"1.0.0\"\ncategory = \"mix\"\n", req.id, serde_json::to_string(&req.name).unwrap_or_else(|_| "\"Mixed Pack\"".into()));
     merged.insert("mod.toml".into(), mod_toml.into_bytes());
-    merged.insert("mix-manifest.json".into(), serde_json::to_vec_pretty(&json!({ "schema": 1, "entries": digest_map })).map_err(|e| format!("encode mix manifest: {e}"))?);
-    write_pk4_bytes(&merged)
+    merged.insert("mix-manifest.json".into(), serde_json::to_vec_pretty(&json!({ "schema": 1, "entries": digest_map }))?);
+    write_pk4_bytes(&merged).map_err(Error::from)
 }
 
 fn media_key_from_path(path: &str) -> Option<&str> {
@@ -298,15 +298,9 @@ mod tests {
         let png = tiny_png();
         let b64 = base64_encode(&png);
 
-        let cooked = cook_texture_layer_pk4(&TextureCookRequest {
-            edition: "enhanced".into(),
-            key: "ryu-idle-01".into(),
-            layer: "render".into(),
-            png_base64: Some(b64.clone()),
-            bundle: None,
-            base_pk4_base64: None,
-        })
-        .expect("cook texture");
+        let cooked =
+            cook_texture_layer_pk4(&CookRequest { edition: "enhanced".into(), key: "ryu-idle-01".into(), layer: "render".into(), png_base64: Some(b64.clone()), bundle: None, base_pk4_base64: None })
+                .expect("cook texture");
         let entries = read_pk4_entries(&cooked).expect("read cooked");
         assert!(entries.contains_key("media/render/ryu-idle-01.png"));
 

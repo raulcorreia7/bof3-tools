@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Reconciliation of extracted entries with the original disc inventory.
 
 use std::collections::BTreeMap;
@@ -45,7 +46,7 @@ pub fn run<'a>(root: &dyn Source, image: &Path, ledger: &'a Ledger) -> Result<In
         let bytes = disc.read(path)?;
         let placements = rows.remove(path.as_str()).unwrap_or_default();
         let spans = if path.to_ascii_uppercase().ends_with(".EMI") {
-            spans::reconcile(path, &bytes, &placements).map_err(Error::Job)?
+            spans::reconcile(path, &bytes, &placements)?
         } else {
             let owner = match crate::extract::file_types(path) {
                 [AssetType::Executable | AssetType::System] => Owner::Boot,

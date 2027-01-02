@@ -11,6 +11,9 @@ description = "Thin Rust consumer over the coarse OpenBOF C11 ABI (openbof_ffi)"
 default = []
 live-ffi = []
 
+[dependencies]
+thiserror.workspace = true
+
 [dev-dependencies]
 psx-formats.workspace = true
 emi.workspace = true

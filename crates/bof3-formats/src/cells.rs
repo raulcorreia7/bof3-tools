@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The packed 4-bit cell grid (`0x80032000`) of an area (`wiki: formats/area`).
 
 use bof3_emi::Entry;
@@ -67,8 +68,8 @@ impl Grid {
     }
 }
 
-fn round_trip(_: &Entry, payload: &[u8]) -> Result<(), String> {
-    let grid = Grid::decode(payload).map_err(|error| error.to_string())?;
+fn round_trip(_: &Entry, payload: &[u8]) -> crate::error::Result<()> {
+    let grid = Grid::decode(payload).map_err(|error| crate::error::Error::RoundTrip(error.to_string()))?;
     difference(&grid.encode(), payload)
 }
 

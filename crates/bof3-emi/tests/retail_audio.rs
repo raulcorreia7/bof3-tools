@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Whole-archive audio gate: every VAB header/body pair and every sequence
 //! package parses, breaks none of the format, and encodes back to its bytes.
 //!

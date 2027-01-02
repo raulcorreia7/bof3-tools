@@ -1,16 +1,17 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Whole-archive pack gate: extract, repack, and compare every retail archive.
 //!
 //! The test skips when it cannot find the retail archives; `support::retail_root`
 //! owns the lookup and reads `BOF3_DISC_DIR`. Two walks run: the on-disk one
-//! (extract to files, write `emi.json`, `pack_manifest`) and the in-memory one
+//! (extract to files, write `emi.json`, `pack::manifest`) and the in-memory one
 //! the `coverage` verb runs (`verify::container_round_trip`).
 
 mod support;
 
 use std::fs;
 
-use bof3_emi::pack::rebuild_placed;
-use bof3_emi::{Archive, archives_under, manifest, pack_manifest, verify};
+use bof3_emi::pack::{self, rebuild_placed};
+use bof3_emi::{Archive, archives_under, manifest, verify};
 
 #[test]
 fn retail_repack_is_byte_identical() {
@@ -33,7 +34,7 @@ fn retail_repack_is_byte_identical() {
         archive.extract_all(&entries, true).unwrap();
         fs::write(entries.join("emi.json"), manifest::to_json(archive.version(), archive.entries(), true, &[])).unwrap();
         let repacked = work.join("repacked.EMI");
-        pack_manifest(&repacked, entries.join("emi.json")).unwrap();
+        pack::manifest(&repacked, entries.join("emi.json")).unwrap();
         if original != fs::read(&repacked).unwrap() {
             failures.push(path.display().to_string());
         }

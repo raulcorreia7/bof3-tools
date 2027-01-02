@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Versioned text codecs for the US disc. A record includes its controls, terminators and padding.
 
 use bof3_emi::text::codec::{self, Encoding};

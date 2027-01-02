@@ -1,8 +1,9 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The CLUT block (entry type 0 in the palette arena band): colour rows the loader copies into
 //! VRAM (`wiki: formats/graphics#palette`).
 
 use bof3_emi::Entry;
-use bof3_emi::texture::{self as draw, ClutBlock as Placement};
+use bof3_emi::texture::{self as draw, Block as Placement};
 use psx_formats::clut::{self, Palette};
 use psx_formats::gfx::texture::Clut;
 
@@ -15,7 +16,7 @@ const BAND: std::ops::RangeInclusive<u32> = 0x8003_3800..=0x8003_6e00;
 
 /// The block as a format-registry row.
 pub static BLOCK: Description = Description {
-    format: Format::ClutBlock,
+    format: Format::Block,
     name: "CLUT block (type 0 in the palette arena band)",
     state: State::Codec,
     spec_state: "documented",
@@ -30,8 +31,8 @@ pub static BLOCK: Description = Description {
 };
 
 /// Decodes the block and encodes it again; `Err` names the first difference.
-fn round_trip(_entry: &Entry, payload: &[u8]) -> Result<(), String> {
-    let palette = Palette::decode(payload).map_err(|error| error.to_string())?;
+fn round_trip(_entry: &Entry, payload: &[u8]) -> crate::error::Result<()> {
+    let palette = Palette::decode(payload).map_err(|error| crate::error::Error::RoundTrip(error.to_string()))?;
     difference(&palette.encode(), payload)
 }
 
@@ -43,7 +44,7 @@ fn derive(_load_arg: u32, payload: &[u8]) -> Result<Vec<Derived>> {
 
 /// A CLUT block: its color words, their RGBA view, and where the arena loads it in VRAM.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ClutBlock {
+pub struct Block {
     /// The color words in stored order.
     pub words: Vec<u16>,
     /// The RGBA view of `words` (see [`color_rgba`]).
@@ -59,11 +60,11 @@ pub fn color_rgba(word: u16) -> [u8; 4] {
 }
 
 /// The CLUT block a type-0 payload loaded at `load_arg` holds.
-pub fn clut_block(load_arg: u32, payload: &[u8]) -> Result<ClutBlock> {
+pub fn block(load_arg: u32, payload: &[u8]) -> Result<Block> {
     let words = clut::Palette::decode(payload)?.words().to_vec();
     let colors = words.iter().map(|&word| clut::word_to_view(word)).collect();
     let vram = Placement::new(0, load_arg, payload.len()).map(|block| draw::clut_at(block.arena_word));
-    Ok(ClutBlock { words, colors, vram })
+    Ok(Block { words, colors, vram })
 }
 
 /// The JSON of a CLUT block, as the export writes it (`<slot>.json`).

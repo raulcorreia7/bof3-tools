@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! A frame sheet: one image record of a section's image table.
 //!
 //! `Actor_SelectScriptBank` (`exe/slus_004_22@0x8014DC08`) queues the record `table + table[n]` for

@@ -1,9 +1,10 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The party characters table of `ETC/START.EMI` entry 8 as JSON, and the tables a save edit needs. The game tables
 //! of `ETC/GAME.EMI` entry 0 are in `bof3_formats::game_tables::open`.
 
 use bof3_emi::Archive;
 use bof3_formats::characters::{CHARACTERS, PAYLOAD_OFFSET};
-use bof3_formats::game_tables::GameTables;
+use bof3_formats::game_tables::Tables;
 use bof3_formats::save::{LevelUp, RECORD_BYTES, Rules};
 use bof3_formats::schema::{GAME, START, START_PARTY_ENTRY};
 
@@ -18,7 +19,7 @@ pub fn characters(payload: &[u8]) -> Result<Vec<u8>> {
 
 /// Level growth, ability types and new-game records from a disc image or an extracted disc.
 pub fn save_rules(source: &dyn Source) -> Result<Rules> {
-    let tables = GameTables::parse(&payload(source, GAME, 0)?)?;
+    let tables = Tables::parse(&payload(source, GAME, 0)?)?;
     let start = payload(source, START, START_PARTY_ENTRY)?;
     let records = start.get(PAYLOAD_OFFSET..PAYLOAD_OFFSET + CHARACTERS * RECORD_BYTES).ok_or_else(|| Error::Job(format!("{START} entry {START_PARTY_ENTRY} ends before the character records")))?;
     Ok(Rules {

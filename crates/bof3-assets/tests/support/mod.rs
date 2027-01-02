@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Shared output folders for the integration tests.
 
 #![allow(dead_code)]

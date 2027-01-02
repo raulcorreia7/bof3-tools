@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! First-class ComfyUI, chaiNNer, and external CLI workflow integration.
 //!
 //! Uses pure Rust `std::net::TcpStream` for local/LAN ComfyUI HTTP calls so Studio stays fast on
@@ -14,7 +15,7 @@ use serde_json::json;
 /// Supported Studio automation workflow kinds.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub enum WorkflowTask {
+pub enum Task {
     Upscale,
     PbrMaps,
     FrameInterpolate,
@@ -22,9 +23,9 @@ pub enum WorkflowTask {
 }
 
 /// Generates a parameterizable ComfyUI API prompt JSON ready for `/prompt`.
-pub fn comfyui_template(task: WorkflowTask, input_image: &str, scale: u32, model_name: &str) -> serde_json::Value {
+pub fn comfyui_template(task: Task, input_image: &str, scale: u32, model_name: &str) -> serde_json::Value {
     match task {
-        WorkflowTask::Upscale => json!({
+        Task::Upscale => json!({
             "prompt": {
                 "1": { "class_type": "LoadImage", "inputs": { "image": input_image } },
                 "2": { "class_type": "UpscaleModelLoader", "inputs": { "model_name": model_name } },
@@ -32,21 +33,21 @@ pub fn comfyui_template(task: WorkflowTask, input_image: &str, scale: u32, model
                 "4": { "class_type": "SaveImage", "inputs": { "images": ["3", 0], "filename_prefix": format!("bof3_upscale_{scale}x") } }
             }
         }),
-        WorkflowTask::PbrMaps => json!({
+        Task::PbrMaps => json!({
             "prompt": {
                 "1": { "class_type": "LoadImage", "inputs": { "image": input_image } },
                 "2": { "class_type": "NormalMapPreprocessor", "inputs": { "image": ["1", 0], "strength": 1.5 } },
                 "3": { "class_type": "SaveImage", "inputs": { "images": ["2", 0], "filename_prefix": "bof3_normal" } }
             }
         }),
-        WorkflowTask::FrameInterpolate => json!({
+        Task::FrameInterpolate => json!({
             "prompt": {
                 "1": { "class_type": "LoadImage", "inputs": { "image": input_image } },
                 "2": { "class_type": "RIFE_VFI", "inputs": { "frames": ["1", 0], "multiplier": scale.max(2), "ckpt_name": model_name } },
                 "3": { "class_type": "SaveImage", "inputs": { "images": ["2", 0], "filename_prefix": "bof3_interp" } }
             }
         }),
-        WorkflowTask::PortraitRedraw => json!({
+        Task::PortraitRedraw => json!({
             "prompt": {
                 "1": { "class_type": "LoadImage", "inputs": { "image": input_image } },
                 "2": { "class_type": "CheckpointLoaderSimple", "inputs": { "ckpt_name": model_name } },
@@ -57,12 +58,12 @@ pub fn comfyui_template(task: WorkflowTask, input_image: &str, scale: u32, model
 }
 
 /// Generates a minimal chaiNNer `.chn` JSON chain template for headless batch runs.
-pub fn chainner_template(task: WorkflowTask, input_dir: &str, output_dir: &str, model_path: &str) -> serde_json::Value {
+pub fn chainner_template(task: Task, input_dir: &str, output_dir: &str, model_path: &str) -> serde_json::Value {
     let label = match task {
-        WorkflowTask::Upscale => "bof3-upscale",
-        WorkflowTask::PbrMaps => "bof3-pbr-maps",
-        WorkflowTask::FrameInterpolate => "bof3-frame-interp",
-        WorkflowTask::PortraitRedraw => "bof3-portrait-redraw",
+        Task::Upscale => "bof3-upscale",
+        Task::PbrMaps => "bof3-pbr-maps",
+        Task::FrameInterpolate => "bof3-frame-interp",
+        Task::PortraitRedraw => "bof3-portrait-redraw",
     };
     json!({
         "version": "0.24.1",
@@ -91,46 +92,46 @@ impl ComfyClient {
         Self { host_port: host_port.to_string(), timeout: Duration::from_secs(15) }
     }
 
-    pub fn post_json(&self, path: &str, body: &serde_json::Value) -> Result<String, String> {
-        let payload = serde_json::to_vec(body).map_err(|e| format!("encode JSON: {e}"))?;
+    pub fn post_json(&self, path: &str, body: &serde_json::Value) -> crate::Result<String> {
+        let payload = serde_json::to_vec(body)?;
         let req = format!("POST {path} HTTP/1.1\r\nHost: {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", self.host_port, payload.len());
         self.exchange(req.as_bytes(), Some(&payload))
     }
 
-    pub fn get(&self, path: &str) -> Result<String, String> {
+    pub fn get(&self, path: &str) -> crate::Result<String> {
         let req = format!("GET {path} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\n\r\n", self.host_port);
         self.exchange(req.as_bytes(), None)
     }
 
-    pub fn queue_prompt(&self, prompt: &serde_json::Value) -> Result<String, String> {
+    pub fn queue_prompt(&self, prompt: &serde_json::Value) -> crate::Result<String> {
         self.post_json("/prompt", prompt)
     }
 
-    pub fn history(&self, prompt_id: &str) -> Result<String, String> {
+    pub fn history(&self, prompt_id: &str) -> crate::Result<String> {
         self.get(&format!("/history/{prompt_id}"))
     }
 
-    fn exchange(&self, head: &[u8], body: Option<&[u8]>) -> Result<String, String> {
-        let mut stream = TcpStream::connect(&self.host_port).map_err(|e| format!("connect {}: {e}", self.host_port))?;
+    fn exchange(&self, head: &[u8], body: Option<&[u8]>) -> crate::Result<String> {
+        let mut stream = TcpStream::connect(&self.host_port)?;
         let _ = stream.set_read_timeout(Some(self.timeout));
         let _ = stream.set_write_timeout(Some(self.timeout));
-        stream.write_all(head).map_err(|e| format!("send headers: {e}"))?;
+        stream.write_all(head)?;
         if let Some(b) = body {
-            stream.write_all(b).map_err(|e| format!("send body: {e}"))?;
+            stream.write_all(b)?;
         }
         let mut resp = Vec::new();
-        stream.read_to_end(&mut resp).map_err(|e| format!("read response: {e}"))?;
+        stream.read_to_end(&mut resp)?;
         let text = String::from_utf8_lossy(&resp).into_owned();
         if let Some((_, payload)) = text.split_once("\r\n\r\n") { Ok(payload.to_string()) } else { Ok(text) }
     }
 }
 
 /// Executes an arbitrary external CLI hook (Aseprite, ImageMagick, ffmpeg, chaiNNer, custom tool).
-pub fn run_cli_hook(program: &str, args: &[String]) -> Result<String, String> {
-    let output = Command::new(program).args(args).output().map_err(|e| format!("spawn {program}: {e}"))?;
+pub fn run_cli_hook(program: &str, args: &[String]) -> crate::Result<String> {
+    let output = Command::new(program).args(args).output()?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("{program} exited with {}: {stderr}", output.status));
+        return Err(crate::Error::Invalid(format!("{program} exited with {}: {stderr}", output.status)));
     }
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
@@ -142,9 +143,9 @@ mod tests {
 
     #[test]
     fn generates_valid_comfyui_and_chainner_templates() {
-        let comfy = comfyui_template(WorkflowTask::Upscale, "ryu.png", 4, "4x-AnimeSharp.pth");
+        let comfy = comfyui_template(Task::Upscale, "ryu.png", 4, "4x-AnimeSharp.pth");
         assert_eq!(comfy["prompt"]["1"]["class_type"], "LoadImage");
-        let chn = chainner_template(WorkflowTask::PbrMaps, "in/", "out/", "model.pth");
+        let chn = chainner_template(Task::PbrMaps, "in/", "out/", "model.pth");
         assert_eq!(chn["content"]["nodes"].as_array().expect("nodes").len(), 3);
     }
 

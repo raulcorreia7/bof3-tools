@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Every retail character sprites decodes and encodes to its own bytes, every section's animations stitch
 //! through the VRAM model, and every section's sprite sheet imports back to the stored section.
 //!
@@ -12,10 +13,10 @@ use std::path::Path;
 
 use bof3_emi::replay::Vram;
 use bof3_emi::{Archive, lz77};
-use bof3_formats::sprite::{self, FIELD_PALETTE, Placement, Reader, SpriteSizes, Stage, compose, frame_bounds};
+use bof3_formats::sprite::{self, FIELD_PALETTE, Placement, Reader, Sizes, Stage, compose, frame_bounds};
 use bof3_formats::{Format, classify};
 
-/// The executable that holds `g_SpriteSizes`.
+/// The executable that holds `g_Sizes`.
 const EXECUTABLE: &str = "SLUS_004.22";
 
 /// Every character-sprites entry the classifier names, decoded: where it is and its container bytes.
@@ -43,7 +44,7 @@ fn every_retail_character_sprites_round_trips_and_stitches() {
     let Some(root) = support::retail_disc() else {
         return;
     };
-    let sizes = SpriteSizes::from_executable(&fs::read(root.join(EXECUTABLE)).expect("the executable reads")).expect("g_SpriteSizes reads");
+    let sizes = Sizes::from_executable(&fs::read(root.join(EXECUTABLE)).expect("the executable reads")).expect("g_Sizes reads");
 
     let (mut entries, mut decoded, mut sections, mut failures) = (0, 0, 0, Vec::new());
     let (mut sheets, mut animations, mut placed, mut frames, mut stitched) = (0, 0, 0, 0, 0);

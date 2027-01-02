@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Every random-encounter formation of every area places its enemies as `Area_PlaceEncounterEnemies`
 //! does, finds each enemy's scene record, and draws each enemy's animation frames through the area's
 //! replayed VRAM.
@@ -13,9 +14,9 @@ use std::fs;
 use bof3_emi::Archive;
 use bof3_emi::replay::{self, Vram, scenes};
 use bof3_formats::formation::{self, Offsets};
-use bof3_formats::scene::SceneTable;
+use bof3_formats::scene::Table;
 use bof3_formats::script::program::Program;
-use bof3_formats::sprite::{SpriteSizes, Stage, compose, frame_bounds};
+use bof3_formats::sprite::{Sizes, Stage, compose, frame_bounds};
 use bof3_formats::{Format, classify};
 
 const GAME: &str = "BIN/ETC/GAME.EMI";
@@ -34,7 +35,7 @@ fn retail_formations_place_and_draw() {
     let (game_bytes, game) = read(GAME);
     let code = game.payload(&game_bytes, 0).expect("the code image");
     let offsets = Offsets::from_code(code, game.entries()[0].ram_ptr).expect("s_EncounterEnemyOffsets");
-    let sizes = SpriteSizes::from_executable(&fs::read(root.join(EXECUTABLE)).expect("the executable")).expect("g_SpriteSizes");
+    let sizes = Sizes::from_executable(&fs::read(root.join(EXECUTABLE)).expect("the executable")).expect("g_Sizes");
     let (first_bytes, first) = read(scenes::FIRST);
 
     let mut paths: Vec<String> = bof3_emi::archives_under(&root.join("BIN"))
@@ -61,7 +62,7 @@ fn retail_formations_place_and_draw() {
                 .and_then(|(slot, _)| archive.payload(&bytes, slot).ok())
         };
         let Some(block) = payload(0x800E_4000) else { continue };
-        let table = payload(0x800E_3800).and_then(|bytes| SceneTable::decode(bytes).ok());
+        let table = payload(0x800E_3800).and_then(|bytes| Table::decode(bytes).ok());
         let program = payload(0x800D_3800).and_then(|bytes| Program::decode(bytes).ok());
         let scene = scenes::field(path);
         let vram = Vram::replay(&scene.steps, &mut |name| {
@@ -99,7 +100,7 @@ fn retail_formations_place_and_draw() {
                                 _ => [0; 4],
                             })
                             .collect();
-                        let png = psx_formats::gfx::png::rgba_png(bounds.width() as u32, bounds.height() as u32, &rgba);
+                        let png = psx_formats::gfx::png::rgba(bounds.width() as u32, bounds.height() as u32, &rgba);
                         let name = format!("{}-{encounter}-{}.png", scenes::area_id(path).unwrap_or(0), enemy.name);
                         support::write(&out, &name, png);
                     }

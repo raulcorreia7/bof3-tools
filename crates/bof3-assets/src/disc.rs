@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Patched disc images. The writer is `psx_cd::patch`; this module keeps the names the asset tools use,
 //! with this crate's error type.
 

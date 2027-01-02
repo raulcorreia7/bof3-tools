@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Binary glTF 2.0 (`.glb`) writer for triangle meshes.
 //!
 //! One mesh, on node 0. The binary chunk packs the positions, the texture coordinates, the vertex

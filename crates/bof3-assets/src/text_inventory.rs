@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Text sources on the US disc. Counts refer to stored records, so slots that share a message count once.
 
 use std::{collections::BTreeMap, fs, path::Path};
@@ -5,7 +6,7 @@ use std::{collections::BTreeMap, fs, path::Path};
 use bof3_emi::Archive;
 use bof3_formats::message::table;
 use bof3_formats::text::tokens::Form;
-use bof3_formats::text::{known, source::PayloadSource, strings};
+use bof3_formats::text::{known, source::Payload, strings};
 use bof3_formats::{Format, characters, classify, game_tables};
 use psx_cd::checksum::sha256_hex;
 use serde::Serialize;
@@ -120,7 +121,7 @@ impl Inventory {
             if !strings::holds_text(entry) {
                 continue;
             }
-            let source = PayloadSource { source: archive.into(), entry: slot, entry_offset: entry.offset, load: strings::load_address(entry), lba: None };
+            let source = Payload { source: archive.into(), entry: slot, entry_offset: entry.offset, load: strings::load_address(entry), lba: None };
             let rows = records(&source, classify(entry, payload), payload).map_err(|error| Error::Job(format!("entry {slot}: {error}")))?;
             self.tables.extend(summarize(&source, payload, &rows)?);
         }
@@ -141,7 +142,7 @@ impl Inventory {
     }
 }
 
-fn summarize(source: &PayloadSource, payload: &[u8], rows: &[Record]) -> Result<Vec<Summary>> {
+fn summarize(source: &Payload, payload: &[u8], rows: &[Record]) -> Result<Vec<Summary>> {
     let mut groups = BTreeMap::new();
     for row in rows {
         let summary = groups.entry((row.family, row.evidence, row.form.name())).or_insert_with(|| Summary {
@@ -165,7 +166,7 @@ fn summarize(source: &PayloadSource, payload: &[u8], rows: &[Record]) -> Result<
     Ok(groups.into_values().collect())
 }
 
-fn records(source: &PayloadSource, format: Format, payload: &[u8]) -> Result<Vec<Record>> {
+fn records(source: &Payload, format: Format, payload: &[u8]) -> Result<Vec<Record>> {
     match format {
         Format::AreaMessageTable => messages(payload, 0, |_| "dialogue"),
         Format::SharedResourceTable => resources(payload, source.source.starts_with("BIN/ETC/")),
@@ -226,7 +227,7 @@ fn credits(payload: &[u8]) -> Result<Vec<Record>> {
     Ok(rows)
 }
 
-fn inline(source: &PayloadSource, format: Format, payload: &[u8]) -> Result<Vec<Record>> {
+fn inline(source: &Payload, format: Format, payload: &[u8]) -> Result<Vec<Record>> {
     let known = known::strings(source, source.entry, format, payload);
     let mut exclude: Vec<_> = known.iter().map(known::Known::range).collect();
     let mut rows = Vec::new();

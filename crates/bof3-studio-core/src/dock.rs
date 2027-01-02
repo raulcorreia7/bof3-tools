@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Unity-style 4-pane dockable workspace state, reflection inspector undo/redo, and bounded console.
 
 use std::collections::VecDeque;
@@ -47,7 +48,7 @@ pub enum BottomPaneTab {
 
 /// Active tab configuration for the Unity-style 4-pane dockable layout.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct DockLayout {
+pub struct Layout {
     pub left: LeftPaneTab,
     pub center: CenterPaneTab,
     pub right: RightPaneTab,
@@ -58,7 +59,7 @@ pub struct DockLayout {
     pub timeline_frame: u32,
 }
 
-impl Default for DockLayout {
+impl Default for Layout {
     fn default() -> Self {
         Self {
             left: LeftPaneTab::Hierarchy,
@@ -73,7 +74,7 @@ impl Default for DockLayout {
     }
 }
 
-impl DockLayout {
+impl Layout {
     /// Aligns the 4 dockable panes with a selected `WorkspacePreset`.
     pub fn apply_preset(&mut self, preset: WorkspacePreset) {
         match preset {
@@ -141,7 +142,7 @@ pub struct InspectorHistory {
 }
 
 impl InspectorHistory {
-    pub fn apply(&mut self, host: &mut dyn EngineHost, entity_id: u64, new_json: &str) -> Result<(), String> {
+    pub fn apply(&mut self, host: &mut dyn EngineHost, entity_id: u64, new_json: &str) -> crate::Result<()> {
         let before_json = host.get_entity_json(entity_id)?;
         host.set_entity_json(entity_id, new_json)?;
         self.undo_stack.push(InspectorEdit { entity_id, before_json, after_json: new_json.to_string() });
@@ -149,7 +150,7 @@ impl InspectorHistory {
         Ok(())
     }
 
-    pub fn undo(&mut self, host: &mut dyn EngineHost) -> Result<bool, String> {
+    pub fn undo(&mut self, host: &mut dyn EngineHost) -> crate::Result<bool> {
         let Some(edit) = self.undo_stack.pop() else {
             return Ok(false);
         };
@@ -158,7 +159,7 @@ impl InspectorHistory {
         Ok(true)
     }
 
-    pub fn redo(&mut self, host: &mut dyn EngineHost) -> Result<bool, String> {
+    pub fn redo(&mut self, host: &mut dyn EngineHost) -> crate::Result<bool> {
         let Some(edit) = self.redo_stack.pop() else {
             return Ok(false);
         };
@@ -223,7 +224,7 @@ impl ConsoleLogBuffer {
 
 /// Reusable state backing the Unity-style 4-pane player and editor shell.
 pub struct UnityWorkspaceState {
-    pub layout: DockLayout,
+    pub layout: Layout,
     pub inspector_history: InspectorHistory,
     pub console: ConsoleLogBuffer,
     pub entities: Vec<EntitySummary>,
@@ -252,7 +253,7 @@ impl UnityWorkspaceState {
     pub fn new(width: u32, height: u32) -> Self {
         let size = (width as usize) * (height as usize) * 4;
         Self {
-            layout: DockLayout::default(),
+            layout: Layout::default(),
             inspector_history: InspectorHistory::default(),
             console: ConsoleLogBuffer::default(),
             entities: Vec::new(),
@@ -279,7 +280,7 @@ impl UnityWorkspaceState {
     }
 
     /// Synchronizes cached metrics and console logs, re-rendering RGBA only when revision changed.
-    pub fn sync_from_host(&mut self, host: &mut dyn EngineHost) -> Result<bool, String> {
+    pub fn sync_from_host(&mut self, host: &mut dyn EngineHost) -> crate::Result<bool> {
         self.metrics = host.poll_metrics();
         self.drain_scratch.clear();
         host.drain_logs(&mut self.drain_scratch);
@@ -299,7 +300,7 @@ impl UnityWorkspaceState {
     }
 
     /// Refreshes the cached Scene Hierarchy only when entity count, reloads, or manual revision changed.
-    pub fn refresh_hierarchy(&mut self, host: &dyn EngineHost) -> Result<bool, String> {
+    pub fn refresh_hierarchy(&mut self, host: &dyn EngineHost) -> crate::Result<bool> {
         let m = host.poll_metrics();
         let sig = (m.hot_reload_count, m.entity_count, self.entity_revision);
         if self.last_entity_sig == Some(sig) {
@@ -307,7 +308,7 @@ impl UnityWorkspaceState {
             return Ok(false);
         }
         let raw = host.list_entities_json()?;
-        let parsed: Vec<Value> = serde_json::from_str(&raw).map_err(|e| format!("parse hierarchy JSON: {e}"))?;
+        let parsed: Vec<Value> = serde_json::from_str(&raw)?;
         self.entities.clear();
         for item in parsed {
             let id = item.get("id").and_then(Value::as_u64).unwrap_or(0);
@@ -326,7 +327,7 @@ impl UnityWorkspaceState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine_host::{MockEngineHost, PlayMode};
+    use crate::engine_host::{Mock, PlayMode};
     use serde_json::json;
 
     #[test]
@@ -338,7 +339,7 @@ mod tests {
         assert_eq!(unity.layout.right, RightPaneTab::Diff);
         assert_eq!(unity.layout.bottom, BottomPaneTab::Pipeline);
 
-        let mut host = MockEngineHost::new();
+        let mut host = Mock::new();
         host.set_mode(PlayMode::Playing).expect("play");
         unity.refresh_hierarchy(&host).expect("hierarchy");
         assert_eq!(unity.entities.len(), 3);

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 mod support;
 
 use std::collections::BTreeMap;
@@ -12,7 +13,7 @@ fn shared_slots_count_once_and_operands_are_not_terminators() {
     fs::create_dir(root.join("BIN")).unwrap();
     assert!(inventory(&root).is_err());
     let payload = Payload { bytes: b"\x06\0\x06\0\x0f\0Sample\x07\0\0", file_type: 0, ram_ptr: 0x8001_0000 };
-    let archive = pack::pack_payloads(1, &[payload]).unwrap();
+    let archive = pack::payloads(1, &[payload]).unwrap();
     for file in ["B.EMI", "A.EMI"] {
         fs::write(root.join("BIN").join(file), &archive).unwrap();
     }
@@ -33,7 +34,7 @@ fn bad_resource_offsets_name_the_entry() {
     let root = support::scratch_dir("inventory-offsets");
     fs::create_dir(root.join("BIN")).unwrap();
     let payload = Payload { bytes: &[8, 0, 0, 0, 100, 0, 0, 0], file_type: 0, ram_ptr: 0x8001_a000 };
-    fs::write(root.join("BIN/X.EMI"), pack::pack_payloads(1, &[payload]).unwrap()).unwrap();
+    fs::write(root.join("BIN/X.EMI"), pack::payloads(1, &[payload]).unwrap()).unwrap();
     let error = inventory(&root).err().unwrap().to_string();
     assert!(error.contains("BIN/X.EMI: entry 0"), "{error}");
 }
@@ -91,7 +92,7 @@ fn incomplete_records_fail_with_their_source() {
         }
         fn read(&self, _: &str) -> bof3_assets::Result<Vec<u8>> {
             let item = Payload { bytes: b"\x02\0Abc\x07\0", file_type: 0, ram_ptr: 0x8001_0000 };
-            Ok(pack::pack_payloads(1, &[item]).unwrap())
+            Ok(pack::payloads(1, &[item]).unwrap())
         }
     }
     let error = verify(&Memory).err().unwrap().to_string();

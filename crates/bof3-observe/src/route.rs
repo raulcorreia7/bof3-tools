@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! A route: the buttons a run presses, frame by frame, stored as a TOML file.
 //!
 //! ```toml

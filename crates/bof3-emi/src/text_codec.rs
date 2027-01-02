@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The game's text encodings: each byte is a character, a control code or a `{TAG}` marker.
 //!
 //! `decode` never drops a byte. A code without a known meaning is `{RAW:xx}`, and `encode` writes that tag back as

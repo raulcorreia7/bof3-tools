@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The Psy-Q file verbs (TIM, VAB, SEQ, SEP) over small synthetic inputs: each export reads back to
 //! the bytes it came from.
 

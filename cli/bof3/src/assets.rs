@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! `assets`: extract every game asset from the disc, or convert one asset.
 
 use std::env;
@@ -198,7 +198,7 @@ pub(crate) fn run(cli: AssetsCli) -> Result<i32> {
             Ok(EXIT_OK)
         }
         AssetsCommand::Extract(args) => extract_command(args),
-        AssetsCommand::ExtractAll(args) => crate::extract_all::run(args).map_err(Error::Usage),
+        AssetsCommand::ExtractAll(args) => crate::extract_all::run(args).map_err(|error| Error::Usage(error.to_string())),
         AssetsCommand::Coverage(args) => coverage_command(args),
         AssetsCommand::Terrain(args) => terrain_command(args),
         AssetsCommand::Soundfont(args) => soundfont_command(args),
@@ -527,7 +527,7 @@ fn import_sprite_sheet(args: ImportSpriteSheet) -> Result<i32> {
 }
 
 /// The cell sizes from the executable `--exe` names.
-fn sprite_sizes(exe: Option<&Path>, verb: &str) -> Result<sprites::SpriteSizes> {
+fn sprite_sizes(exe: Option<&Path>, verb: &str) -> Result<sprites::Sizes> {
     let exe = exe.ok_or_else(|| Error::Usage(format!("{verb} needs --exe, the executable SLUS_004.22")))?;
     Ok(sprites::sprite_sizes(&read_file(exe)?)?)
 }

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The game's text as the format modules share it: where the strings sit in a payload, the strings
 //! of a payload as JSON, the strings a documented table places, and the source of a string.
 //!

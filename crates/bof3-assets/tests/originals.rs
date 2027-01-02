@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The original bytes of every asset: the catalog's hashes match the disc
 //! slices, and every type with a codec comes back to its own bytes.
 //!
@@ -195,7 +196,7 @@ fn every_type_with_a_codec_comes_back_to_its_own_bytes() {
     // A cue table and a scene table: the codec rebuilds them.
     for path in with_suffix(tree, ".emi8") {
         let payload = fs::read(&path).unwrap();
-        let same = bof3_emi::cue::CueTable::decode(&payload).map(|table| table.encode() == payload).unwrap_or(false);
+        let same = bof3_emi::cue::Table::decode(&payload).map(|table| table.encode() == payload).unwrap_or(false);
         record("audio-cues", same);
     }
     for path in with_suffix(tree, ".emi0") {
@@ -204,7 +205,7 @@ fn every_type_with_a_codec_comes_back_to_its_own_bytes() {
             continue;
         }
         let payload = fs::read(&path).unwrap();
-        let same = bof3_formats::scene::SceneTable::decode(&payload).map(|table| table.encode() == payload).unwrap_or(false);
+        let same = bof3_formats::scene::Table::decode(&payload).map(|table| table.encode() == payload).unwrap_or(false);
         record("area-actor-defs", same);
     }
 

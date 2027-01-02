@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Which palette row a texture is drawn with: the palette arena, the texture sheets, and the
 //! draw rules that name both.
 //!
@@ -63,7 +64,7 @@ const TERRAIN_DEPTH_BIT: u32 = 31;
 
 /// A type-0 palette in the arena: its entry, and where its first word sits in the arena.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct ClutBlock {
+pub struct Block {
     /// EMI slot of the palette entry.
     pub slot: usize,
     /// Arena word of the block's first color.
@@ -72,7 +73,7 @@ pub struct ClutBlock {
     pub words: usize,
 }
 
-impl ClutBlock {
+impl Block {
     /// The block loaded from a type-0 entry at `ram` with `payload_bytes` bytes, or `None`
     /// when it does not load into the arena.
     pub fn new(slot: usize, ram: u32, payload_bytes: usize) -> Option<Self> {
@@ -100,7 +101,7 @@ pub struct ResidentClutBlock {
     /// Disc path of the archive that loads the block (`BIN/BATTLE/BATL_OVR.EMI`).
     pub archive: String,
     /// The block's entry and arena span.
-    pub block: ClutBlock,
+    pub block: Block,
     /// The color words, in stored order.
     pub values: Vec<u16>,
 }
@@ -109,7 +110,7 @@ impl ResidentClutBlock {
     /// The block a type-0 payload loaded at `ram` holds, or `None` when it does not load into
     /// the arena.
     pub fn new(archive: impl Into<String>, slot: usize, ram: u32, payload: &[u8]) -> Option<Self> {
-        let block = ClutBlock::new(slot, ram, payload.len())?;
+        let block = Block::new(slot, ram, payload.len())?;
         let (pairs, _) = payload.as_chunks::<2>();
         let values = pairs.iter().map(|pair| u16::from_le_bytes(*pair)).collect();
         Some(Self { archive: archive.into(), block, values })

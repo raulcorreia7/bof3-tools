@@ -1,13 +1,14 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Previews of a bank through the audio library: a sample as the library auditions it, and one note of a
 //! program or of a single tone as the game's sound driver plays it. The bank is packed with a one-note
 //! sequence into an archive the library reads, so every preview has the driver's pitch, envelope, loop,
 //! interpolation and mix, and the library's stereo 44.1 kHz output.
 
 use bof3_assets::sound::Pcm;
-use bof3_emi::pack::{Payload, pack_payloads};
+use bof3_emi::pack::{self, Payload};
 use bof3_emi::{TYPE_SEP, TYPE_VAB_BODY, TYPE_VAB_HEADER};
 use bof3player::catalog::{Item, MediaType};
-use bof3player::{Library, MemorySource, NoNaming};
+use bof3player::{Library, Memory, NoNaming};
 use psx_formats::sep::{Event, Package, Sequence};
 use psx_formats::vab;
 
@@ -56,16 +57,16 @@ pub struct Note {
 /// Renders sample `sample` of a bank as the library auditions it: keyed on at the centre note of the first
 /// audible tone that names it, with that tone's envelope and volume, centred, and released after one pass
 /// of the sample. `header` and `body` are the bank's `.vh` and `.vb`, so an edited bank plays as edited.
-pub fn sample_pcm(header: &[u8], body: &[u8], sample: u32) -> Result<Pcm, String> {
+pub fn sample_pcm(header: &[u8], body: &[u8], sample: u32) -> crate::Result<Pcm> {
     let archive = bank_archive(header, body, None)?;
-    render_preview(&archive, |item| item.media_type == MediaType::Sample && item.sub_index == sample).ok_or_else(|| format!("the bank has no sample {sample}"))?
+    render_preview(&archive, |item| item.media_type == MediaType::Sample && item.sub_index == sample).ok_or_else(|| crate::Error::NotFound(format!("bank sample {sample}")))?
 }
 
 /// Renders one note as the game's sound driver plays it: keyed on at full velocity on the driver's first
 /// tick, held for `note.hold` seconds, then released, with the driver's two-second tail. Every tone the
 /// note keys has its pitch from its centre note and fine tune, its envelope, its sample's loop and its
 /// volume and pan.
-pub fn note_pcm(header: &[u8], body: &[u8], note: &Note) -> Result<Pcm, String> {
+pub fn note_pcm(header: &[u8], body: &[u8], note: &Note) -> crate::Result<Pcm> {
     let (header, program) = match note.keys {
         Keys::Program(program) => (header.to_vec(), program),
         Keys::Tone { block, slot } => only_tone(header, body, block, slot, note.note)?,
@@ -73,17 +74,17 @@ pub fn note_pcm(header: &[u8], body: &[u8], note: &Note) -> Result<Pcm, String> 
     let hold = (note.hold.max(0.0) * PREVIEW_TICKS_PER_SECOND).round().max(1.0) as u32;
     let package = Package { sequences: vec![one_note(program, note.note, hold)] }.encode();
     let archive = bank_archive(&header, body, Some(&package))?;
-    render_preview(&archive, |item| item.media_type == MediaType::Music).ok_or_else(|| "the preview sequence is not in the catalog".to_string())?
+    render_preview(&archive, |item| item.media_type == MediaType::Music).ok_or_else(|| crate::Error::NotFound("preview sequence in catalog".to_string()))?
 }
 
 /// The header with every other tone of the program of tone `block`/`slot` emptied, and that program.
-fn only_tone(header: &[u8], body: &[u8], block: u8, slot: u8, note: u8) -> Result<(Vec<u8>, u8), String> {
-    let mut bank = vab::Bank::parse(header, body).map_err(|error| error.to_string())?;
+fn only_tone(header: &[u8], body: &[u8], block: u8, slot: u8, note: u8) -> crate::Result<(Vec<u8>, u8)> {
+    let mut bank = vab::Bank::parse(header, body).map_err(|error| crate::Error::Invalid(error.to_string()))?;
     let is_it = |tone: &vab::Tone| tone.storage_block == block && tone.tone_slot == slot;
-    let tone = *bank.tones.iter().find(|tone| is_it(tone)).ok_or_else(|| format!("the bank has no tone in block {block}, slot {slot}"))?;
-    let program = u8::try_from(tone.program).ok().filter(|_| tone.is_usable(bank.vag_count)).ok_or_else(|| "the tone names no sample the bank holds".to_string())?;
+    let tone = *bank.tones.iter().find(|tone| is_it(tone)).ok_or_else(|| crate::Error::NotFound(format!("tone in block {block}, slot {slot}")))?;
+    let program = u8::try_from(tone.program).ok().filter(|_| tone.is_usable(bank.vag_count)).ok_or_else(|| crate::Error::Invalid("the tone names no sample the bank holds".to_string()))?;
     if !(tone.min_note..=tone.max_note).contains(&note) {
-        return Err(format!("the tone answers notes {} to {}", tone.min_note, tone.max_note));
+        return Err(crate::Error::Invalid(format!("the tone answers notes {} to {}", tone.min_note, tone.max_note)));
     }
     for other in bank.tones.iter_mut().filter(|other| other.program == tone.program && !is_it(other)) {
         other.vag = 0;
@@ -110,21 +111,21 @@ fn one_note(program: u8, note: u8, hold: u32) -> Sequence {
 }
 
 /// An archive of one bank and, when given, one sequence package: the bank is the archive's bank 0.
-fn bank_archive(header: &[u8], body: &[u8], package: Option<&[u8]>) -> Result<Vec<u8>, String> {
+fn bank_archive(header: &[u8], body: &[u8], package: Option<&[u8]>) -> crate::Result<Vec<u8>> {
     let mut payloads = vec![Payload { bytes: header, file_type: TYPE_VAB_HEADER, ram_ptr: 0 }, Payload { bytes: body, file_type: TYPE_VAB_BODY, ram_ptr: 0 }];
     if let Some(bytes) = package {
         payloads.push(Payload { bytes, file_type: TYPE_SEP, ram_ptr: 0 });
     }
-    pack_payloads(PREVIEW_ARCHIVE_VERSION, &payloads).map_err(|error| error.to_string())
+    Ok(pack::payloads(PREVIEW_ARCHIVE_VERSION, &payloads)?)
 }
 
 /// Renders the first catalog item of `archive` that `wanted` picks, or `None` when it picks none.
-fn render_preview(archive: &[u8], wanted: impl Fn(&Item) -> bool) -> Option<Result<Pcm, String>> {
-    let mut source = MemorySource::new();
+fn render_preview(archive: &[u8], wanted: impl Fn(&Item) -> bool) -> Option<crate::Result<Pcm>> {
+    let mut source = Memory::new();
     source.add(PREVIEW_PATH, archive);
     let library = match Library::open_with(source, &NoNaming) {
         Ok(library) => library,
-        Err(error) => return Some(Err(error.to_string())),
+        Err(error) => return Some(Err(crate::Error::Invalid(error.to_string()))),
     };
     let item = library.catalog().items().iter().find(|item| wanted(item))?;
     Some(
@@ -134,7 +135,7 @@ fn render_preview(archive: &[u8], wanted: impl Fn(&Item) -> bool) -> Option<Resu
                 let samples = player.render_all()?;
                 Ok(Pcm { sample_rate: player.sample_rate(), channels: player.channels(), samples })
             })
-            .map_err(|error| error.to_string()),
+            .map_err(|error| crate::Error::Invalid(error.to_string())),
     )
 }
 

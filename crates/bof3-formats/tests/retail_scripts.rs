@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Every retail script table decodes to its ops and back byte for byte, its text form imports to the
 //! stored bytes, and every op stays where the step functions would step: a jump lands on a step of
 //! its stream and a shown frame's reads stay in the table.
@@ -9,7 +10,7 @@ mod support;
 use bof3_emi::Archive;
 use bof3_formats::Format;
 use bof3_formats::classify;
-use bof3_formats::script::ScriptTable;
+use bof3_formats::script::Table;
 use bof3_formats::script::program::{Coverage, Op, Program};
 use bof3_formats::script::text;
 
@@ -32,7 +33,7 @@ const PINNED: [Pinned; 3] = [
 ];
 
 /// Where each record of `table` starts in the payload, per section.
-fn record_starts(table: &ScriptTable) -> Vec<Vec<usize>> {
+fn record_starts(table: &Table) -> Vec<Vec<usize>> {
     let mut base = table.dir_bytes as usize;
     let mut starts = Vec::new();
     for section in &table.sections {
@@ -71,7 +72,7 @@ fn check(name: &str, payload: &[u8], failures: &mut Vec<String>, draws_past_tabl
         Err(error) => failures.push(format!("{name}: text: {error}")),
     }
 
-    let table = ScriptTable::decode(payload).expect("the program decoded the table");
+    let table = Table::decode(payload).expect("the program decoded the table");
     for ((section_index, section), starts) in program.sections.iter().enumerate().zip(record_starts(&table)) {
         for ((record_index, record), start) in section.records.iter().enumerate().zip(starts) {
             let Some(stream) = record.stream() else { continue };

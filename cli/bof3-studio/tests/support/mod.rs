@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Retail-input discovery for the editor's tests.
 //!
 //! `tests/retail.rs` and the unit tests in `src/` (through `main.rs`) share this module.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The text type's files: the stored payload, one JSON row per string and a plain-text view,
 //! beside a run-wide index. The synthetic archive exercises the table, a string table and the
 //! payloads the scan drops; the retail disc is covered by the hands-on run in the task report.
@@ -59,7 +60,7 @@ fn archive(disc: &Path) -> PathBuf {
         Payload { bytes: &labels(), file_type: 0, ram_ptr: 0x8001_a000 },
         Payload { bytes: &sprite_noise(), file_type: 1, ram_ptr: 0x8003_b800 },
     ];
-    let bytes = pack::pack_payloads(1, &payloads).expect("the synthetic archive packs");
+    let bytes = pack::payloads(1, &payloads).expect("the synthetic archive packs");
     let path = disc.join("BIN/ETC/TEST.EMI");
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(&path, bytes).unwrap();

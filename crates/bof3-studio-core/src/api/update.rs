@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Studio update status and check endpoints (`/api/update/status`, `/api/update/check`).
 //!
 //! Offline-safe and zero-dependency: reads optional cached release status, supports local
@@ -11,7 +12,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::ApiResponse;
+use super::Response;
 
 const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 const CACHE_TTL_SECS: u64 = 24 * 60 * 60;
@@ -139,19 +140,24 @@ fn write_cached(st: &StudioUpdateStatus) {
     }
 }
 
-fn load_manifest_json() -> Result<String, String> {
+fn load_manifest_json() -> crate::Result<String> {
     if let Ok(local) = env::var("BOF3_UPDATE_MANIFEST_PATH")
         && !local.trim().is_empty()
     {
-        return fs::read_to_string(local.trim()).map_err(|e| format!("read manifest: {e}"));
+        return Ok(fs::read_to_string(local.trim())?);
     }
     let url = env::var("BOF3_UPDATE_URL").ok().filter(|u| !u.trim().is_empty()).unwrap_or_else(|| "https://api.github.com/repos/raulcorreia7/bof3-tools/releases".to_string());
     let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(3))).build().into();
-    let mut resp = agent.get(&url).header("Accept", "application/vnd.github+json").header("User-Agent", "bof3-edit").call().map_err(|e| format!("could not reach release endpoint: {e}"))?;
-    resp.body_mut().read_to_string().map_err(|e| format!("read release manifest: {e}"))
+    let mut resp = agent
+        .get(&url)
+        .header("Accept", "application/vnd.github+json")
+        .header("User-Agent", "bof3-edit")
+        .call()
+        .map_err(|e| crate::Error::Invalid(format!("could not reach release endpoint: {e}")))?;
+    resp.body_mut().read_to_string().map_err(|e| crate::Error::Invalid(format!("read release manifest: {e}")))
 }
 
-pub(crate) fn status() -> ApiResponse {
+pub(crate) fn status() -> Response {
     let st = read_cached(None).unwrap_or_else(|| StudioUpdateStatus {
         status: "unchecked".into(),
         current_version: CURRENT_VERSION.to_string(),
@@ -163,10 +169,10 @@ pub(crate) fn status() -> ApiResponse {
         from_cache: false,
         message: Some("no cached update check yet".into()),
     });
-    ApiResponse::ok_json(&st)
+    Response::ok_json(&st)
 }
 
-pub(crate) fn check(body: &[u8]) -> ApiResponse {
+pub(crate) fn check(body: &[u8]) -> Response {
     let req: Value = if body.is_empty() { Value::Null } else { serde_json::from_slice(body).unwrap_or(Value::Null) };
     let channel = match req["channel"].as_str().unwrap_or("stable") {
         "beta" => "beta",
@@ -175,11 +181,11 @@ pub(crate) fn check(body: &[u8]) -> ApiResponse {
     };
     let force = req["force"].as_bool().unwrap_or(false);
     if !force && let Some(cached) = read_cached(Some(channel)) {
-        return ApiResponse::ok_json(&cached);
+        return Response::ok_json(&cached);
     }
 
     let now = now_epoch();
-    let res = match load_manifest_json().and_then(|raw| serde_json::from_str::<Vec<ReleaseEntry>>(&raw).map_err(|e| format!("parse manifest: {e}"))) {
+    let res = match load_manifest_json().and_then(|raw| Ok(serde_json::from_str::<Vec<ReleaseEntry>>(&raw)?)) {
         Ok(entries) => {
             let mut best: Option<(Semver, Option<String>)> = None;
             for entry in entries {
@@ -234,9 +240,9 @@ pub(crate) fn check(body: &[u8]) -> ApiResponse {
             release_url: None,
             checked_at_epoch: now,
             from_cache: false,
-            message: Some(err),
+            message: Some(err.to_string()),
         },
     };
     write_cached(&res);
-    ApiResponse::ok_json(&res)
+    Response::ok_json(&res)
 }

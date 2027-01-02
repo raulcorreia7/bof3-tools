@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Local text sources and translations.
 
 use std::path::PathBuf;

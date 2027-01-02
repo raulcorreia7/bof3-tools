@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The Psy-Q files over the retail disc: every joined texture through TIM and back, every sound bank
 //! through VAB and VH/VB, every sequence package through SEP and SEQ. Each case asserts a pinned count.
 //!
@@ -75,7 +76,7 @@ fn retail_joined_textures_round_trip_through_tim() {
                 // The CLUT block that holds the row takes the row back unchanged.
                 let stored = blocks.get(&(row.palette_archive.as_str(), row.palette)).expect("the palette entry");
                 let block_entry = discs.iter().find(|other| other.path == row.palette_archive).map(|other| &other.archive.entries()[row.palette]).expect("the palette archive");
-                let at = texture::ClutBlock::new(row.palette, block_entry.ram_ptr, stored.len())
+                let at = texture::Block::new(row.palette, block_entry.ram_ptr, stored.len())
                     .and_then(|clut_block| texture::arena_word(row.clut).map(|word| word - clut_block.arena_word))
                     .expect("the row lies in its CLUT block");
                 assert_eq!(clut::splice(stored, at, &block.words).expect("splices"), *stored, "{name}: the block");

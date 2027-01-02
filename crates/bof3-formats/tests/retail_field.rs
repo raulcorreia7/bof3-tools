@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The field readers over the retail disc: every area's setup stream walks to its end, its records'
 //! scene ids name rows of the area's own scene table, the record lengths are the game's own table, and
 //! every area has an encounter zone list.
@@ -89,7 +90,7 @@ fn every_setup_stream_walks_and_names_its_scene_rows() {
 fn terrain_counts_only_the_cells_on_each_map() {
     use bof3_formats::cells::{Grid, LOAD_ADDRESS};
     use bof3_formats::field::coverage::Terrain;
-    use bof3_formats::map::MapBundle;
+    use bof3_formats::map::Bundle;
 
     let Some(root) = support::retail_root() else { return };
     let mut terrain = Terrain::default();
@@ -99,7 +100,7 @@ fn terrain_counts_only_the_cells_on_each_map() {
         assert!(areas.insert(area));
         let entries = entries(&path);
         let at = |address| &entries.iter().find(|(ram, _)| *ram == address).expect("an area entry").1;
-        let map = MapBundle::decode(at(0x8010_4000)).unwrap();
+        let map = Bundle::decode(at(0x8010_4000)).unwrap();
         let grid = Grid::decode(at(LOAD_ADDRESS)).unwrap();
         assert_eq!(&map.encode(), at(0x8010_4000));
         assert_eq!(&grid.encode(), at(LOAD_ADDRESS));

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Combat hit, evade, revive, status, and buff/debuff calibration evaluators.
 
 use super::{
@@ -22,16 +23,32 @@ pub fn eval_true_hit_above_half(pct: i64) -> i64 {
     if pct > 50 { eval_true_hit_2rn(pct) } else { pct.clamp(0, 100) }
 }
 
-fn rng_tier_bonus(is_party: bool, modern: bool, lucky: bool, modern_bonus: i64, lucky_bonus: i64) -> i64 {
-    if !is_party {
-        return 0;
+enum RngTier {
+    Enemy,
+    Classic,
+    Modern,
+    Lucky,
+}
+
+impl RngTier {
+    fn from_flags(is_party: bool, modern: bool, lucky: bool) -> Self {
+        if !is_party {
+            Self::Enemy
+        } else if lucky {
+            Self::Lucky
+        } else if modern {
+            Self::Modern
+        } else {
+            Self::Classic
+        }
     }
-    if lucky {
-        lucky_bonus
-    } else if modern {
-        modern_bonus
-    } else {
-        0
+
+    fn bonus(self, modern_bonus: i64, lucky_bonus: i64) -> i64 {
+        match self {
+            Self::Enemy | Self::Classic => 0,
+            Self::Modern => modern_bonus,
+            Self::Lucky => lucky_bonus,
+        }
     }
 }
 
@@ -58,7 +75,7 @@ pub fn eval_physical_hit_chance_pct(req: HitChanceRequest) -> i64 {
     let agi_delta = (16.0 * (req.atk_agi - req.def_agi) as f64 / agi_denom * profile.stat_leverage_mult).round() as i64;
     let lvl_delta = if req.atk_level > 0 && req.def_level > 0 { ((req.atk_level - req.def_level) / 4).clamp(-5, 5) } else { 0 };
     let def_eva_pen = 18.min(req.def_evasion.max(0) / 2);
-    let rng_bonus = rng_tier_bonus(req.is_party_attacker, req.modern, req.lucky, HIT_MODERN_BONUS_PCT, HIT_LUCKY_BONUS_PCT);
+    let rng_bonus = RngTier::from_flags(req.is_party_attacker, req.modern, req.lucky).bonus(HIT_MODERN_BONUS_PCT, HIT_LUCKY_BONUS_PCT);
     let curve_bias = if req.is_party_attacker { profile.hit_evade_bias_pct as i64 } else { 0 };
     let raw = (base + agi_delta + lvl_delta - def_eva_pen + rng_bonus + curve_bias).clamp(25, 100);
     if req.is_party_attacker && (req.modern || req.lucky) { eval_true_hit_above_half(raw) } else { raw }
@@ -85,7 +102,7 @@ pub fn eval_physical_evade_chance_pct(req: EvadeChanceRequest) -> i64 {
     let agi_denom = (req.def_agi + req.atk_agi + 30).max(1) as f64;
     let agi_delta = (22.0 * (req.def_agi - req.atk_agi) as f64 / agi_denom * profile.stat_leverage_mult).round() as i64;
     let acc_gap = if req.atk_accuracy > 0 && req.atk_accuracy < 100 { (100 - req.atk_accuracy) / 2 } else { 0 };
-    let rng_bonus = rng_tier_bonus(req.is_party_defender, req.modern, req.lucky, EVADE_MODERN_BONUS_PCT, EVADE_LUCKY_BONUS_PCT);
+    let rng_bonus = RngTier::from_flags(req.is_party_defender, req.modern, req.lucky).bonus(EVADE_MODERN_BONUS_PCT, EVADE_LUCKY_BONUS_PCT);
     let od_bonus = if req.is_party_defender && req.overdrive_scaling { 3 } else { 0 };
     let curve_bias = if req.is_party_defender { profile.hit_evade_bias_pct as i64 } else { 0 };
     let floor_eva = if base > 0 { 1.max(base / 2) } else { 0 };
@@ -133,7 +150,7 @@ pub fn eval_status_ability_hit_chance_pct(req: StatusHitRequest) -> i64 {
     let profile = req.curve.profile();
     let int_denom = (req.atk_int.max(0) + req.def_int.max(0)) as f64 + STATUS_INT_ANCHOR;
     let int_delta = ((req.atk_int - req.def_int) as f64 / int_denom * STATUS_INT_DELTA_SCALE * profile.stat_leverage_mult).round() as i64;
-    let rng_bonus = rng_tier_bonus(req.is_party_caster, req.modern, req.lucky, STATUS_MODERN_BONUS_PCT, STATUS_LUCKY_BONUS_PCT);
+    let rng_bonus = RngTier::from_flags(req.is_party_caster, req.modern, req.lucky).bonus(STATUS_MODERN_BONUS_PCT, STATUS_LUCKY_BONUS_PCT);
     let curve_bias = if req.is_party_caster { profile.status_hit_bias_pct as i64 } else { 0 };
     let raw = (req.base_hit_pct + int_delta + rng_bonus + curve_bias).clamp(STATUS_MIN_PCT, STATUS_MAX_PCT);
     if req.is_party_caster && (req.modern || req.lucky) { eval_true_hit_above_half(raw) } else { raw }

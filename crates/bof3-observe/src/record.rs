@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The join of the GPU log to the entries: which entry a textured draw sampled, at what depth and
 //! with which CLUT row.
 //!

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Message tables: a `u16` offset table, then the messages it points at.
 //!
 //! `offset[0]` is the table's length in bytes, so the table holds `offset[0] / 2` slots. A slot holds the offset of
@@ -13,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use bof3_emi::text::codec::{self, Encoding};
 
 use crate::error::{Error, Result};
-use crate::text::source::{Origin, PayloadSource};
+use crate::text::source::{Origin, Payload};
 
 /// One exported message: its place, the slots that reach it, its bytes and its text.
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -93,7 +94,7 @@ pub fn export(payload: &[u8]) -> Result<Vec<u8>> {
 }
 
 /// The table as JSON, how many messages it lists, and the rows it wrote.
-pub fn export_counted(payload: &[u8], source: Option<&PayloadSource>) -> Result<(Vec<u8>, usize, Vec<Message>)> {
+pub fn export_counted(payload: &[u8], source: Option<&Payload>) -> Result<(Vec<u8>, usize, Vec<Message>)> {
     let table = parse(payload)?;
     if build(&table)? != payload {
         return Err(Error::Import("the table does not lay out to its own bytes; it is not exported".into()));

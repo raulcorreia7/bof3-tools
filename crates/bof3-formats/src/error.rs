@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The error type of the format modules.
 
 use std::fmt;
@@ -74,6 +75,8 @@ pub enum Error {
     Field(String),
     /// A memory card or save that does not read, or a save edit the game could not have produced.
     Save(String),
+    /// A codec round-trip check did not reproduce the input bytes.
+    RoundTrip(String),
 }
 
 impl fmt::Display for Error {
@@ -108,6 +111,7 @@ impl fmt::Display for Error {
             Self::Audio(message) | Self::Import(message) => f.write_str(message),
             Self::Field(message) => write!(f, "field: {message}"),
             Self::Save(message) => write!(f, "save: {message}"),
+            Self::RoundTrip(message) => f.write_str(message),
         }
     }
 }

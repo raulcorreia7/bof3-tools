@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Texture joins resolved in a replayed VRAM.
 //!
 //! A rule names a texture page and a CLUT row; the replay says which entries wrote them. The
@@ -89,7 +90,7 @@ pub fn resolve(vram: &Vram, page_x: u16, page_y: u16, clut: Clut, depth: Depth) 
 /// tables they read from `code`, the tile `descriptors` of its area map bundles and the `actors` of
 /// its area scene tables. An actor sheet joins only an upload of its own archive. Repeated joins of
 /// one texture, row and depth are kept once.
-pub fn scene_joins(scene: &Scene, vram: &Vram, descriptors: &[u32], actors: &[ActorSheet], code: &[Code]) -> Vec<Join> {
+pub fn joins(scene: &Scene, vram: &Vram, descriptors: &[u32], actors: &[ActorSheet], code: &[Code]) -> Vec<Join> {
     let mut joins: Vec<Join> = Vec::new();
     let mut push = |join: Join| {
         let seen = joins.iter().any(|old| old.texture == join.texture && old.clut == join.clut && old.depth == join.depth);
@@ -150,12 +151,12 @@ mod tests {
         let clut = Clut { x: 0, y: 496 };
         let own = ActorSheet { archive: AREA, id: 0x10, page: (448, 0), row: 0, clut, depth: Depth::Eight };
 
-        let joins = scene_joins(&scene, &vram, &[], std::slice::from_ref(&own), &[]);
+        let joins = joins(&scene, &vram, &[], std::slice::from_ref(&own), &[]);
         assert_eq!(joins.len(), 1);
         assert_eq!((&joins[0].texture, &joins[0].palette), (&Writer::entry(AREA, 0), &Writer::entry(AREA, 1)));
         assert_eq!((joins[0].page, joins[0].clut, joins[0].depth, joins[0].rule), ((448, 0), clut, Depth::Eight, Rule::Actor(0x10)));
 
         let other = ActorSheet { archive: "BIN/WORLD00/AREA002.EMI", ..own };
-        assert!(scene_joins(&scene, &vram, &[], &[other], &[]).is_empty(), "another area's record names no upload of this one");
+        assert!(self::joins(&scene, &vram, &[], &[other], &[]).is_empty(), "another area's record names no upload of this one");
     }
 }

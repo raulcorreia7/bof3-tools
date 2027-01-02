@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The textured top-down view over the retail area maps: every map bundle is drawn from its own
 //! area's replayed VRAM (`bof3_emi::replay::scenes::field`).
 //!
@@ -12,7 +13,7 @@ use std::path::Path;
 
 use bof3_emi::Archive;
 use bof3_emi::replay::{self, Vram, scenes};
-use bof3_formats::map::MapBundle;
+use bof3_formats::map::Bundle;
 use bof3_formats::map::terrain::top_down;
 use bof3_formats::{Format, classify};
 
@@ -52,7 +53,7 @@ fn retail_area_maps_draw_from_their_replayed_vram() {
             if classify(entry, payload) != Format::AreaMapBundle {
                 continue;
             }
-            let Ok(bundle) = MapBundle::decode(payload) else { continue };
+            let Ok(bundle) = Bundle::decode(payload) else { continue };
             let view = top_down(&bundle, &vram);
             bundles += 1;
             textured += view.textured;

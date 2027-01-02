@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The crate's one error type.
 
 use std::fmt;
@@ -32,6 +33,8 @@ pub enum Error {
     Job(String),
     /// A worker thread stopped before its work was sent.
     WorkerStopped,
+    /// A catalog ledger or span reconciliation failure.
+    Catalog(bof3_catalog::Error),
 }
 
 impl fmt::Display for Error {
@@ -51,6 +54,7 @@ impl fmt::Display for Error {
             Self::NoTypes => f.write_str("--only needs at least one type"),
             Self::Job(message) => f.write_str(message),
             Self::WorkerStopped => f.write_str("a worker thread stopped early"),
+            Self::Catalog(error) => write!(f, "{error}"),
         }
     }
 }
@@ -64,6 +68,7 @@ impl std::error::Error for Error {
             Self::Bank(error) => Some(error),
             Self::TextIndex(error) => Some(error),
             Self::Audio(error) => Some(error),
+            Self::Catalog(error) => Some(error),
             _ => None,
         }
     }
@@ -102,6 +107,12 @@ impl From<bof3_emi::ContainerError> for Error {
 impl From<bof3_formats::Error> for Error {
     fn from(error: bof3_formats::Error) -> Self {
         Self::Formats(error)
+    }
+}
+
+impl From<bof3_catalog::Error> for Error {
+    fn from(error: bof3_catalog::Error) -> Self {
+        Self::Catalog(error)
     }
 }
 

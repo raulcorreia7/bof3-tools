@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The VAB bank (entry types 6 and 7): the header with its programs and tones, and the body of
 //! ADPCM samples that shares the header's load argument (`wiki: formats/audio#bank-layout`).
 
@@ -77,7 +78,7 @@ pub fn split_file(file: &[u8]) -> Result<(Vec<u8>, Vec<u8>), Error> {
 /// own bytes, and the samples it sizes fit the body.
 pub fn check_pair(header: &[u8], body: &[u8]) -> Result<(), Error> {
     let bank = Bank::parse(header, body)?;
-    round_trip(header, body).map_err(Error::Import)?;
+    round_trip(header, body)?;
     let sized: usize = bank.vags.iter().map(|vag| vag.size as usize).sum();
     if sized > body.len() {
         return Err(Error::Import(format!("the header sizes {sized} bytes of samples; the body holds {}", body.len())));
@@ -118,13 +119,13 @@ pub static BODY: Description = Description {
 };
 
 /// Parses a header with its body and encodes the header again; `Err` names what differs.
-pub fn round_trip(header: &[u8], body: &[u8]) -> Result<(), String> {
-    let bank = Bank::parse(header, body).map_err(|error| error.to_string())?;
+pub fn round_trip(header: &[u8], body: &[u8]) -> crate::error::Result<()> {
+    let bank = Bank::parse(header, body).map_err(|error| Error::RoundTrip(error.to_string()))?;
     if bank.encode_header() != header {
-        return Err("the encoded header is not the header".into());
+        return Err(Error::RoundTrip("the encoded header is not the header".into()));
     }
     if bank.body_len() != body.len() {
-        return Err("the parsed body is not the body entry's length".into());
+        return Err(Error::RoundTrip("the parsed body is not the body entry's length".into()));
     }
     Ok(())
 }

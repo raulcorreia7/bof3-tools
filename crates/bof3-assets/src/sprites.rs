@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Character sprites: their palettes as JSON, and each section as a PNG sprite sheet with Aseprite JSON.
 //!
 //! The format lives in `bof3_formats::sprite` (frame sheets, palettes, animations, records and the draw).
@@ -18,10 +19,10 @@ use bof3_formats::sprite;
 
 use crate::Result;
 
-pub use bof3_formats::sprite::{CharacterSprites, Sheet, SpriteSizes, decode as parse};
+pub use bof3_formats::sprite::{Sheet, Sizes, decode as parse};
 
 /// The JSON of the palettes of one character sprites. `payload` is the decoded sprites: a whole container, or one section.
-pub fn character_sprites(payload: &[u8]) -> Result<Vec<u8>> {
+pub fn palettes(payload: &[u8]) -> Result<Vec<u8>> {
     Ok(bof3_formats::sprite::export_palettes(payload)?)
 }
 
@@ -63,21 +64,21 @@ pub fn image_name(json: &[u8]) -> Result<String> {
     Ok(sprite::image_name(json)?)
 }
 
-/// The cell sizes `g_SpriteSizes` holds in the executable (`SLUS_004.22`).
-pub fn sprite_sizes(executable: &[u8]) -> Result<SpriteSizes> {
-    Ok(SpriteSizes::from_executable(executable)?)
+/// The cell sizes `g_Sizes` holds in the executable (`SLUS_004.22`).
+pub fn sprite_sizes(executable: &[u8]) -> Result<Sizes> {
+    Ok(Sizes::from_executable(executable)?)
 }
 
 /// Section `section` of the stored `payload` as a sprite sheet drawn with palette `palette`. `image` is the
 /// PNG's file name, which the JSON names.
-pub fn sprite_sheet(payload: &[u8], section: usize, palette: usize, sizes: &SpriteSizes, image: &str) -> Result<Sheet> {
+pub fn sprite_sheet(payload: &[u8], section: usize, palette: usize, sizes: &Sizes, image: &str) -> Result<Sheet> {
     let sprites = sprite::decode(&unpack(payload)?.1)?;
     Ok(sprite::export(&sprites, section, palette, sizes, image)?)
 }
 
 /// The stored payload with a sprite sheet read back into the section it names; see
 /// `bof3_formats::sprite::import` for what changes.
-pub fn import_sprite_sheet(json: &[u8], png: &[u8], payload: &[u8], sizes: &SpriteSizes) -> Result<Vec<u8>> {
+pub fn import_sprite_sheet(json: &[u8], png: &[u8], payload: &[u8], sizes: &Sizes) -> Result<Vec<u8>> {
     let sprites = sprite::decode(&unpack(payload)?.1)?;
     let imported = sprite::encode(&sprite::import(&sprites, sizes, json, png)?)?;
     pack(payload, &imported)

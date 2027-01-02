@@ -1,8 +1,9 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Opaque game catalog builder and query handles (`bof3-catalog`).
 
 use std::ffi::c_char;
 
-use bof3_catalog::archive::ArchivePath;
+use bof3_catalog::archive::Path;
 use bof3_catalog::catalog::{Catalog, Scanned, Which, scan_archive};
 use serde::Serialize;
 
@@ -97,7 +98,7 @@ pub unsafe extern "C" fn bof3_catalog_builder_scan_archive(builder: *mut Bof3Cat
         let path = unsafe { read_cstr(archive_path, "archive_path") }?;
         // SAFETY: Caller guarantees `data` is readable for `len` bytes.
         let bytes = unsafe { read_slice(data, len, "data") }?;
-        let normalized = ArchivePath(path.replace('\\', "/").trim_start_matches('/').to_string());
+        let normalized = Path(path.replace('\\', "/").trim_start_matches('/').to_string());
         let scanned = scan_archive(&normalized, bytes).map_err(|error| (BOF3_ERR_PARSE, format!("scan archive {path}: {error}")))?;
         builder.scanned.push(scanned);
         Ok(())
@@ -149,7 +150,7 @@ pub unsafe extern "C" fn bof3_catalog_from_disc(disc: *mut Bof3Disc, out_catalog
         let mut scanned = Vec::with_capacity(emi_indices.len());
         for (index, path_str) in emi_indices {
             let bytes = disc.read_entry(index).map_err(|error| (BOF3_ERR_IO, format!("read disc archive {path_str}: {error}")))?;
-            let archive_path = ArchivePath(path_str.clone());
+            let archive_path = Path(path_str.clone());
             let entry = scan_archive(&archive_path, &bytes).map_err(|error| (BOF3_ERR_PARSE, format!("scan disc archive {path_str}: {error}")))?;
             scanned.push(entry);
         }

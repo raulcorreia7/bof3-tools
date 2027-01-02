@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The name and ASCII codecs: every byte survives a decode and an encode.
 
 mod support;

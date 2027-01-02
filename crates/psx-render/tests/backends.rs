@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The OpenGL ES renderer draws what the software renderer draws. Without an EGL display (a CI runner
 //! with no GPU or Mesa) the comparison skips and says why.
 

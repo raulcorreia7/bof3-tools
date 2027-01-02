@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 #![cfg(feature = "live-ffi")]
 
 use std::path::PathBuf;
@@ -9,7 +10,6 @@ use bof3_openbof_ffi::{
 };
 use emi::{Archive as EmiArchive, HEADER_SIZE as EMI_HEADER_SIZE, MAGIC as EMI_MAGIC, SECTOR_SIZE as EMI_SECTOR_SIZE, TOC_ENTRY_SIZE as EMI_TOC_ENTRY_SIZE};
 use psx_formats::adpcm::{BLOCK_BYTES as ADPCM_BLOCK_BYTES, BLOCK_SAMPLES as ADPCM_BLOCK_SAMPLES, State as AdpcmState, decode_block as adpcm_decode_block};
-use psx_formats::gfx::clut::word_to_view;
 use psx_formats::gfx::tim::{Block as TimBlock, File as TimFile, ID as TIM_ID, Mode as PsxTimMode};
 use psx_formats::vab::{Bank as VabBank, BankProgram, Program, Tone, encode_bank};
 
@@ -123,17 +123,7 @@ fn abi_and_memcard_round_trip() {
     assert_eq!(save::stored_checksum(rust_payload), save::checksum(rust_payload));
 }
 
-#[test]
-fn golden_tim_parity() {
-    let Some(dir) = golden_dir() else {
-        eprintln!("BOF3_GOLDEN_DIR unset; skipping live golden TIM parity test");
-        return;
-    };
-
-    let tim_bytes = std::fs::read(dir.join("synthetic.tim")).expect("read synthetic.tim");
-    let tim_cpp = tim_inspect(&tim_bytes).expect("inspect tim via openbof_ffi");
-    let tim_rs = TimFile::read(&tim_bytes).expect("read tim via psx_formats");
-
+fn assert_tim_headers_match(tim_bytes: &[u8], tim_rs: &TimFile, tim_cpp: &bof3_openbof_ffi::TimInfo) {
     assert_eq!(tim_rs.mode, PsxTimMode::Four);
     assert_eq!(tim_cpp.mode, TimMode::Indexed4 as u32);
     assert_eq!(tim_rs.mode.value(), tim_cpp.mode, "TIM mode");
@@ -146,15 +136,22 @@ fn golden_tim_parity() {
 
     let clut_rs = tim_rs.clut.as_ref().expect("synthetic.tim has CLUT");
     assert_eq!(tim_cpp.has_clut, 1);
-    assert_eq!(clut_rs.x, tim_cpp.clut_x, "TIM clut_x");
-    assert_eq!(clut_rs.y, tim_cpp.clut_y, "TIM clut_y");
-    assert_eq!(clut_rs.width, tim_cpp.clut_width_words, "TIM clut_width_words");
-    assert_eq!(clut_rs.height, tim_cpp.clut_height, "TIM clut_height");
+    assert_eq!((clut_rs.x, clut_rs.y, clut_rs.width, clut_rs.height), (tim_cpp.clut_x, tim_cpp.clut_y, tim_cpp.clut_width_words, tim_cpp.clut_height), "TIM CLUT geometry");
+    assert_eq!((tim_rs.image.x, tim_rs.image.y, tim_rs.image.width, tim_rs.image.height), (tim_cpp.image_x, tim_cpp.image_y, tim_cpp.image_width_words, tim_cpp.image_height), "TIM image geometry");
+}
 
-    assert_eq!(tim_rs.image.x, tim_cpp.image_x, "TIM image_x");
-    assert_eq!(tim_rs.image.y, tim_cpp.image_y, "TIM image_y");
-    assert_eq!(tim_rs.image.width, tim_cpp.image_width_words, "TIM image_width_words");
-    assert_eq!(tim_rs.image.height, tim_cpp.image_height, "TIM image_height");
+#[test]
+fn golden_tim_parity() {
+    let Some(dir) = golden_dir() else {
+        eprintln!("BOF3_GOLDEN_DIR unset; skipping live golden TIM parity test");
+        return;
+    };
+
+    let tim_bytes = std::fs::read(dir.join("synthetic.tim")).expect("read synthetic.tim");
+    let tim_cpp = tim_inspect(&tim_bytes).expect("inspect tim via openbof_ffi");
+    let tim_rs = TimFile::read(&tim_bytes).expect("read tim via psx_formats");
+
+    assert_tim_headers_match(&tim_bytes, &tim_rs, &tim_cpp);
 
     let rs_pixel_width = match tim_rs.mode {
         PsxTimMode::Four => u32::from(tim_rs.image.width) * 4,
@@ -163,45 +160,13 @@ fn golden_tim_parity() {
     };
     assert_eq!(rs_pixel_width, tim_cpp.pixel_width, "TIM pixel_width");
     assert_eq!(u32::from(tim_rs.image.height), tim_cpp.pixel_height, "TIM pixel_height");
-    assert_eq!(tim_cpp.pixel_width, 16);
-    assert_eq!(tim_cpp.pixel_height, 16);
+    assert_eq!((tim_cpp.pixel_width, tim_cpp.pixel_height), (16, 16));
     assert_eq!(tim_rs.write(), tim_bytes, "TIM round-trip must be byte-exact");
 
     let (cpp_w, cpp_h, cpp_rgba) = tim_decode_rgba8(&tim_bytes, 0).expect("decode tim rgba8");
-    let (rs_w, rs_h, rs_rgba) = decode_tim_rgba8_rust(&tim_rs, 0);
+    let (rs_w, rs_h, rs_rgba) = tim_rs.decode_rgba8(0);
     assert_eq!((cpp_w, cpp_h), (rs_w, rs_h), "TIM decoded dimensions");
     assert_eq!(cpp_rgba, rs_rgba, "TIM decoded RGBA8888 pixel parity");
-}
-
-fn decode_tim_rgba8_rust(tim: &TimFile, clut_row: usize) -> (u32, u32, Vec<u8>) {
-    let height = u32::from(tim.image.height);
-    let (width, rgba) = match tim.mode {
-        PsxTimMode::Four | PsxTimMode::Eight => {
-            let bits = if tim.mode == PsxTimMode::Four { 4 } else { 8 };
-            let pixels_per_word = 16 / bits;
-            let mask = (1u16 << bits) - 1;
-            let clut = tim.clut.as_ref().expect("indexed TIM has CLUT");
-            let row_start = clut_row * usize::from(clut.width);
-            let width = u32::from(tim.image.width) * pixels_per_word as u32;
-            let mut out = Vec::with_capacity((width * height * 4) as usize);
-            for &word in &tim.image.words {
-                for lane in 0..pixels_per_word {
-                    let idx = usize::from((word >> (lane * bits)) & mask);
-                    out.extend_from_slice(&word_to_view(clut.words[row_start + idx]));
-                }
-            }
-            (width, out)
-        }
-        PsxTimMode::Fifteen => {
-            let width = u32::from(tim.image.width);
-            let mut out = Vec::with_capacity((width * height * 4) as usize);
-            for &word in &tim.image.words {
-                out.extend_from_slice(&word_to_view(word));
-            }
-            (width, out)
-        }
-    };
-    (width, height, rgba)
 }
 
 fn decode_vab_sample_pcm16_rust(vb: &[u8], offset: u64, size: u32) -> Vec<i16> {
@@ -240,7 +205,7 @@ fn synthetic_tim_all_modes_rgba8_parity() {
     let tim4_bytes = tim4.write();
     for row in 0..2 {
         let cpp = tim_decode_rgba8(&tim4_bytes, row).expect("decode 4bpp");
-        let rs = decode_tim_rgba8_rust(&tim4, row as usize);
+        let rs = tim4.decode_rgba8(row as usize);
         assert_eq!(cpp, rs, "4bpp CLUT row {row} RGBA8888 parity");
     }
 
@@ -262,12 +227,12 @@ fn synthetic_tim_all_modes_rgba8_parity() {
         image: TimBlock { x: 320, y: 16, width: 2, height: 2, words: vec![0x0100, 0xFE02, 0x7F10, 0xFF80] },
     };
     let tim8_bytes = tim8.write();
-    assert_eq!(tim_decode_rgba8(&tim8_bytes, 0).expect("decode 8bpp"), decode_tim_rgba8_rust(&tim8, 0), "8bpp RGBA8888 parity");
+    assert_eq!(tim_decode_rgba8(&tim8_bytes, 0).expect("decode 8bpp"), tim8.decode_rgba8(0), "8bpp RGBA8888 parity");
 
     // 15bpp direct color.
     let tim15 = TimFile { mode: PsxTimMode::Fifteen, clut: None, image: TimBlock { x: 320, y: 32, width: 4, height: 1, words: vec![0x0000, 0x801F, 0x03E0, 0x7FFF] } };
     let tim15_bytes = tim15.write();
-    assert_eq!(tim_decode_rgba8(&tim15_bytes, 0).expect("decode 15bpp"), decode_tim_rgba8_rust(&tim15, 0), "15bpp RGBA8888 parity");
+    assert_eq!(tim_decode_rgba8(&tim15_bytes, 0).expect("decode 15bpp"), tim15.decode_rgba8(0), "15bpp RGBA8888 parity");
 
     // 24bpp direct color (3 word columns = 2 pixels per row, 2 rows = 4 RGB pixels).
     let rgb_pixels: &[[u8; 3]] = &[[0x00, 0x00, 0x00], [0xFF, 0x80, 0x10], [0x12, 0x34, 0x56], [0xAB, 0xCD, 0xEF]];
