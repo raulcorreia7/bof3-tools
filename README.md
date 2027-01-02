@@ -5,16 +5,14 @@
 
 **BOF3 projects:** [Decompilation](https://github.com/raulcorreia7/bof3-decomp) · [Classic](https://github.com/raulcorreia7/bof3-classic) · [Enhanced](https://github.com/raulcorreia7/bof3-enhanced) · [Downloads](https://github.com/raulcorreia7/bof3-downloads) · [Tools](https://github.com/raulcorreia7/bof3-tools) · [Player](https://github.com/raulcorreia7/bof3-player) · [Mod packs](https://github.com/raulcorreia7/bof3-modpacks) · [Mod releases](https://github.com/raulcorreia7/bof3-mods) · [Previews](https://raulcorreia7.github.io/bof3-previews/) · [Wiki](https://github.com/raulcorreia7/bof3-wiki) · [Status](https://github.com/raulcorreia7/bof3-status)
 
-Disc and asset tools for the US PlayStation release of *Breath of Fire III* (`SLUS-00422`), organized
-as a unified 13-crate Cargo workspace combining `bof3`, headless Axum Studio
-(`bof3-edit`, `bof3-studio-core`, `bof3-studio-schema`, `bof3-studio-wasm`), `bof3-ffi`, and
-`bof3-openbof-ffi`. Audio and PlayStation format primitives (`psx-formats`, `psx-cd`, `psx-audio`,
-`psx-machine`, `emi`, `bof3player`) are consumed directly from
-[`bof3-player`](https://github.com/raulcorreia7/bof3-player). It builds the command-line tool (`bof3`),
-the headless Axum Studio server and CLI (`bof3-edit` in `cli/bof3-studio`), the WebAssembly browser
-modpack cookers (`bof3-studio-wasm`), the C11 ABI library (`bof3-ffi`), and the thin OpenBOF C11 ABI
-consumer (`bof3-openbof-ffi`). Use them to pull the game's art, music, maps and text out into open
-formats, edit them, pack them back, or link the decoders across the Rust and C11 boundaries.
+Disc and asset tools for the US PlayStation release of *Breath of Fire III* (`SLUS-00422`) in a
+unified 13-crate Cargo workspace: the `bof3` command line, headless Axum Studio (`bof3-edit`,
+`bof3-studio-core`, `bof3-studio-schema`, `bof3-studio-wasm`), `bof3-ffi`, and
+`bof3-openbof-ffi`. PlayStation format, disc, audio, and machine crates (`psx-formats`, `psx-cd`,
+`psx-audio`, `psx-machine`, `emi`, `bof3player`) come directly from
+[`bof3-player`](https://github.com/raulcorreia7/bof3-player). Use the workspace to extract art,
+music, maps, and text into open formats, edit and repack them, or call the decoders from Rust and
+C11.
 
 **No game data is included.** Dump your own US disc (a Redump-verified CUE sheet and its two BIN
 tracks). This is a fan project, not affiliated with or endorsed by Capcom. *Breath of Fire* is
@@ -59,8 +57,9 @@ Run `./bof3 assets types` for every asset type, and `./bof3 --help` for every co
 
 ## Previews
 
-- [BOF3 Previews workbench](https://raulcorreia7.github.io/bof3-previews/): live before/after previews for the tools, mod packs, and ports.
-- No preview image is committed in this repository.
+Live before/after previews for the tools, mod packs, and ports are on the
+[BOF3 Previews workbench](https://raulcorreia7.github.io/bof3-previews/). No preview image is
+committed in this repository.
 
 ## Developers
 

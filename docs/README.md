@@ -1,7 +1,7 @@
 # Documentation index
 
-Index of every documentation file, decision record, and repository guide in `bof3-tools`. When an
-index entry disagrees with its target document or the code, the target and code win.
+Index of documentation files, decision records, and repository guides in `bof3-tools`. When an
+index entry disagrees with its target or the code, the target and code win.
 
 ## Guides and references
 
