@@ -7,6 +7,40 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.6.0] - 2027-01-02
+
+### Added
+
+- **Studio**
+  - Extracted `bof3-studio-core` (Axum HTTP and `B3FR` WebSocket server), `bof3-studio-schema`
+    (`ts-rs`), and `bof3-studio-wasm` (7 pure-Rust modpack cook handlers).
+  - Added `--data-dir` and `BOF3_DATA_DIR` parity and exposed Studio palette shortcuts including
+    Shift redo.
+
+### Changed
+
+- **Workspace & Architecture**
+  - Deduplicated shared `bof3-player` crates (`psx-*`, `emi`, and `bof3player`, removing ~31k LOC),
+    flattened crate directory layouts, and removed path stutters.
+  - Dropped GPUI/vendor and the inline JS Studio server, pruned stale GUI references and the `/api`
+    mount, and preferred `.zip` packs.
+  - Unified typed errors on `thiserror`, restored `MITNC-1.0` licensing, and aligned SPDX
+    `LicenseRef-MITNC-1.0` headers across all 241 first-party `.rs` files.
+- **Performance**
+  - Optimized LZ77, ADPCM, SPU voice mixing, SIMD CRC32 (269x), ZIP encoding (62.4x), and PBR
+    generation (1.86x).
+  - Added Linux fast linker (`wild`, `mold`, or `lld`) detection with split DWARF dev builds,
+    reused the Cargo target directory for `bof3-ffi`, and parallelized C11 ABI smoke checks.
+- **Documentation & Hygiene**
+  - Added `dprint` markdown checks, listed all release platforms in `README.md`, and simplified
+    `AGENTS.md` and docs prose.
+
+### Fixed
+
+- **Editor FFI**
+  - Aligned `engine_editor` FFI, pinned `DynamicEditorLibrary` to its owner thread, and synced
+    `step_frame` state.
+
 ## [1.5.2] - 2026-12-23
 
 ### Changed
@@ -223,4 +257,5 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 [1.5.0]: https://github.com/raulcorreia7/bof3-tools/compare/v1.4.0...v1.5.0
 [1.5.1]: https://github.com/raulcorreia7/bof3-tools/compare/v1.5.0...v1.5.1
 [1.5.2]: https://github.com/raulcorreia7/bof3-tools/compare/v1.5.1...v1.5.2
-[unreleased]: https://github.com/raulcorreia7/bof3-tools/compare/v1.5.2...HEAD
+[1.6.0]: https://github.com/raulcorreia7/bof3-tools/compare/v1.5.2...v1.6.0
+[unreleased]: https://github.com/raulcorreia7/bof3-tools/compare/v1.6.0...HEAD
