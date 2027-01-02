@@ -4,11 +4,11 @@
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
-    // `--names` overrides this inside `cli::main`. A default file that does not read is reported
+    // `--names` overrides this inside `cmd::main`. A default file that does not read is reported
     // and the player runs without titles.
     let (names, failure) = bof3player_app::discover::load_names(None);
     if let Some(failure) = failure {
         eprintln!("bof3player: {failure}; titles are not shown");
     }
-    bof3player_app::cli::main("bof3player", std::env::args_os().skip(1).collect(), &names)
+    bof3player_app::cmd::main("bof3player", std::env::args_os().skip(1).collect(), &names)
 }

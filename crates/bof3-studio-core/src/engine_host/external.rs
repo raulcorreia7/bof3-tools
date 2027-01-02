@@ -4,8 +4,8 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 
+use crate::layers::LayerStack;
 use crate::pack::{PackOptions, SyncReport, sync_to_dev_mods_dir};
-use crate::studio::layers::LayerStack;
 use crate::workspace::Workspace;
 
 use super::abi::{EngineHost, HostInputState, HostMetrics, LiveEditCapabilities, LogEntry, LogLevel, PlayMode, RuntimeControlCapabilities};

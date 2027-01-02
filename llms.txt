@@ -34,7 +34,7 @@ No game data, disc images, extracted assets, or game text are included; retail t
 - [Cargo.toml](Cargo.toml): Workspace member list (20 crates), workspace lints, and dev/test-disc profiles.
 - [cli/bof3/src/main.rs](cli/bof3/src/main.rs): `bof3` CLI entry point and feature-gated subcommands.
 - [cli/bof3-player/Cargo.toml](cli/bof3-player/Cargo.toml): Audio app binaries (`bof3player`, `bof3player-tui`).
-- [gui/bof3-studio/src/main.rs](gui/bof3-studio/src/main.rs): `bof3-edit` headless Axum Studio server and CLI entry point.
+- [cli/bof3-studio/src/main.rs](cli/bof3-studio/src/main.rs): `bof3-edit` headless Axum Studio server and CLI entry point.
 - [crates/bof3-assets/src/cook/mod.rs](crates/bof3-assets/src/cook/mod.rs): Offline cooker entry points (`upload`, `indexed`, `sprites`).
 - [crates/bof3-openbof-ffi/README.md](crates/bof3-openbof-ffi/README.md): Optional external C11 ABI consumer and differential parity suite.
 

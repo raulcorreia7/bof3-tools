@@ -5,14 +5,14 @@ use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
 
+use crate::dev_sync::sync_to_dev_overlay;
+use crate::modern_validators::{ModernLuauKind, modern_luau_template, validate_rml};
 use crate::pack::{PackOptionsV2, export_pack_v2};
+use crate::placeholder::{PLACEHOLDER_CELL_SIZE, PLACEHOLDER_SIZE, flat_normal_png, missing_texture_png};
 use crate::save_v2::{demo_save_v2, inspect_save_v2, patch_save_v2};
-use crate::studio::dev_sync::sync_to_dev_overlay;
-use crate::studio::modern_validators::{ModernLuauKind, modern_luau_template, validate_rml};
-use crate::studio::placeholder::{PLACEHOLDER_CELL_SIZE, PLACEHOLDER_SIZE, flat_normal_png, missing_texture_png};
-use crate::studio::substitutions::{FallbackChain, PbrCompanions, SubstitutionEntry, SubstitutionKind};
+use crate::substitutions::{FallbackChain, PbrCompanions, SubstitutionEntry, SubstitutionKind};
 
-use super::api_common::parse_json_body;
+use super::common::parse_json_body;
 use super::{ApiResponse, StudioState, base64_decode, base64_encode, query_param, sanitize_id, validate_safe_rel_path};
 
 pub(crate) fn workspace_mode(state: &StudioState) -> ApiResponse {

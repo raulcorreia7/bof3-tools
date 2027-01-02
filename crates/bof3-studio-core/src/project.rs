@@ -17,7 +17,7 @@ pub struct Project {
     archives_indexed: bool,
     edits: Edits,
     cache: BTreeMap<ArchivePath, Arc<Loaded>>,
-    cached_substitutions: Option<crate::studio::substitutions::SubstitutionRegistry>,
+    cached_substitutions: Option<crate::substitutions::SubstitutionRegistry>,
 }
 
 impl Deref for Project {
@@ -109,14 +109,14 @@ impl Project {
     }
 
     /// Returns the cached modern substitution registry, loading from disk once if needed.
-    pub fn substitutions(&mut self) -> Result<&crate::studio::substitutions::SubstitutionRegistry, String> {
+    pub fn substitutions(&mut self) -> Result<&crate::substitutions::SubstitutionRegistry, String> {
         if self.cached_substitutions.is_none() {
             let ws_dir = self.folder.join("studio-workspace");
-            let reg = if ws_dir.join(crate::studio::substitutions::SUBSTITUTIONS_FILE).exists() {
+            let reg = if ws_dir.join(crate::substitutions::SUBSTITUTIONS_FILE).exists() {
                 let ws = crate::workspace::Workspace::open_or_create(&ws_dir)?;
-                crate::studio::substitutions::SubstitutionRegistry::load_from_workspace(&ws)?
+                crate::substitutions::SubstitutionRegistry::load_from_workspace(&ws)?
             } else {
-                crate::studio::substitutions::SubstitutionRegistry::default()
+                crate::substitutions::SubstitutionRegistry::default()
             };
             self.cached_substitutions = Some(reg);
         }

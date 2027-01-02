@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
+use crate::editors::{LocalizationDoc, RenderOverridesDoc};
 use crate::spritesheet::SpriteSheet;
-use crate::studio::editors::{LocalizationDoc, RenderOverridesDoc};
 use crate::workspace::WORKSPACE_SCHEMA;
 
 /// Supported Studio scaffolding templates.

@@ -6,14 +6,14 @@ use std::collections::BTreeMap;
 use bof3_formats::gltf::{self, Geometry, Node, Primitive};
 use serde_json::{Value, json};
 
-use crate::studio::editors::{DataTablePatch, EnemyScaleSpec, LocalizationDoc, LuauTemplateKind, RenderOverridesDoc, luau_template, validate_strict_luau};
-use crate::studio::history::StudioCommand;
-use crate::studio::l10n_workbench::{DEFAULT_TEXTBOX_COLS, DEFAULT_TEXTBOX_LINES, validate_and_preview_text};
-use crate::studio::pbr::{PbrGenParams, generate_pbr_from_albedo_png};
-use crate::studio::scaffold::{ScaffoldKind, scaffold_item};
-use crate::studio::scaling_sim::{ScalingSimParams, simulate_curves};
+use crate::editors::{DataTablePatch, EnemyScaleSpec, LocalizationDoc, LuauTemplateKind, RenderOverridesDoc, luau_template, validate_strict_luau};
+use crate::history::StudioCommand;
+use crate::l10n_workbench::{DEFAULT_TEXTBOX_COLS, DEFAULT_TEXTBOX_LINES, validate_and_preview_text};
+use crate::pbr::{PbrGenParams, generate_pbr_from_albedo_png};
+use crate::scaffold::{ScaffoldKind, scaffold_item};
+use crate::scaling_sim::{ScalingSimParams, simulate_curves};
 
-use super::api_common::parse_json_body;
+use super::common::parse_json_body;
 use super::{ApiResponse, StudioState, base64_decode, base64_encode, query_param, sanitize_id, validate_safe_rel_path};
 
 const RENDER_DOC_PATH: &str = "media/materials/render.toml";

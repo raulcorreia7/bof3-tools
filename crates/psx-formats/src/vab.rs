@@ -9,6 +9,7 @@
 //! "SPU ADPCM Samples"; the header layout follows Sony's PlayStation sound
 //! library VAB format.
 
+#[path = "vab_file.rs"]
 pub mod file;
 
 use alloc::format;

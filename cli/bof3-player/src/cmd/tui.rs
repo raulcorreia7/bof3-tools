@@ -19,9 +19,9 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, Borders, Clear, Gauge, List, ListItem, ListState, Padding, Paragraph, Wrap};
 
-use crate::cli::Global;
-use crate::cli::audio::Deck;
-use crate::cli::commands::{clock, music_length, open_library};
+use crate::cmd::Global;
+use crate::cmd::audio::Deck;
+use crate::cmd::commands::{clock, music_length, open_library};
 use crate::spectrum::Spectrum;
 use bof3player::catalog::Naming;
 use bof3player::save::{ExportFormat, OggQuality, absolute};

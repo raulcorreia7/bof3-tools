@@ -10,7 +10,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, List, ListItem, ListState, Paragraph, Wrap};
 use ratatui::{DefaultTerminal, Frame};
 
-use crate::cli::tui::{ACCENT, hints};
+use crate::cmd::tui::{ACCENT, hints};
 use crate::discover::{self, Entry};
 
 struct Picker {

@@ -10,9 +10,9 @@ use std::thread::{self, JoinHandle};
 
 use serde_json::Value;
 
+use crate::layers::LayerStack;
 use crate::pack::{PackOptions, export_layered_pack_zip, sync_to_dev_mods_dir};
-use crate::studio::layers::LayerStack;
-use crate::studio::state::JobState;
+use crate::state::JobState;
 use crate::workflow::{ComfyClient, run_cli_hook};
 use crate::workspace::Workspace;
 

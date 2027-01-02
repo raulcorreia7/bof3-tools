@@ -2,9 +2,9 @@
 
 use serde::Serialize;
 
-use crate::studio::layers::LayerStack;
-use crate::studio::scaffold::ScaffoldKind;
-use crate::studio::state::WorkspacePreset;
+use crate::layers::LayerStack;
+use crate::scaffold::ScaffoldKind;
+use crate::state::WorkspacePreset;
 use crate::workflow::WorkflowTask;
 use crate::workspace::Workspace;
 

@@ -1,6 +1,6 @@
 # Asset editor and modern studio (`bof3-edit`)
 
-What `bof3-studio` (`gui/bof3-studio`, binary `bof3-edit`) offers for each EMI entry format that
+What `bof3-studio` (`cli/bof3-studio`, binary `bof3-edit`) offers for each EMI entry format that
 `bof3_formats::classify` knows.
 
 ## Cross-platform Axum Studio (default)
@@ -105,7 +105,7 @@ family to use another one.
 
 The left panel's **Game** tree files every entry of the disc once, the way the developers keep their
 assets. `crates/bof3-catalog/src/catalog.rs` holds the rules (re-exported by
-`gui/bof3-studio/src/catalog.rs`); each cites its decomp symbol
+`cli/bof3-studio/src/catalog.rs`); each cites its decomp symbol
 (`include/sys/cd_format.h` `EMI_SLOT_*`, `EMI_FAMILY_*`) or format doc. An entry goes to the first match:
 
 1. A fixed game table (`ETC/GAME.EMI` entry 0, `ETC/START.EMI` entry 8, found by the editor's table

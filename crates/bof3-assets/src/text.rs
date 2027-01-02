@@ -5,6 +5,7 @@
 //! holds text, the stored bytes, one JSON row per string and a plain-text view. [`known`] places the strings of
 //! the documented tables, and the scan finds the loose ones.
 
+#[path = "text_inventory.rs"]
 pub mod inventory;
 
 use bof3_formats::message::table;

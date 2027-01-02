@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::engine_host::{EngineHost, HostMetrics, LogEntry};
-use crate::studio::state::WorkspacePreset;
+use crate::state::WorkspacePreset;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]

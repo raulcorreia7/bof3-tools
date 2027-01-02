@@ -1,6 +1,6 @@
 //! Transactional Undo/Redo command history over `LayerStack`.
 
-use crate::studio::layers::{LayerAsset, LayerOp, LayerStack};
+use crate::layers::{LayerAsset, LayerOp, LayerStack};
 
 /// Default maximum undo entries kept in memory.
 pub const DEFAULT_MAX_HISTORY_DEPTH: usize = 256;

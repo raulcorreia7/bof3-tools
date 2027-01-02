@@ -6,7 +6,7 @@ use sha2::{Digest, Sha256};
 use std::fs;
 
 fn fixture_input(root: &std::path::Path) {
-    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/rebuild");
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/rebuild");
     fs::create_dir_all(root).unwrap();
     for name in ["ALPHA.TXT", "ZETA.BIN"] {
         fs::copy(fixture.join(name), root.join(name)).unwrap();

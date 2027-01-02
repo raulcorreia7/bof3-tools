@@ -10,7 +10,7 @@ as a unified 20-crate Cargo workspace combining `bof3`, `bof3-player`, headless 
 (`bof3-edit`, `bof3-studio-core`, `bof3-studio-schema`, `bof3-studio-wasm`), `bof3-ffi`, and
 `bof3-openbof-ffi`. It builds the command-line tool (`bof3`), the audio player apps (`bof3player`,
 `bof3player-tui` in `cli/bof3-player`), the headless Axum Studio server and CLI (`bof3-edit` in
-`gui/bof3-studio`), the WebAssembly browser modpack cookers (`bof3-studio-wasm`), the C11 ABI
+`cli/bof3-studio`), the WebAssembly browser modpack cookers (`bof3-studio-wasm`), the C11 ABI
 library (`bof3-ffi`), and the thin OpenBOF C11 ABI consumer (`bof3-openbof-ffi`). Use them to pull
 the game's art, music, maps and text out into open formats, edit them, pack them back, play its
 audio, or link the decoders across the Rust and C11 boundaries.
@@ -113,7 +113,7 @@ missing for the Make targets.
   vulnerability.
 
 Related projects: [bof3-player](https://github.com/raulcorreia7/bof3-player) and
-[bof3-studio](gui/bof3-studio) (both integrated into this unified
+[bof3-studio](cli/bof3-studio) (both integrated into this unified
 workspace), [bof3-wiki](https://raulcorreia7.github.io/bof3-wiki/) documents the file formats,
 [bof3-decomp](https://github.com/raulcorreia7/bof3-decomp) uses `bof3` to rebuild a matching disc,
 [bof3-classic](https://github.com/raulcorreia7/bof3-classic) is the classic PC port, and

@@ -5,12 +5,12 @@ use std::collections::BTreeMap;
 use bof3_studio_schema::{StudioHistoryResponse, StudioStatsResponse};
 use serde_json::{Value, json};
 
+use crate::history::StudioCommand;
 use crate::pack::{PackOptions, export_layered_pack_zip};
-use crate::studio::history::StudioCommand;
-use crate::studio::palette::CommandPalette;
+use crate::palette::CommandPalette;
 use crate::workflow::{WorkflowTask, chainner_template, comfyui_template};
 
-use super::api_common::parse_json_body;
+use super::common::parse_json_body;
 use super::{ApiResponse, StudioState, mime_for_path, query_param, sanitize_id, validate_safe_rel_path};
 
 pub(crate) fn stats(state: &StudioState) -> ApiResponse {
