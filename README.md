@@ -136,4 +136,4 @@ without being merged. That repository is unaffiliated with this project.
 
 ## License
 
-CC0-1.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+MITNC-1.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).

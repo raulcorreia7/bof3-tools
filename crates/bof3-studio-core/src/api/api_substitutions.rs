@@ -1,11 +1,11 @@
-//! Modern replacement registry, `dev/` overlay sync, `.pk4` v2 export, RML validation,
+//! Modern replacement registry, `dev/` overlay sync, `.zip` v2 export, RML validation,
 //! modern `--!strict` Luau prototypes, and Save Schema v2 API handlers.
 
 use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
 
-use crate::pack::{PackOptionsV2, export_pk4_v2};
+use crate::pack::{PackOptionsV2, export_pack_v2};
 use crate::save_v2::{demo_save_v2, inspect_save_v2, patch_save_v2};
 use crate::studio::dev_sync::sync_to_dev_overlay;
 use crate::studio::modern_validators::{ModernLuauKind, modern_luau_template, validate_rml};
@@ -148,7 +148,7 @@ pub(crate) fn dev_sync(state: &StudioState) -> ApiResponse {
     ApiResponse::ok_json(&report)
 }
 
-pub(crate) fn export_pk4_v2_route(state: &StudioState, body: &[u8]) -> ApiResponse {
+pub(crate) fn export_pack_v2_route(state: &StudioState, body: &[u8]) -> ApiResponse {
     let opts: PackOptionsV2 = if body.is_empty() {
         PackOptionsV2::default_for("custom-pack", "Custom BOF3 Pack", "1.0.0")
     } else {
@@ -161,8 +161,8 @@ pub(crate) fn export_pk4_v2_route(state: &StudioState, body: &[u8]) -> ApiRespon
     let Ok(layers) = state.layers.lock() else { return ApiResponse::error(500, "layers lock poisoned") };
     let Ok(subs) = state.substitutions.lock() else { return ApiResponse::error(500, "substitutions lock poisoned") };
     let safe_id = sanitize_id(&opts.id);
-    let out = ws.root.join("dist").join(format!("{safe_id}-v2.pk4"));
-    match export_pk4_v2(&ws, &layers, &subs, &out, &opts) {
+    let out = ws.root.join("dist").join(format!("{safe_id}-v2.zip"));
+    match export_pack_v2(&ws, &layers, &subs, &out, &opts) {
         Ok(report) => ApiResponse::ok_json(&json!({ "path": out.display().to_string(), "report": report })),
         Err(err) => ApiResponse::error(400, &err),
     }

@@ -5,7 +5,7 @@ import subprocess
 import sys
 
 APPS = {"bof3", "bof3-studio", "bof3player-app"}
-UI = {"gpui", "ratatui", "cpal"}
+UI = {"ratatui", "cpal"}
 
 metadata = json.loads(subprocess.check_output(["cargo", "metadata", "--no-deps", "--format-version", "1", "--locked"]))
 members = {package["name"] for package in metadata["packages"]}

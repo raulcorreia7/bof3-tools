@@ -1,4 +1,4 @@
-# Unified 17-crate Rust workspace recipes for bof3-tools.
+# Unified 20-crate Rust workspace recipes for bof3-tools.
 # Cross-platform across Linux, macOS, and Windows.
 
 set shell := ["sh", "-eu", "-c"]
@@ -61,7 +61,7 @@ clippy:
 
 # Run cargo-deny policy checks (advisories, bans, licenses, sources).
 deny:
-    cargo deny check
+    cargo deny --locked check
 
 # Verify workspace crate layering boundaries.
 layers:

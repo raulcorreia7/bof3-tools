@@ -396,18 +396,18 @@ pub(crate) fn l10n_validate(body: &[u8]) -> ApiResponse {
     ApiResponse::ok_json(&report)
 }
 
-pub(crate) fn l10n_export_pk4(state: &StudioState, body: &[u8]) -> ApiResponse {
+pub(crate) fn l10n_export_pack(state: &StudioState, body: &[u8]) -> ApiResponse {
     let req: Value = if body.is_empty() { Value::Null } else { serde_json::from_slice(body).unwrap_or(Value::Null) };
     let id = sanitize_id(req["id"].as_str().unwrap_or("localization-pack"));
     let name = req["name"].as_str().unwrap_or("Localization Pack");
     let Ok(ws) = state.workspace.lock() else { return ApiResponse::error(500, "workspace lock poisoned") };
     let Ok(layers) = state.layers.lock() else { return ApiResponse::error(500, "layers lock poisoned") };
-    let out = ws.root.join("dist").join(format!("{id}.pk4"));
+    let out = ws.root.join("dist").join(format!("{id}.zip"));
     let mut opts = crate::pack::PackOptions::assets_default(&id, name, "1.0.0");
     opts.category = "localization".into();
     opts.textures = false;
     opts.localization = true;
-    match crate::pack::export_layered_pack_pk4(&ws, &layers, &out, &opts) {
+    match crate::pack::export_layered_pack_zip(&ws, &layers, &out, &opts) {
         Ok(rep) => ApiResponse::ok_json(&json!({ "ok": true, "path": out.display().to_string(), "entries": rep.file_count, "total_bytes": rep.total_bytes, "schema": 1 })),
         Err(err) => ApiResponse::error(400, &err),
     }

@@ -36,8 +36,8 @@ bin/bof3-edit spritesheet new my-workspace/sprites/ryu_hd ryu_hd 256 256 30 16
 bin/bof3-edit workflow comfyui upscale input.png 4x-AnimeSharp.pth
 bin/bof3-edit workflow chainner pbr_maps assets/ model.pth
 
-# Export the workspace directly into a schema = 1 .pk4 mod pack (blocks 60fps opening movies)
-bin/bof3-edit pack my-workspace dist/custom-pack.pk4 custom-pack "Custom Pack" 1.0.0
+# Export the workspace directly into a schema = 1 .zip mod pack (blocks 60fps opening movies)
+bin/bof3-edit pack my-workspace dist/custom-pack.zip custom-pack "Custom Pack" 1.0.0
 ```
 
 ## Optional C11 live editor FFI host

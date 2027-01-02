@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-//! `bof3 migrate`: convert legacy `schema = 1` packs or loose folders to deterministic
-//! `schema = 2` `.pk4` archives or unpacked `dev/` workspaces.
+//! `bof3 migrate`: convert legacy `schema = 1` packs (`.zip` or `.pk4`) or loose folders to
+//! deterministic `schema = 2` `.zip` archives or unpacked `dev/` workspaces.
 
 mod archive;
 mod transform;
@@ -17,8 +17,9 @@ use transform::{MigrationPlan, migrate_entries};
 /// Output container format for `bof3 migrate`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, ValueEnum)]
 pub enum OutputFormat {
-    /// Deterministic stored PKZIP `.pk4` archive.
-    Pk4,
+    /// Deterministic stored PKZIP `.zip` archive (alias: `pk4`).
+    #[value(name = "zip", alias = "pk4")]
+    Zip,
     /// Unpacked `dev/` workspace directory.
     Dev,
 }
@@ -26,12 +27,12 @@ pub enum OutputFormat {
 /// CLI arguments for `bof3 migrate`.
 #[derive(Args, Debug)]
 pub struct MigrateArgs {
-    /// Legacy `.pk4`/`.zip` archive or loose override directory.
+    /// Legacy `.zip`/`.pk4` archive or loose override directory.
     pub input: PathBuf,
-    /// Output `.pk4` path or `dev/` directory.
+    /// Output `.zip` path or `dev/` directory.
     #[arg(short, long)]
     pub output: Option<PathBuf>,
-    /// Output format (`pk4` or `dev`). Defaults to `dev` for directory in-place writes, else `pk4`.
+    /// Output format (`zip` or `dev`; accepts `pk4` alias). Defaults to `dev` for directory in-place writes, else `zip`.
     #[arg(long, value_enum)]
     pub format: Option<OutputFormat>,
     /// Validate input and migration rules without writing any files.
@@ -105,11 +106,11 @@ fn resolve_output_format(args: &MigrateArgs, output: &Path, input_is_dir: bool) 
         return OutputFormat::Dev;
     }
     if let Some(ext) = output.extension().and_then(|e| e.to_str())
-        && (ext.eq_ignore_ascii_case("pk4") || ext.eq_ignore_ascii_case("zip"))
+        && (ext.eq_ignore_ascii_case("zip") || ext.eq_ignore_ascii_case("pk4"))
     {
-        return OutputFormat::Pk4;
+        return OutputFormat::Zip;
     }
-    OutputFormat::Pk4
+    OutputFormat::Zip
 }
 
 fn derive_fallback_id(input: &Path) -> String {
@@ -171,16 +172,16 @@ fn sibling_temp_path(target: &Path, tag: &str) -> PathBuf {
 
 fn write_output(output: &Path, format: OutputFormat, entries: &BTreeMap<String, Vec<u8>>) -> Result<(&'static str, String), String> {
     match format {
-        OutputFormat::Pk4 => {
+        OutputFormat::Zip => {
             if output.is_dir() {
-                return Err(format!("output '{}' is a directory; pass --format dev or a .pk4 file path", output.display()));
+                return Err(format!("output '{}' is a directory; pass --format dev or a .zip file path", output.display()));
             }
             let bytes = write_stored_zip(output, entries)?;
             Ok(("sha256", sha256_hex(&bytes)))
         }
         OutputFormat::Dev => {
             if output.is_file() {
-                return Err(format!("output '{}' is a file; pass --format pk4 or a directory path", output.display()));
+                return Err(format!("output '{}' is a file; pass --format zip or a directory path", output.display()));
             }
             write_dir_entries(output, entries)?;
             Ok(("tree_sha256", tree_sha256_hex(entries)))
@@ -190,7 +191,7 @@ fn write_output(output: &Path, format: OutputFormat, entries: &BTreeMap<String, 
 
 fn write_in_place(target: &Path, format: OutputFormat, entries: &BTreeMap<String, Vec<u8>>) -> Result<(&'static str, String), String> {
     match format {
-        OutputFormat::Pk4 => {
+        OutputFormat::Zip => {
             let tmp = sibling_temp_path(target, "migrate-tmp");
             let bytes = write_stored_zip(&tmp, entries).inspect_err(|_| {
                 let _ = fs::remove_file(&tmp);
@@ -239,7 +240,7 @@ fn print_diff_summary(input: &Path, plan: &MigrationPlan) {
 
 fn print_write_summary(output: &Path, format: OutputFormat, plan: &MigrationPlan, digest_label: &str, digest_hex: &str) {
     let kind = match format {
-        OutputFormat::Pk4 => "pk4",
+        OutputFormat::Zip => "zip",
         OutputFormat::Dev => "dev",
     };
     println!(

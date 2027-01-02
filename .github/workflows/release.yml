@@ -56,7 +56,7 @@ jobs:
           persist-credentials: false
       - name: Install Linux dependencies
         if: matrix.platform == 'linux-x86_64' && runner.environment != 'self-hosted'
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libfontconfig1-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libvulkan-dev mold
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev mold
       - name: Configure fast linker
         if: matrix.platform == 'linux-x86_64'
         shell: bash
@@ -168,7 +168,7 @@ jobs:
           fi
           {
             printf '# Tools %s\n\n' "$version"
-            printf 'Tools %s: `bof3` command line and `bof3-edit` desktop editor for Linux, Windows, and macOS. Bring your own US disc (`SLUS-00422`); no game data is included.\n\n' "$version"
+            printf 'Tools %s: `bof3` command line and `bof3-edit` headless Axum Studio server and CLI for Linux, Windows, and macOS. Bring your own US disc (`SLUS-00422`); no game data is included.\n\n' "$version"
             printf 'Verify downloads with `sha256sum --check --ignore-missing SHA256SUMS.txt`.\n\n'
             printf '## Changes\n\n'
             cat changes.md

@@ -10,7 +10,7 @@ use std::thread::{self, JoinHandle};
 
 use serde_json::Value;
 
-use crate::pack::{PackOptions, export_layered_pack_pk4, sync_to_dev_mods_dir};
+use crate::pack::{PackOptions, export_layered_pack_zip, sync_to_dev_mods_dir};
 use crate::studio::layers::LayerStack;
 use crate::studio::state::JobState;
 use crate::workflow::{ComfyClient, run_cli_hook};
@@ -20,7 +20,7 @@ use crate::workspace::Workspace;
 pub enum JobKind {
     ComfyUiPrompt { host_port: String, prompt: Value },
     ChainnerCli { program: String, args: Vec<String> },
-    ExportPackPk4 { workspace_root: PathBuf, stack: LayerStack, out_path: PathBuf, options: PackOptions },
+    ExportPackZip { workspace_root: PathBuf, stack: LayerStack, out_path: PathBuf, options: PackOptions },
     DevHotReloadSync { workspace_root: PathBuf, stack: LayerStack, mods_root: PathBuf, options: PackOptions },
     WorkspaceCompact { workspace_root: PathBuf },
 }
@@ -167,9 +167,9 @@ fn execute_job(kind: JobKind) -> Result<String, String> {
             client.queue_prompt(&prompt)
         }
         JobKind::ChainnerCli { program, args } => run_cli_hook(&program, &args),
-        JobKind::ExportPackPk4 { workspace_root, stack, out_path, options } => {
+        JobKind::ExportPackZip { workspace_root, stack, out_path, options } => {
             let ws = Workspace::open_or_create(&workspace_root)?;
-            let report = export_layered_pack_pk4(&ws, &stack, &out_path, &options)?;
+            let report = export_layered_pack_zip(&ws, &stack, &out_path, &options)?;
             Ok(format!("exported {} files ({} bytes)", report.file_count, report.total_bytes))
         }
         JobKind::DevHotReloadSync { workspace_root, stack, mods_root, options } => {

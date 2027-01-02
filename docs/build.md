@@ -77,7 +77,7 @@ just check
 | --- | --- | --- |
 | `just dev` | `blaze check` | Fast type and borrow check across all 20 crates |
 | `just clippy` | `cargo clippy --workspace --all-targets -- -D warnings` | Lint check with warnings denied |
-| `just deny` | `cargo deny check` | Advisories, bans, licenses and sources (4/4 OK; `[licenses.private] ignore = true` skips first-party `LicenseRef-MITNC-1.0` crates) |
+| `just deny` | `cargo deny --locked check` | Advisories, bans, licenses and sources (4/4 OK; `[licenses.private] ignore = true` skips first-party `LicenseRef-MITNC-1.0` crates) |
 | `just layers` | `python3 tools/check-layers.py` | Crate layering boundaries (`layers ok`) |
 | `just test` | `cargo nextest run --workspace` | Workspace test suite (retail cases skip without a disc) |
 | `just ffi-parity` | `OPENBOF_FFI_DIR=... BOF3_GOLDEN_DIR=... cargo test -p bof3-openbof-ffi --features live-ffi` | Differential parity against live C++23 `libopenbof_ffi.so` |
