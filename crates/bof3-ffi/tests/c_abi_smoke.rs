@@ -80,96 +80,108 @@ fn staticlib_filename() -> &'static str {
     if cfg!(target_os = "windows") { "bof3_ffi.lib" } else { "libbof3_ffi.a" }
 }
 
-/// Builds fresh `cdylib` and `staticlib` artifacts into an isolated target directory so this test
-/// never deadlocks on the outer `cargo test` lock and never reads stale binaries.
+/// Resolves the outer Cargo target directory and profile directory from `CARGO_TARGET_TMPDIR` and
+/// the running test binary (`<target>/[<triple>/]<profile>/(deps|build)/...`) so
+/// `cargo build --lib -p bof3-ffi` reuses compiled dependency rlibs instead of building a second
+/// target tree from scratch.
+fn outer_target_and_profile() -> (PathBuf, Option<String>, String) {
+    let target_dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from(env!("CARGO_TARGET_TMPDIR")));
+    let Ok(exe) = std::env::current_exe() else {
+        return (target_dir, None, "debug".to_string());
+    };
+    let Ok(rel) = exe.strip_prefix(&target_dir) else {
+        return (target_dir, None, "debug".to_string());
+    };
+    let comps: Vec<&str> = rel.components().filter_map(|c| c.as_os_str().to_str()).collect();
+    if let Some(marker) = comps.iter().position(|&c| c == "deps" || c == "build")
+        && marker >= 1
+    {
+        let profile = comps[marker - 1].to_string();
+        let triple = (marker >= 2).then(|| comps[marker - 2].to_string());
+        return (target_dir, triple, profile);
+    }
+    (target_dir, None, "debug".to_string())
+}
+
+/// Builds fresh `cdylib` and `staticlib` artifacts for `bof3-ffi` in the outer Cargo target
+/// directory so dependency rlibs are shared and stale binaries are never read.
 fn build_ffi_artifacts(manifest_dir: &Path) -> (PathBuf, PathBuf) {
-    let target_dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("c_abi_build");
+    let (target_dir, triple, profile_dir_name) = outer_target_and_profile();
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string());
-    let output =
-        Command::new(&cargo).current_dir(manifest_dir).args(["build", "--lib", "-p", "bof3-ffi", "--locked", "--target-dir"]).arg(&target_dir).output().expect("invoke cargo build for bof3-ffi");
+    let mut cmd = Command::new(&cargo);
+    cmd.current_dir(manifest_dir).args(["build", "--lib", "-p", "bof3-ffi", "--locked", "--target-dir"]).arg(&target_dir);
+    if let Some(ref target) = triple {
+        cmd.args(["--target", target]);
+    }
+    match profile_dir_name.as_str() {
+        "debug" => {}
+        "release" => {
+            cmd.arg("--release");
+        }
+        custom => {
+            cmd.args(["--profile", custom]);
+        }
+    }
+    let output = cmd.output().expect("invoke cargo build for bof3-ffi");
     assert!(output.status.success(), "cargo build --lib -p bof3-ffi failed:\nstdout:\n{}\nstderr:\n{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
-    let debug_dir = target_dir.join("debug");
-    let cdylib = debug_dir.join(cdylib_filename());
-    let staticlib = debug_dir.join(staticlib_filename());
+    let out_dir = match triple {
+        Some(target) => target_dir.join(target).join(&profile_dir_name),
+        None => target_dir.join(&profile_dir_name),
+    };
+    let cdylib = out_dir.join(cdylib_filename());
+    let staticlib = out_dir.join(staticlib_filename());
     assert!(cdylib.is_file(), "missing cdylib at {}", cdylib.display());
     assert!(staticlib.is_file(), "missing staticlib at {}", staticlib.display());
     (cdylib, staticlib)
 }
 
-#[test]
-fn c11_header_compiles_links_and_runs_smoke_test() {
-    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let include_dir = manifest_dir.join("include");
-    let smoke_c = manifest_dir.join("tests").join("c_smoke.c");
-    let (cdylib, staticlib) = build_ffi_artifacts(&manifest_dir);
-
-    let work = out_dir("c_abi_smoke");
-    let src_dir = work.join("iso_files");
-    fs::create_dir_all(&src_dir).unwrap();
-    let emi_bytes = synthetic_emi_archive();
-    let emi_path = work.join("AREA001.EMI");
-    fs::write(&emi_path, &emi_bytes).unwrap();
-    fs::write(src_dir.join("AREA001.EMI"), &emi_bytes).unwrap();
-    let iso_path = work.join("synthetic.iso");
-    psx_cd::rebuild::iso_with_labels(&src_dir, &iso_path, psx_cd::rebuild::VolumeLabels { system: "BOF3-DISK", volume: "BOF3 C SMOKE" }).unwrap();
-
-    let cc = std::env::var("CC").unwrap_or_else(|_| "cc".to_string());
-
-    // 1. Compile and link strict C11 smoke binary against the cdylib.
-    let smoke_dyn = work.join("c_smoke_dyn");
-    let mut dyn_cmd = Command::new(&cc);
-    dyn_cmd.args(["-std=c11", "-Wall", "-Wextra", "-Werror", "-Wpedantic"]).arg(format!("-I{}", include_dir.display())).arg(&smoke_c).arg("-o").arg(&smoke_dyn).arg(&cdylib);
-    if cfg!(target_os = "linux") || cfg!(target_os = "macos") {
-        dyn_cmd.arg(format!("-Wl,-rpath,{}", cdylib.parent().unwrap().display()));
+fn fast_linker_arg(cc: &str, work: &Path) -> Option<&'static str> {
+    if !cfg!(target_os = "linux") {
+        return None;
     }
-    let compile_dyn = dyn_cmd.output().expect("invoke C compiler for cdylib");
-    assert!(compile_dyn.status.success(), "C11 cdylib compile/link failed:\nstdout:\n{}\nstderr:\n{}", String::from_utf8_lossy(&compile_dyn.stdout), String::from_utf8_lossy(&compile_dyn.stderr));
-    let run_dyn = Command::new(&smoke_dyn).arg(&iso_path).arg(&emi_path).output().expect("execute c_smoke_dyn");
-    assert!(
-        run_dyn.status.success(),
-        "c_smoke_dyn exited with {:?}:\nstdout:\n{}\nstderr:\n{}",
-        run_dyn.status.code(),
-        String::from_utf8_lossy(&run_dyn.stdout),
-        String::from_utf8_lossy(&run_dyn.stderr)
-    );
+    let probe_c = work.join("ld_probe.c");
+    let probe_bin = work.join("ld_probe");
+    fs::write(&probe_c, "int main(void) { return 0; }\n").ok()?;
+    let result = ["-fuse-ld=wild", "--ld-path=wild", "-fuse-ld=mold", "-fuse-ld=lld"]
+        .into_iter()
+        .find(|flag| Command::new(cc).arg(&probe_c).arg(flag).arg("-o").arg(&probe_bin).output().is_ok_and(|out| out.status.success()));
+    let _ = fs::remove_file(&probe_c);
+    let _ = fs::remove_file(&probe_bin);
+    result
+}
 
-    // 2. Compile and link strict C11 smoke binary against the staticlib on Unix.
-    if cfg!(target_os = "linux") || cfg!(target_os = "macos") {
-        let smoke_static = work.join("c_smoke_static");
-        let mut static_cmd = Command::new(&cc);
-        static_cmd.args(["-std=c11", "-Wall", "-Wextra", "-Werror", "-Wpedantic"]).arg(format!("-I{}", include_dir.display())).arg(&smoke_c).arg(&staticlib).arg("-o").arg(&smoke_static);
-        if cfg!(target_os = "linux") {
-            static_cmd.args(["-lpthread", "-ldl", "-lm"]);
-        } else {
-            static_cmd.args(["-lpthread", "-lm", "-framework", "Security"]);
-        }
-        let compile_static = static_cmd.output().expect("invoke C compiler for staticlib");
-        assert!(
-            compile_static.status.success(),
-            "C11 staticlib compile/link failed:\nstdout:\n{}\nstderr:\n{}",
-            String::from_utf8_lossy(&compile_static.stdout),
-            String::from_utf8_lossy(&compile_static.stderr)
-        );
-        let run_static = Command::new(&smoke_static).arg(&iso_path).arg(&emi_path).output().expect("execute c_smoke_static");
-        assert!(
-            run_static.status.success(),
-            "c_smoke_static exited with {:?}:\nstdout:\n{}\nstderr:\n{}",
-            run_static.status.code(),
-            String::from_utf8_lossy(&run_static.stdout),
-            String::from_utf8_lossy(&run_static.stderr)
-        );
+struct SmokePaths<'a> {
+    cc: &'a str,
+    fast_ld: Option<&'static str>,
+    include_dir: &'a Path,
+    smoke_c: &'a Path,
+    work: &'a Path,
+    iso_path: &'a Path,
+    emi_path: &'a Path,
+}
+
+fn compile_and_run_c_smoke(paths: &SmokePaths<'_>, label: &str, bin_name: &str, link_args: &[String]) {
+    let bin = paths.work.join(bin_name);
+    let mut cmd = Command::new(paths.cc);
+    cmd.args(["-std=c11", "-Wall", "-Wextra", "-Werror", "-Wpedantic"]);
+    if let Some(flag) = paths.fast_ld {
+        cmd.arg(flag);
     }
+    cmd.arg(format!("-I{}", paths.include_dir.display())).arg(paths.smoke_c).arg("-o").arg(&bin).args(link_args);
+    let compile = cmd.output().expect("invoke C compiler for smoke binary");
+    assert!(compile.status.success(), "C11 {label} compile/link failed:\nstdout:\n{}\nstderr:\n{}", String::from_utf8_lossy(&compile.stdout), String::from_utf8_lossy(&compile.stderr));
+    let run = Command::new(&bin).arg(paths.iso_path).arg(paths.emi_path).output().expect("execute C smoke binary");
+    assert!(run.status.success(), "{bin_name} exited with {:?}:\nstdout:\n{}\nstderr:\n{}", run.status.code(), String::from_utf8_lossy(&run.stdout), String::from_utf8_lossy(&run.stderr));
+}
 
-    // 3. Verify the header parses cleanly as strict C++11 when a C++ compiler is available.
-    if let Ok(cxx_out) = Command::new("c++").args(["-x", "c++", "-std=c++11", "-Wall", "-Wextra", "-Werror", "-Wpedantic", "-fsyntax-only"]).arg(include_dir.join("bof3_tools.h")).output() {
-        assert!(cxx_out.status.success(), "C++11 header check failed:\n{}", String::from_utf8_lossy(&cxx_out.stderr));
+fn check_cxx_header(include_dir: &Path) {
+    if let Ok(out) = Command::new("c++").args(["-x", "c++", "-std=c++11", "-Wall", "-Wextra", "-Werror", "-Wpedantic", "-fsyntax-only"]).arg(include_dir.join("bof3_tools.h")).output() {
+        assert!(out.status.success(), "C++11 header check failed:\n{}", String::from_utf8_lossy(&out.stderr));
     }
+}
 
-    // 4. Verify Python ctypes can load the cdylib and call ABI version, LZ77 and bof3_free_bytes.
-    if let Ok(py_out) = Command::new("python3")
-        .arg("-c")
-        .arg(
-            r#"
+fn run_python_ctypes_smoke(cdylib: &Path) {
+    const SCRIPT: &str = r#"
 import ctypes, sys
 
 class Bof3Bytes(ctypes.Structure):
@@ -198,11 +210,57 @@ assert out == payload
 lib.bof3_free_bytes(ctypes.byref(enc))
 lib.bof3_free_bytes(ctypes.byref(dec))
 assert not enc.data and enc.len == 0
-"#,
-        )
-        .arg(&cdylib)
-        .output()
-    {
-        assert!(py_out.status.success(), "python3 ctypes smoke failed:\nstdout:\n{}\nstderr:\n{}", String::from_utf8_lossy(&py_out.stdout), String::from_utf8_lossy(&py_out.stderr));
+"#;
+    if let Ok(out) = Command::new("python3").arg("-c").arg(SCRIPT).arg(cdylib).output() {
+        assert!(out.status.success(), "python3 ctypes smoke failed:\nstdout:\n{}\nstderr:\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     }
+}
+
+#[test]
+fn c11_header_compiles_links_and_runs_smoke_test() {
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let include_dir = manifest_dir.join("include");
+    let smoke_c = manifest_dir.join("tests").join("c_smoke.c");
+    let (cdylib, staticlib) = build_ffi_artifacts(&manifest_dir);
+
+    let work = out_dir("c_abi_smoke");
+    let src_dir = work.join("iso_files");
+    fs::create_dir_all(&src_dir).unwrap();
+    let emi_bytes = synthetic_emi_archive();
+    let emi_path = work.join("AREA001.EMI");
+    fs::write(&emi_path, &emi_bytes).unwrap();
+    fs::write(src_dir.join("AREA001.EMI"), &emi_bytes).unwrap();
+    let iso_path = work.join("synthetic.iso");
+    psx_cd::rebuild::iso_with_labels(&src_dir, &iso_path, psx_cd::rebuild::VolumeLabels { system: "BOF3-DISK", volume: "BOF3 C SMOKE" }).unwrap();
+
+    let cc = std::env::var("CC").unwrap_or_else(|_| "cc".to_string());
+    let paths = SmokePaths { cc: &cc, fast_ld: fast_linker_arg(&cc, &work), include_dir: &include_dir, smoke_c: &smoke_c, work: &work, iso_path: &iso_path, emi_path: &emi_path };
+
+    let mut dyn_args = vec![cdylib.display().to_string()];
+    if cfg!(any(target_os = "linux", target_os = "macos")) {
+        dyn_args.push(format!("-Wl,-rpath,{}", cdylib.parent().unwrap().display()));
+    }
+    let static_args = if cfg!(target_os = "linux") {
+        Some(vec![staticlib.display().to_string(), "-lpthread".to_string(), "-ldl".to_string(), "-lm".to_string()])
+    } else if cfg!(target_os = "macos") {
+        Some(vec![staticlib.display().to_string(), "-lpthread".to_string(), "-lm".to_string(), "-framework".to_string(), "Security".to_string()])
+    } else {
+        None
+    };
+
+    std::thread::scope(|scope| {
+        let dyn_handle = scope.spawn(|| compile_and_run_c_smoke(&paths, "cdylib", "c_smoke_dyn", &dyn_args));
+        let static_handle = scope.spawn(|| {
+            if let Some(args) = &static_args {
+                compile_and_run_c_smoke(&paths, "staticlib", "c_smoke_static", args);
+            }
+        });
+        let cxx_handle = scope.spawn(|| check_cxx_header(&include_dir));
+        let py_handle = scope.spawn(|| run_python_ctypes_smoke(&cdylib));
+
+        dyn_handle.join().unwrap();
+        static_handle.join().unwrap();
+        cxx_handle.join().unwrap();
+        py_handle.join().unwrap();
+    });
 }
