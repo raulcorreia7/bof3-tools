@@ -17,7 +17,7 @@ use alloc::boxed::Box;
 use alloc::vec;
 
 use envelope::{Envelope, Phase};
-use gauss::GAUSS;
+use gauss::GAUSS_QUAD;
 pub use pitch_table::PITCH_TABLE;
 use psx_formats::adpcm;
 use psx_formats::adpcm::{BLOCK_BYTES, BLOCK_SAMPLES, State};
@@ -72,6 +72,8 @@ pub const REVERB_AREA_START: u32 = 0x70000;
 
 /// Pitch counter bits below the sample index.
 const COUNTER_SAMPLE_SHIFT: u32 = 12;
+/// Counter value where the current 28-sample ADPCM block ends.
+const BLOCK_COUNTER_LIMIT: u32 = (BLOCK_SAMPLES as u32) << COUNTER_SAMPLE_SHIFT;
 /// Bits of the counter used as the Gaussian index sit at 4..=11.
 const GAUSS_INDEX_SHIFT: u32 = 4;
 const GAUSS_INDEX_MASK: u32 = 0xFF;
@@ -82,6 +84,8 @@ const VOLUME_DOUBLE: u32 = 1;
 /// Fixed volume mode keeps 15 bits; bit 15 selects sweep mode (not modelled).
 const VOLUME_BITS_MASK: u16 = 0x7FFF;
 const VOLUME_SIGN_BIT: u16 = 0x4000;
+/// Stereo frames mixed per voice-outer block in `Spu::render`.
+const BLOCK_FRAMES: usize = 128;
 
 /// Everything a key-on needs, in the hardware's own register terms.
 #[derive(Debug, Clone, Copy, Default)]
@@ -94,11 +98,11 @@ pub struct VoiceSetup {
     pub pitch: u16,
     /// `ADSR1` register (low half of the envelope word).
     pub adsr1: u16,
-    /// `ADSR2` register.
+    /// `ADSR2` register (high half of the envelope word).
     pub adsr2: u16,
     /// Left volume register (fixed mode, 15 bits).
     pub volume_left: u16,
-    /// Right volume register.
+    /// Right volume register (fixed mode, 15 bits).
     pub volume_right: u16,
     /// Also feed the reverb unit.
     pub reverb_send: bool,
@@ -107,18 +111,19 @@ pub struct VoiceSetup {
 #[derive(Debug, Clone)]
 struct Voice {
     envelope: Envelope,
-    pitch: u16,
-    volume_left: u16,
-    volume_right: u16,
+    step: u32,
+    vol_left: i32,
+    vol_right: i32,
     reverb_send: bool,
     address: u32,
     repeat: u32,
     counter: u32,
-    pushed: usize,
-    block: [i16; BLOCK_SAMPLES],
+    /// Sliding 32-sample window: `samples[0..4]` holds the last 4 samples of the previous
+    /// block, `samples[4..32]` holds the active 28-sample ADPCM block. At `idx = counter >> 12`
+    /// (`0..=27`), the 4 Gaussian inputs are contiguous at `samples[idx + 1..idx + 5]`.
+    samples: [i16; BLOCK_SAMPLES + 4],
     flags: u8,
     adpcm: State,
-    history: [i16; 4],
     ended: bool,
     end_reached: bool,
 }
@@ -127,35 +132,49 @@ impl Voice {
     const fn idle() -> Self {
         Self {
             envelope: Envelope::off(),
-            pitch: 0,
-            volume_left: 0,
-            volume_right: 0,
+            step: 0,
+            vol_left: 0,
+            vol_right: 0,
             reverb_send: false,
             address: 0,
             repeat: 0,
             counter: 0,
-            pushed: 0,
-            block: [0; BLOCK_SAMPLES],
+            samples: [0; BLOCK_SAMPLES + 4],
             flags: 0,
             adpcm: State { prev1: 0, prev2: 0 },
-            history: [0; 4],
             ended: false,
             end_reached: false,
         }
     }
 
+    #[inline(always)]
     fn active(&self) -> bool {
         self.envelope.phase != Phase::Off
     }
 }
 
 /// Signed value of a fixed-mode volume register, on the 16-bit scale.
+#[inline(always)]
 fn volume_value(register: u16) -> i32 {
     let mut value = i32::from(register & VOLUME_BITS_MASK);
     if register & VOLUME_SIGN_BIT != 0 {
         value -= 0x8000;
     }
     value << VOLUME_DOUBLE
+}
+
+/// 4-point Gaussian interpolation at `counter` inside `samples` (`counter < BLOCK_COUNTER_LIMIT`).
+#[inline(always)]
+fn sample_gauss(samples: &[i16; BLOCK_SAMPLES + 4], counter: u32) -> i32 {
+    let idx = ((counter >> COUNTER_SAMPLE_SHIFT) as usize).min(BLOCK_SAMPLES - 1);
+    let fraction = ((counter >> GAUSS_INDEX_SHIFT) & GAUSS_INDEX_MASK) as usize;
+    let g = GAUSS_QUAD[fraction];
+    let w = &samples[idx + 1..idx + 5];
+    let s0 = (i32::from(g[0]) * i32::from(w[0])) >> FRACTION_BITS;
+    let s1 = (i32::from(g[1]) * i32::from(w[1])) >> FRACTION_BITS;
+    let s2 = (i32::from(g[2]) * i32::from(w[2])) >> FRACTION_BITS;
+    let s3 = (i32::from(g[3]) * i32::from(w[3])) >> FRACTION_BITS;
+    (s0 + s1) + (s2 + s3)
 }
 
 /// The SPU: RAM, voices, reverb and the main volume.
@@ -199,9 +218,12 @@ impl Spu {
     pub fn upload(&mut self, address: u32, data: &[u8]) {
         self.reverb.notify_ram_write(address, data.len());
         let mut at = address as usize % RAM_SIZE;
-        for &byte in data {
-            self.ram[at] = byte;
-            at = (at + 1) % RAM_SIZE;
+        let mut src = data;
+        while !src.is_empty() {
+            let chunk = src.len().min(RAM_SIZE - at);
+            self.ram[at..at + chunk].copy_from_slice(&src[..chunk]);
+            src = &src[chunk..];
+            at = (at + chunk) % RAM_SIZE;
         }
     }
 
@@ -262,9 +284,9 @@ impl Spu {
     pub fn key_on(&mut self, voice: usize, setup: &VoiceSetup) {
         let mut v = Voice::idle();
         v.envelope = Envelope::start(setup.adsr1, setup.adsr2);
-        v.pitch = setup.pitch;
-        v.volume_left = setup.volume_left;
-        v.volume_right = setup.volume_right;
+        v.step = u32::from(setup.pitch).min(PITCH_MAX);
+        v.vol_left = volume_value(setup.volume_left);
+        v.vol_right = volume_value(setup.volume_right);
         v.reverb_send = setup.reverb_send;
         v.address = setup.start % RAM_SIZE as u32;
         v.repeat = setup.repeat % RAM_SIZE as u32;
@@ -287,8 +309,8 @@ impl Spu {
     ///
     /// Panics when `voice` is at least [`VOICE_COUNT`].
     pub fn set_voice_volume(&mut self, voice: usize, left: u16, right: u16) {
-        self.voices[voice].volume_left = left;
-        self.voices[voice].volume_right = right;
+        self.voices[voice].vol_left = volume_value(left);
+        self.voices[voice].vol_right = volume_value(right);
     }
 
     /// Change a playing voice's pitch register.
@@ -297,7 +319,7 @@ impl Spu {
     ///
     /// Panics when `voice` is at least [`VOICE_COUNT`].
     pub fn set_voice_pitch(&mut self, voice: usize, pitch: u16) {
-        self.voices[voice].pitch = pitch;
+        self.voices[voice].step = u32::from(pitch).min(PITCH_MAX);
     }
 
     /// Change a voice's ADSR registers without restarting its phase.
@@ -375,19 +397,26 @@ impl Spu {
     fn decode_block(&mut self, index: usize) {
         let v = &mut self.voices[index];
         let at = v.address as usize;
-        let mut block = [0u8; BLOCK_BYTES];
-        for (i, byte) in block.iter_mut().enumerate() {
-            *byte = self.ram[(at + i) % RAM_SIZE];
-        }
-        adpcm::decode_block(&block, &mut v.block, &mut v.adpcm);
-        v.flags = block[1];
-        if v.flags & adpcm::FLAG_LOOP_START != 0 {
+        let out: &mut [i16; BLOCK_SAMPLES] = (&mut v.samples[4..4 + BLOCK_SAMPLES]).try_into().unwrap();
+        let flags = if at + BLOCK_BYTES <= RAM_SIZE {
+            let block: &[u8; BLOCK_BYTES] = (&self.ram[at..at + BLOCK_BYTES]).try_into().unwrap();
+            adpcm::decode_block(block, out, &mut v.adpcm);
+            block[1]
+        } else {
+            let mut block = [0u8; BLOCK_BYTES];
+            for (i, byte) in block.iter_mut().enumerate() {
+                *byte = self.ram[(at + i) % RAM_SIZE];
+            }
+            adpcm::decode_block(&block, out, &mut v.adpcm);
+            block[1]
+        };
+        v.flags = flags;
+        if flags & adpcm::FLAG_LOOP_START != 0 {
             v.repeat = v.address;
         }
-        v.pushed = 0;
     }
 
-    /// Leave the finished block: apply its end/repeat flags, decode the next.
+    /// Leave the finished block: apply its end/repeat flags, shift history, decode the next.
     fn next_block(&mut self, index: usize) {
         let v = &mut self.voices[index];
         if v.flags & adpcm::FLAG_END != 0 {
@@ -395,7 +424,6 @@ impl Spu {
             if v.flags & adpcm::FLAG_REPEAT != 0 {
                 v.address = v.repeat;
             } else {
-                // End + mute: release and force the level to zero.
                 v.envelope = Envelope::off();
                 v.ended = true;
                 return;
@@ -403,29 +431,34 @@ impl Spu {
         } else {
             v.address = (v.address + BLOCK_BYTES as u32) % RAM_SIZE as u32;
         }
+        v.samples.copy_within(BLOCK_SAMPLES..BLOCK_SAMPLES + 4, 0);
         self.decode_block(index);
     }
 
-    /// Bring the voice's sample history up to the current pitch counter.
-    fn advance_history(&mut self, index: usize) {
-        loop {
-            let v = &self.voices[index];
-            let sample_index = (v.counter >> COUNTER_SAMPLE_SHIFT) as usize;
-            if v.pushed > sample_index {
+    /// Advance across block boundaries until `counter < BLOCK_COUNTER_LIMIT` or the voice ends.
+    #[cold]
+    fn advance_blocks(&mut self, index: usize) {
+        while self.voices[index].counter >= BLOCK_COUNTER_LIMIT {
+            self.voices[index].counter -= BLOCK_COUNTER_LIMIT;
+            self.next_block(index);
+            if self.voices[index].ended {
                 return;
             }
-            if v.pushed >= BLOCK_SAMPLES {
-                self.voices[index].counter -= (BLOCK_SAMPLES as u32) << COUNTER_SAMPLE_SHIFT;
-                self.next_block(index);
-                if self.voices[index].ended {
-                    return;
-                }
-                continue;
-            }
-            let v = &mut self.voices[index];
-            v.history = [v.history[1], v.history[2], v.history[3], v.block[v.pushed]];
-            v.pushed += 1;
         }
+    }
+
+    #[inline(always)]
+    fn prepare_active_voice(&mut self, index: usize) -> Option<&mut Voice> {
+        if !self.voices[index].active() {
+            return None;
+        }
+        if self.voices[index].counter >= BLOCK_COUNTER_LIMIT {
+            self.advance_blocks(index);
+            if self.voices[index].ended {
+                return None;
+            }
+        }
+        Some(&mut self.voices[index])
     }
 
     /// Advance active voices and envelopes by `samples` 44.1 kHz ticks without mixing PCM output.
@@ -436,22 +469,69 @@ impl Spu {
         for _ in 0..samples {
             let mut any_active = false;
             for index in 0..VOICE_COUNT {
-                if !self.voices[index].active() {
-                    continue;
+                if let Some(v) = self.prepare_active_voice(index) {
+                    v.envelope.tick();
+                    v.counter += v.step;
+                    any_active |= v.active();
                 }
-                self.advance_history(index);
-                let v = &mut self.voices[index];
-                if v.ended {
-                    continue;
-                }
-                v.envelope.tick();
-                let step = u32::from(v.pitch).min(PITCH_MAX);
-                v.counter += step;
-                any_active |= v.active();
             }
             if !any_active {
                 break;
             }
+        }
+    }
+
+    #[inline(always)]
+    fn accumulate_voice_run<const REVERB_SEND: bool>(v: &mut Voice, dry: &mut [(i32, i32)], send: &mut [(i32, i32)]) {
+        let env_level = v.envelope.level;
+        let vol_l = v.vol_left;
+        let vol_r = v.vol_right;
+        let step = v.step;
+        let mut counter = v.counter;
+        let samples = &v.samples;
+        if REVERB_SEND {
+            for (d, sn) in dry.iter_mut().zip(send.iter_mut()) {
+                let s = (sample_gauss(samples, counter) * env_level) >> FRACTION_BITS;
+                let l = (s * vol_l) >> FRACTION_BITS;
+                let r = (s * vol_r) >> FRACTION_BITS;
+                d.0 += l;
+                d.1 += r;
+                sn.0 += l;
+                sn.1 += r;
+                counter += step;
+            }
+        } else {
+            for d in dry.iter_mut() {
+                let s = (sample_gauss(samples, counter) * env_level) >> FRACTION_BITS;
+                let l = (s * vol_l) >> FRACTION_BITS;
+                let r = (s * vol_r) >> FRACTION_BITS;
+                d.0 += l;
+                d.1 += r;
+                counter += step;
+            }
+        }
+        v.counter = counter;
+    }
+
+    fn mix_voice_block<const REVERB_SEND: bool>(&mut self, index: usize, n: usize, dry: &mut [(i32, i32); BLOCK_FRAMES], send: &mut [(i32, i32); BLOCK_FRAMES]) {
+        let mut i = 0usize;
+        while i < n {
+            let Some(v) = self.prepare_active_voice(index) else {
+                break;
+            };
+            let remaining = n - i;
+            let avail = BLOCK_COUNTER_LIMIT - 1 - v.counter;
+            let frames_in_block = if v.step == 0 || ((remaining - 1) as u32) * v.step <= avail { remaining } else { (avail / v.step) as usize + 1 };
+            let wait = v.envelope.wait();
+            let run = if wait > 0 { frames_in_block.min(wait as usize) } else { 1 };
+            Self::accumulate_voice_run::<REVERB_SEND>(v, &mut dry[i..i + run], &mut send[i..i + run]);
+            if (run as i64) < wait {
+                v.envelope.advance_wait(run as i64);
+            } else {
+                v.envelope.advance_wait((run - 1) as i64);
+                v.envelope.tick();
+            }
+            i += run;
         }
     }
 
@@ -461,23 +541,12 @@ impl Spu {
         let mut send_left = 0i32;
         let mut send_right = 0i32;
         for index in 0..VOICE_COUNT {
-            if !self.voices[index].active() {
+            let Some(v) = self.prepare_active_voice(index) else {
                 continue;
-            }
-            self.advance_history(index);
-            let v = &mut self.voices[index];
-            if v.ended {
-                continue;
-            }
-            let fraction = ((v.counter >> GAUSS_INDEX_SHIFT) & GAUSS_INDEX_MASK) as usize;
-            let h = &v.history;
-            let mut s = (i32::from(GAUSS[0xFF - fraction]) * i32::from(h[0])) >> FRACTION_BITS;
-            s += (i32::from(GAUSS[0x1FF - fraction]) * i32::from(h[1])) >> FRACTION_BITS;
-            s += (i32::from(GAUSS[0x100 + fraction]) * i32::from(h[2])) >> FRACTION_BITS;
-            s += (i32::from(GAUSS[fraction]) * i32::from(h[3])) >> FRACTION_BITS;
-            s = (s * v.envelope.level) >> FRACTION_BITS;
-            let l = (s * volume_value(v.volume_left)) >> FRACTION_BITS;
-            let r = (s * volume_value(v.volume_right)) >> FRACTION_BITS;
+            };
+            let s = (sample_gauss(&v.samples, v.counter) * v.envelope.level) >> FRACTION_BITS;
+            let l = (s * v.vol_left) >> FRACTION_BITS;
+            let r = (s * v.vol_right) >> FRACTION_BITS;
             dry_left += l;
             dry_right += r;
             if v.reverb_send {
@@ -485,17 +554,15 @@ impl Spu {
                 send_right += r;
             }
             v.envelope.tick();
-            let step = u32::from(v.pitch).min(PITCH_MAX);
-            v.counter += step;
+            v.counter += v.step;
         }
         (dry_left, dry_right, send_left, send_right)
     }
 
     /// Render interleaved stereo into `out`; a trailing odd sample is left untouched.
     pub fn render(&mut self, out: &mut [i16]) {
-        const BLOCK_FRAMES: usize = 64;
-        // Max bytes one voice can advance in a single 64-frame block at PITCH_MAX (4 samples/frame).
-        const VOICE_LOOKAHEAD_BYTES: u32 = 256;
+        // Max bytes one voice can advance in one block at PITCH_MAX (4 samples/frame).
+        const VOICE_LOOKAHEAD_BYTES: u32 = (BLOCK_FRAMES as u32) * 4;
         let frames = out.as_chunks_mut::<2>().0;
         let base = self.reverb.base();
         let guard_start = base.saturating_sub(VOICE_LOOKAHEAD_BYTES);
@@ -515,14 +582,16 @@ impl Spu {
                 }
                 continue;
             }
-            if self.active_voices() == 0 {
-                dry[..n].fill((0, 0));
-                send[..n].fill((0, 0));
-            } else {
-                for i in 0..n {
-                    let (dl, dr, sl, sr) = self.mix_voices_frame();
-                    dry[i] = (dl, dr);
-                    send[i] = (sl, sr);
+            dry[..n].fill((0, 0));
+            send[..n].fill((0, 0));
+            for index in 0..VOICE_COUNT {
+                if !self.voices[index].active() {
+                    continue;
+                }
+                if self.voices[index].reverb_send {
+                    self.mix_voice_block::<true>(index, n, &mut dry, &mut send);
+                } else {
+                    self.mix_voice_block::<false>(index, n, &mut dry, &mut send);
                 }
             }
             self.reverb.process_block(&mut self.ram, &send[..n], &mut rev[..n]);
@@ -556,12 +625,13 @@ mod tests {
 
     fn make_spu(model: ReverbModel, base: u32, voice_start: u32) -> Spu {
         let mut spu = Spu::with_reverb_model(model);
-        // Repeating ADPCM block with non-zero nibbles so voices emit signal and send to reverb.
         let adpcm = [0x01, 0x07, 0x71, 0x17, 0x52, 0x25, 0x43, 0x34, 0x76, 0x67, 0x12, 0x21, 0x34, 0x43, 0x56, 0x65];
         spu.upload(voice_start, &adpcm);
         spu.set_main_volume(0x3FFF, 0x3FFF);
         spu.configure_reverb(&REVERB_PRESETS[PRESET_ROOM], base, 0x4000, 0x3000);
         spu.key_on(0, &VoiceSetup { start: voice_start, repeat: voice_start, pitch: PITCH_ONE as u16, adsr1: 0x00FF, adsr2: 0x1FC0, volume_left: 0x3000, volume_right: 0x2000, reverb_send: true });
+        spu.key_on(1, &VoiceSetup { start: voice_start, repeat: voice_start, pitch: PITCH_MAX as u16, adsr1: 0x80FF, adsr2: 0x5FC0, volume_left: 0x2000, volume_right: 0x2800, reverb_send: false });
+        spu.key_on(2, &VoiceSetup { start: voice_start, repeat: voice_start, pitch: 0, adsr1: 0x00FF, adsr2: 0x1FC0, volume_left: 0x1800, volume_right: 0x1800, reverb_send: true });
         spu
     }
 
@@ -571,8 +641,8 @@ mod tests {
             for (base, start) in [(REVERB_AREA_START, 0x1000), (0x73210, 0x1000), (0x70000, 0x6FF80)] {
                 let mut block = make_spu(model, base, start);
                 let mut single = make_spu(model, base, start);
-                let mut out_block = vec![0i16; 321];
-                let mut out_single = vec![0i16; 321];
+                let mut out_block = vec![0i16; 513];
+                let mut out_single = vec![0i16; 513];
                 block.render(&mut out_block);
                 for frame in out_single.as_chunks_mut::<2>().0 {
                     let (l, r) = single.render_cd_frame([0; 2], false);
