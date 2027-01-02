@@ -132,21 +132,7 @@ fn abi_version_status_names_and_null_error_handling() {
     assert!(bof3_last_error_message().is_null());
 }
 
-#[test]
-fn emi_open_inspect_manifest_pack_and_codecs() {
-    let raw = synthetic_emi_archive();
-    let mut emi: *mut Bof3Emi = ptr::null_mut();
-    assert_eq!(unsafe { bof3_emi_open_bytes(raw.as_ptr(), raw.len(), &mut emi) }, BOF3_OK);
-    assert!(!emi.is_null());
-
-    let mut version = 99u32;
-    assert_eq!(unsafe { bof3_emi_version(emi, &mut version) }, BOF3_OK);
-    assert_eq!(version, 0);
-
-    let mut count = 0usize;
-    assert_eq!(unsafe { bof3_emi_entry_count(emi, &mut count) }, BOF3_OK);
-    assert_eq!(count, 7);
-
+fn assert_emi_entries(emi: *mut Bof3Emi) {
     let expected_formats =
         [BOF3_FORMAT_VAB_HEADER, BOF3_FORMAT_VAB_BODY, BOF3_FORMAT_SEP_PACKAGE, BOF3_FORMAT_CLUT_BLOCK, BOF3_FORMAT_VRAM_UPLOAD, BOF3_FORMAT_AREA_MAP_BUNDLE, BOF3_FORMAT_AREA_MESSAGE_TABLE];
     for (idx, &expected) in expected_formats.iter().enumerate() {
@@ -172,13 +158,29 @@ fn emi_open_inspect_manifest_pack_and_codecs() {
             bof3_free_bytes(&mut payload);
         }
     }
+}
 
-    // Out of range check.
+#[test]
+fn emi_open_inspect_manifest_and_pack() {
+    let raw = synthetic_emi_archive();
+    let mut emi: *mut Bof3Emi = ptr::null_mut();
+    assert_eq!(unsafe { bof3_emi_open_bytes(raw.as_ptr(), raw.len(), &mut emi) }, BOF3_OK);
+    assert!(!emi.is_null());
+
+    let mut version = 99u32;
+    assert_eq!(unsafe { bof3_emi_version(emi, &mut version) }, BOF3_OK);
+    assert_eq!(version, 0);
+
+    let mut count = 0usize;
+    assert_eq!(unsafe { bof3_emi_entry_count(emi, &mut count) }, BOF3_OK);
+    assert_eq!(count, 7);
+
+    assert_emi_entries(emi);
+
     let mut oob = Bof3Bytes::empty();
     assert_eq!(unsafe { bof3_emi_entry_payload(emi, 99, &mut oob) }, BOF3_ERR_OUT_OF_RANGE);
     assert!(oob.data.is_null());
 
-    // Manifest JSON.
     let mut manifest = Bof3Bytes::empty();
     assert_eq!(unsafe { bof3_emi_manifest_json(emi, 1, &mut manifest) }, BOF3_OK);
     let manifest_str = String::from_utf8(unsafe { bytes_to_vec(&manifest) }).unwrap();
@@ -186,7 +188,6 @@ fn emi_open_inspect_manifest_pack_and_codecs() {
     assert_eq!(parsed["entries"].as_array().unwrap().len(), 7);
     unsafe { bof3_free_bytes(&mut manifest) };
 
-    // Pack round-trip.
     let clut = synthetic_clut_block();
     let pack_entries = [Bof3EmiPackEntry { data: clut.as_ptr(), len: clut.len(), file_type: 0, ram_ptr: CLUT_LOAD_ARG }];
     let mut packed = Bof3Bytes::empty();
@@ -202,8 +203,10 @@ fn emi_open_inspect_manifest_pack_and_codecs() {
         bof3_free_bytes(&mut packed);
         bof3_emi_close(emi);
     }
+}
 
-    // LZ77 & LZSS round-trips.
+#[test]
+fn lz_and_text_codecs_round_trip() {
     let sample: Vec<u8> = b"Breath of Fire III ".repeat(12);
     let mut lz77_enc = Bof3Bytes::empty();
     let mut lz77_dec = Bof3Bytes::empty();
@@ -227,7 +230,6 @@ fn emi_open_inspect_manifest_pack_and_codecs() {
         bof3_free_bytes(&mut lzss_dec);
     }
 
-    // Text codec round-trip and invalid encoding check.
     let text = b"Ryu(s){END}";
     let mut encoded = Bof3Bytes::empty();
     let mut decoded = Bof3Bytes::empty();
@@ -242,8 +244,7 @@ fn emi_open_inspect_manifest_pack_and_codecs() {
 }
 
 #[test]
-fn format_decoders_and_asset_codecs_and_derive() {
-    // Format registry lookups cover every format id and reject invalid ids.
+fn format_registry_vram_and_clut_decoders() {
     for id in 0..(Format::ALL.len() as Bof3Format) {
         assert!(!bof3_format_name(id).is_null());
         assert!(!bof3_format_extension(id).is_null());
@@ -253,13 +254,11 @@ fn format_decoders_and_asset_codecs_and_derive() {
     assert!(bof3_format_extension(999).is_null());
     assert!(bof3_format_asset_type(999).is_null());
 
-    // Classify VRAM upload.
     let vram = synthetic_vram_sheet();
     let mut fmt: Bof3Format = -1;
     assert_eq!(unsafe { bof3_format_classify(TYPE_VRAM, VRAM_LOAD_ARG, vram.as_ptr(), vram.len(), &mut fmt) }, BOF3_OK);
     assert_eq!(fmt, BOF3_FORMAT_VRAM_UPLOAD);
 
-    // VRAM PNG, indexed PNG, TIM, words.
     let mut png = Bof3Bytes::empty();
     assert_eq!(unsafe { bof3_vram_decode_png(VRAM_LOAD_ARG, vram.as_ptr(), vram.len(), &mut png) }, BOF3_OK);
     assert_eq!(&unsafe { bytes_to_vec(&png) }[..8], b"\x89PNG\r\n\x1a\n");
@@ -283,7 +282,6 @@ fn format_decoders_and_asset_codecs_and_derive() {
     assert_eq!(words_le.len, 32 * 64 * 2);
     unsafe { bof3_free_bytes(&mut words_le) };
 
-    // CLUT JSON and RGBA.
     let clut = synthetic_clut_block();
     let mut clut_json = Bof3Bytes::empty();
     assert_eq!(unsafe { bof3_clut_decode_json(clut.as_ptr(), clut.len(), &mut clut_json) }, BOF3_OK);
@@ -294,8 +292,10 @@ fn format_decoders_and_asset_codecs_and_derive() {
     assert_eq!(unsafe { bof3_clut_decode_rgba(clut.as_ptr(), clut.len(), &mut clut_rgba) }, BOF3_OK);
     assert_eq!(clut_rgba.len, 16 * 4);
     unsafe { bof3_free_bytes(&mut clut_rgba) };
+}
 
-    // Map GLB, OBJ/MTL, layout JSON.
+#[test]
+fn map_and_audio_decoders() {
     let map = synthetic_map_bundle();
     let map_name = CString::new("area_test").unwrap();
     let mut glb = Bof3Bytes::empty();
@@ -322,7 +322,6 @@ fn format_decoders_and_asset_codecs_and_derive() {
     assert_eq!(layout_val["height"], 2);
     unsafe { bof3_free_bytes(&mut layout) };
 
-    // Audio: VAB -> SF2, VAB -> WAV, SEP -> MIDI.
     let (vh, vb) = tiny_bank();
     let mut sf2 = Bof3Bytes::empty();
     assert_eq!(unsafe { bof3_vab_decode_sf2(vh.as_ptr(), vh.len(), vb.as_ptr(), vb.len(), ptr::null(), &mut sf2) }, BOF3_OK);
@@ -343,8 +342,10 @@ fn format_decoders_and_asset_codecs_and_derive() {
     assert_eq!(unsafe { bof3_sep_decode_midi(sep.as_ptr(), sep.len(), 0, &mut midi) }, BOF3_OK);
     assert_eq!(&unsafe { bytes_to_vec(&midi) }[..4], b"MThd");
     unsafe { bof3_free_bytes(&mut midi) };
+}
 
-    // Message table JSON.
+#[test]
+fn message_asset_codec_and_derive() {
     let msg = synthetic_message_table();
     let mut msg_json = Bof3Bytes::empty();
     assert_eq!(unsafe { bof3_message_decode_json(msg.as_ptr(), msg.len(), &mut msg_json) }, BOF3_OK);
@@ -352,13 +353,15 @@ fn format_decoders_and_asset_codecs_and_derive() {
     assert!(msg_text.contains("Hello{END}") && msg_text.contains("Ryu{END}"));
     unsafe { bof3_free_bytes(&mut msg_json) };
 
-    // Generic asset codec list + export/import round-trip.
     let mut codecs_json = Bof3Bytes::empty();
     assert_eq!(unsafe { bof3_asset_codec_list_json(&mut codecs_json) }, BOF3_OK);
     let codecs_val: serde_json::Value = serde_json::from_slice(&unsafe { bytes_to_vec(&codecs_json) }).unwrap();
     assert!(codecs_val.as_array().unwrap().len() >= 10);
     unsafe { bof3_free_bytes(&mut codecs_json) };
 
+    let clut = synthetic_clut_block();
+    let mut clut_json = Bof3Bytes::empty();
+    assert_eq!(unsafe { bof3_clut_decode_json(clut.as_ptr(), clut.len(), &mut clut_json) }, BOF3_OK);
     let palette_type = CString::new("palette").unwrap();
     let import_job =
         Bof3CodecJob { name: ptr::null(), input: clut_json.data, input_len: clut_json.len, companion: ptr::null(), companion_len: 0, has_index: 0, index: 0, has_load_arg: 0, load_arg: 0 };
@@ -370,13 +373,12 @@ fn format_decoders_and_asset_codecs_and_derive() {
         bof3_free_bytes(&mut clut_json);
     }
 
-    // Unsupported direction returns BOF3_ERR_UNSUPPORTED.
+    let sep = tiny_sep();
     let seq_type = CString::new("sequence").unwrap();
     let mut ignored = Bof3Bytes::empty();
     let dummy_job = Bof3CodecJob { name: ptr::null(), input: sep.as_ptr(), input_len: sep.len(), companion: ptr::null(), companion_len: 0, has_index: 0, index: 0, has_load_arg: 0, load_arg: 0 };
     assert_eq!(unsafe { bof3_asset_codec_run(seq_type.as_ptr(), BOF3_CODEC_IMPORT, &dummy_job, &mut ignored) }, BOF3_ERR_UNSUPPORTED);
 
-    // Derived outputs list on CLUT block yields JSON + PNG strip.
     let mut derived: *mut Bof3DerivedList = ptr::null_mut();
     assert_eq!(unsafe { bof3_asset_derive(BOF3_FORMAT_CLUT_BLOCK, CLUT_LOAD_ARG, clut.as_ptr(), clut.len(), &mut derived) }, BOF3_OK);
     let mut derived_count = 0usize;
@@ -394,23 +396,7 @@ fn format_decoders_and_asset_codecs_and_derive() {
     unsafe { bof3_derived_list_free(derived) };
 }
 
-#[test]
-fn disc_reader_and_catalog_end_to_end() {
-    let dir = out_dir("ffi_rust_disc_and_catalog");
-    let src_dir = dir.join("files");
-    fs::create_dir_all(&src_dir).unwrap();
-    let emi_bytes = synthetic_emi_archive();
-    fs::write(src_dir.join("AREA001.EMI"), &emi_bytes).unwrap();
-    fs::write(src_dir.join("README.TXT"), b"synthetic disc").unwrap();
-
-    let iso_path = dir.join("synthetic.iso");
-    psx_cd::rebuild::iso_with_labels(&src_dir, &iso_path, psx_cd::rebuild::VolumeLabels { system: "BOF3-DISK", volume: "BOF3 FFI TEST" }).unwrap();
-
-    let iso_cstr = CString::new(iso_path.to_str().unwrap()).unwrap();
-    let mut disc: *mut Bof3Disc = ptr::null_mut();
-    assert_eq!(unsafe { bof3_disc_open(iso_cstr.as_ptr(), &mut disc) }, BOF3_OK);
-    assert!(!disc.is_null());
-
+fn assert_disc_reads_emi(disc: *mut Bof3Disc, emi_bytes: &[u8]) {
     let mut file_count = 0usize;
     assert_eq!(unsafe { bof3_disc_file_count(disc, &mut file_count) }, BOF3_OK);
     assert!(file_count >= 2);
@@ -442,8 +428,9 @@ fn disc_reader_and_catalog_end_to_end() {
     let missing_name = CString::new("DOES_NOT_EXIST.EMI").unwrap();
     let mut missing_buf = Bof3Bytes::empty();
     assert_eq!(unsafe { bof3_disc_read_file(disc, missing_name.as_ptr(), &mut missing_buf) }, BOF3_ERR_NOT_FOUND);
+}
 
-    // Catalog built directly from disc.
+fn assert_catalog_from_disc_and_builder(disc: *mut Bof3Disc, emi_bytes: &[u8]) {
     let mut catalog: *mut Bof3Catalog = ptr::null_mut();
     assert_eq!(unsafe { bof3_catalog_from_disc(disc, &mut catalog) }, BOF3_OK);
     let mut cat_entries = 0usize;
@@ -456,7 +443,6 @@ fn disc_reader_and_catalog_end_to_end() {
     assert_eq!(cat_val["entries"], 7);
     assert!(!cat_val["groups"].as_array().unwrap().is_empty());
 
-    // Manual catalog builder scanning a WORLD02/AREA105.EMI path.
     let mut builder: *mut Bof3CatalogBuilder = ptr::null_mut();
     assert_eq!(unsafe { bof3_catalog_builder_new(&mut builder) }, BOF3_OK);
     let area_path = CString::new("WORLD02/AREA105.EMI").unwrap();
@@ -474,8 +460,29 @@ fn disc_reader_and_catalog_end_to_end() {
         bof3_catalog_builder_free(builder);
         bof3_free_bytes(&mut cat_json);
         bof3_catalog_free(catalog);
-        bof3_disc_close(disc);
     }
+}
+
+#[test]
+fn disc_reader_and_catalog_end_to_end() {
+    let dir = out_dir("ffi_rust_disc_and_catalog");
+    let src_dir = dir.join("files");
+    fs::create_dir_all(&src_dir).unwrap();
+    let emi_bytes = synthetic_emi_archive();
+    fs::write(src_dir.join("AREA001.EMI"), &emi_bytes).unwrap();
+    fs::write(src_dir.join("README.TXT"), b"synthetic disc").unwrap();
+
+    let iso_path = dir.join("synthetic.iso");
+    psx_cd::rebuild::iso_with_labels(&src_dir, &iso_path, psx_cd::rebuild::VolumeLabels { system: "BOF3-DISK", volume: "BOF3 FFI TEST" }).unwrap();
+
+    let iso_cstr = CString::new(iso_path.to_str().unwrap()).unwrap();
+    let mut disc: *mut Bof3Disc = ptr::null_mut();
+    assert_eq!(unsafe { bof3_disc_open(iso_cstr.as_ptr(), &mut disc) }, BOF3_OK);
+    assert!(!disc.is_null());
+
+    assert_disc_reads_emi(disc, &emi_bytes);
+    assert_catalog_from_disc_and_builder(disc, &emi_bytes);
+    unsafe { bof3_disc_close(disc) };
 }
 
 #[test]
