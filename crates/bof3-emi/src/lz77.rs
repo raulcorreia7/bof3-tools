@@ -10,14 +10,17 @@
 //! - otherwise: distance `0x800 - (((ctrl & 0xE0) << 3) | byte)`, length
 //!   `(ctrl & 0x0F) + 3`, extended by one byte when the low nibble is 15.
 
-use std::collections::HashMap;
-
 use crate::error::{Error, Result};
 
 /// Distance origin used by the back-reference code.
 pub const WINDOW: usize = 0x800;
+const WINDOW_MASK: usize = WINDOW - 1;
 /// Maximum candidate distance considered by the encoder.
 const MAX_SEARCH_DISTANCE: usize = WINDOW - 1;
+const HASH_BITS: usize = 15;
+const HASH_SIZE: usize = 1 << HASH_BITS;
+const HASH_MULTIPLIER: u32 = 0x1e35_a7bd;
+const NO_POS: u32 = u32::MAX;
 const DECODED_SIZE_SIZE: usize = 4;
 const HEADER_MARKER_SIZE: usize = 2;
 /// Payload header: `[u32 decoded size][u16 0xFFFF]`.
@@ -81,10 +84,7 @@ pub fn decode(payload: &[u8]) -> Result<Vec<u8>> {
             if distance > out.len() {
                 return Err(Error::Lz77DistanceUnderflow { distance, produced: out.len() });
             }
-            for _ in 0..len {
-                let byte = out[out.len() - distance];
-                out.push(byte);
-            }
+            copy_backref(&mut out, distance, len);
         }
     }
     if out.len() != declared {
@@ -93,16 +93,66 @@ pub fn decode(payload: &[u8]) -> Result<Vec<u8>> {
     Ok(out)
 }
 
+#[inline]
+fn copy_backref(out: &mut Vec<u8>, distance: usize, len: usize) {
+    out.reserve(len);
+    if distance == 1 {
+        let byte = out[out.len() - 1];
+        out.resize(out.len() + len, byte);
+        return;
+    }
+    if distance >= len {
+        let start = out.len() - distance;
+        out.extend_from_within(start..start + len);
+        return;
+    }
+    // Overlapping copy: copy `distance` bytes, then double the span each step.
+    let mut remaining = len;
+    let mut span = distance;
+    while remaining > 0 {
+        let step = remaining.min(span);
+        let start = out.len() - span;
+        out.extend_from_within(start..start + step);
+        remaining -= step;
+        span = (span << 1).min(out.len());
+    }
+}
+
 /// Search key: the first `KEY_LENGTH` input bytes at `pos`.
 const KEY_LENGTH: usize = 3;
 
+#[inline(always)]
 fn key(input: &[u8], pos: usize) -> Option<u32> {
-    let bytes = input.get(pos..pos + KEY_LENGTH)?;
-    let mut key = 0u32;
-    for (shift, byte) in bytes.iter().enumerate() {
-        key |= (*byte as u32) << (8 * shift);
+    let b = input.get(pos..pos + KEY_LENGTH)?;
+    Some((b[0] as u32) | ((b[1] as u32) << 8) | ((b[2] as u32) << 16))
+}
+
+#[inline(always)]
+fn hash_key(k: u32) -> usize {
+    (k.wrapping_mul(HASH_MULTIPLIER) >> (32 - HASH_BITS)) as usize
+}
+
+#[inline(always)]
+fn common_prefix_len(a: &[u8], b: &[u8], start: usize) -> usize {
+    let max_len = a.len().min(b.len());
+    let mut len = start;
+    while len + 8 <= max_len {
+        let wa = u64::from_ne_bytes(a[len..len + 8].try_into().unwrap());
+        let wb = u64::from_ne_bytes(b[len..len + 8].try_into().unwrap());
+        let diff = wa ^ wb;
+        if diff != 0 {
+            #[cfg(target_endian = "little")]
+            let delta = (diff.trailing_zeros() >> 3) as usize;
+            #[cfg(target_endian = "big")]
+            let delta = (diff.leading_zeros() >> 3) as usize;
+            return len + delta;
+        }
+        len += 8;
     }
-    Some(key)
+    while len < max_len && a[len] == b[len] {
+        len += 1;
+    }
+    len
 }
 
 /// One frame of a type-1 control stream.
@@ -158,7 +208,8 @@ pub fn frames(stream: &[u8]) -> Vec<Frame> {
 /// 65-entry gate in `tests/lz77.rs` reports each first-token divergence.
 pub struct Encoder<'a> {
     input: &'a [u8],
-    chain: HashMap<u32, Vec<u32>>,
+    head: Box<[u32; HASH_SIZE]>,
+    prev: [u32; WINDOW],
     literals: Vec<u8>,
     stream: Vec<u8>,
     pos: usize,
@@ -166,7 +217,14 @@ pub struct Encoder<'a> {
 
 impl<'a> Encoder<'a> {
     pub fn new(input: &'a [u8]) -> Self {
-        Self { input, chain: HashMap::new(), literals: Vec::new(), stream: Vec::new(), pos: 0 }
+        Self {
+            input,
+            head: vec![NO_POS; HASH_SIZE].into_boxed_slice().try_into().unwrap(),
+            prev: [NO_POS; WINDOW],
+            literals: Vec::with_capacity(MAX_LITERAL as usize),
+            stream: Vec::with_capacity(input.len() / 2 + 16),
+            pos: 0,
+        }
     }
 
     /// Encode the whole input; call once.
@@ -175,7 +233,7 @@ impl<'a> Encoder<'a> {
             let current = self.best(self.pos);
             let linked = self.pos;
             self.insert(linked);
-            if current.0 >= MIN_MATCH && self.pos + 1 < self.input.len() {
+            if current.0 >= MIN_MATCH && current.0 < MAX_MATCH && self.pos + 1 < self.input.len() {
                 let next = self.best(self.pos + 1);
                 if next.0 > current.0 {
                     self.push_literal();
@@ -237,52 +295,87 @@ impl<'a> Encoder<'a> {
         self.literals.clear();
     }
 
+    #[inline(always)]
     fn insert(&mut self, pos: usize) {
-        if let Some(key) = key(self.input, pos) {
-            self.chain.entry(key).or_default().push(pos as u32);
+        if let Some(k) = key(self.input, pos) {
+            let h = hash_key(k);
+            self.prev[pos & WINDOW_MASK] = self.head[h];
+            self.head[h] = pos as u32;
         }
+    }
+
+    #[inline(always)]
+    fn try_candidate(&self, pos: usize, candidate: usize, target: &[u8], best_len: usize) -> Option<usize> {
+        if candidate >= pos {
+            return None;
+        }
+        let max_len = target.len();
+        if best_len > 0 && (best_len >= max_len || self.input[candidate + best_len] != target[best_len]) {
+            return None;
+        }
+        if self.input[candidate] != target[0] || self.input[candidate + 1] != target[1] || self.input[candidate + 2] != target[2] {
+            return None;
+        }
+        Some(common_prefix_len(&self.input[candidate..candidate + max_len], target, KEY_LENGTH))
+    }
+
+    #[inline(always)]
+    fn end_trigram_jump(&self, pos: usize, candidate: usize, target: &[u8], best_len: usize, chain_key: u32) -> Option<(usize, u32, u32)> {
+        if best_len < KEY_LENGTH || best_len >= target.len() {
+            return None;
+        }
+        let next_shift = best_len - (KEY_LENGTH - 1);
+        if candidate + next_shift > pos {
+            return None;
+        }
+        let end_key = (target[next_shift] as u32) | ((target[next_shift + 1] as u32) << 8) | ((target[next_shift + 2] as u32) << 16);
+        (end_key != chain_key).then(|| (next_shift, end_key, self.head[hash_key(end_key)]))
     }
 
     /// Longest match in the window, nearest distance on a length tie;
     /// `(0, 0)` when no candidate reaches [`MIN_MATCH`].
     fn best(&self, pos: usize) -> (u32, usize) {
-        let Some(positions) = key(self.input, pos).and_then(|key| self.chain.get(&key)) else {
+        let Some(start_key) = key(self.input, pos) else {
             return (0, 0);
         };
-        let limit = self.input.len().min(pos + MAX_MATCH as usize);
+        let mut cur = self.head[hash_key(start_key)];
+        if cur == NO_POS {
+            return (0, 0);
+        }
+        let max_len = (self.input.len() - pos).min(MAX_MATCH as usize);
         let oldest = pos.saturating_sub(MAX_SEARCH_DISTANCE);
-        let mut best_len = 0;
-        let mut best_dist = 0;
-        for &candidate in positions.iter().rev() {
-            let candidate = candidate as usize;
-            if candidate == pos {
-                continue;
-            }
-            if candidate < oldest {
+        let target = &self.input[pos..pos + max_len];
+        let mut best_len = 0usize;
+        let mut best_dist = 0usize;
+        let mut chain_shift = 0usize;
+        let mut chain_key = start_key;
+        let mut min_cand_limit = oldest;
+
+        while cur != NO_POS {
+            let chain_pos = cur as usize;
+            if chain_pos < min_cand_limit {
                 break;
             }
-            if best_len > 0 {
-                let reach = pos + best_len as usize;
-                if reach >= self.input.len() || self.input[candidate + best_len as usize] != self.input[reach] {
-                    continue;
+            cur = self.prev[chain_pos & WINDOW_MASK];
+            let candidate = chain_pos - chain_shift;
+            if let Some(length) = self.try_candidate(pos, candidate, target, best_len) {
+                let dist = pos - candidate;
+                if length > best_len || (length == best_len && dist < best_dist) {
+                    best_len = length;
+                    best_dist = dist;
+                    if best_len == max_len {
+                        break;
+                    }
                 }
             }
-            let mut length = 0;
-            while pos + length < limit && self.input[candidate + length] == self.input[pos + length] {
-                length += 1;
-            }
-            let length = length as u32;
-            let distance = pos - candidate;
-            let better = length > best_len || (length == best_len && distance < best_dist);
-            if better {
-                best_len = length;
-                best_dist = distance;
-                if best_len == MAX_MATCH {
-                    break;
-                }
+            if let Some((next_shift, end_key, head_pos)) = self.end_trigram_jump(pos, candidate, target, best_len, chain_key) {
+                chain_shift = next_shift;
+                chain_key = end_key;
+                min_cand_limit = oldest + chain_shift;
+                cur = head_pos;
             }
         }
-        (best_len, best_dist)
+        (best_len as u32, best_dist)
     }
 }
 

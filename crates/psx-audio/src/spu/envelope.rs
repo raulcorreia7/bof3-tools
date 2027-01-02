@@ -119,7 +119,20 @@ impl Envelope {
         self.wait = self.cycles_and_step().0;
     }
 
+    /// Ticks remaining before `level` changes (at least 1 while active).
+    #[inline(always)]
+    pub(crate) fn wait(&self) -> i64 {
+        self.wait
+    }
+
+    /// Consume `ticks` samples strictly smaller than `self.wait` without changing `level`.
+    #[inline(always)]
+    pub(crate) fn advance_wait(&mut self, ticks: i64) {
+        self.wait -= ticks;
+    }
+
     /// Advance one output sample.
+    #[inline(always)]
     pub(crate) fn tick(&mut self) {
         if self.phase == Phase::Off {
             return;
@@ -128,6 +141,11 @@ impl Envelope {
         if self.wait > 0 {
             return;
         }
+        self.step_level();
+    }
+
+    #[cold]
+    fn step_level(&mut self) {
         let (_, step) = self.cycles_and_step();
         self.level = (self.level + step).clamp(0, LEVEL_MAX);
         let before = self.phase;

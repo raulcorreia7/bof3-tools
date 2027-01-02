@@ -19,3 +19,15 @@ pub(crate) const GAUSS: [i16; 512] = [
     22225, 22262, 22299, 22334, 22369, 22402, 22435, 22467, 22498, 22527, 22556, 22584, 22611, 22637, 22662, 22686, 22709, 22731, 22752, 22772, 22791, 22809, 22826, 22842, 22857, 22872, 22885, 22897,
     22908, 22918, 22927, 22935, 22942, 22948, 22953, 22957, 22960, 22962, 22963,
 ];
+
+/// Pre-transposed 4-point Gaussian weights per fractional index `0..=255` so each voice frame
+/// performs one contiguous 8-byte load instead of four scattered lookups.
+pub(crate) const GAUSS_QUAD: [[i16; 4]; 256] = {
+    let mut out = [[0i16; 4]; 256];
+    let mut i = 0;
+    while i < 256 {
+        out[i] = [GAUSS[0xFF - i], GAUSS[0x1FF - i], GAUSS[0x100 + i], GAUSS[i]];
+        i += 1;
+    }
+    out
+};
