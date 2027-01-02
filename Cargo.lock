@@ -162,7 +162,7 @@ dependencies = [
 
 [[package]]
 name = "bof3"
-version = "1.5.2"
+version = "1.6.0"
 dependencies = [
  "bof3-assets",
  "bof3-emi",
