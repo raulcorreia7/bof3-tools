@@ -233,7 +233,7 @@ pub(crate) fn search(state: &StudioState, query: &str) -> ApiResponse {
 pub(crate) fn palette(query: &str) -> ApiResponse {
     let q = query_param(query, "q").unwrap_or_default();
     let pal = CommandPalette::new();
-    let items: Vec<Value> = pal.filter(&q).into_iter().map(|e| json!({ "title": e.title, "category": e.category, "shortcut": e.shortcut })).collect();
+    let items: Vec<Value> = pal.filter(&q).into_iter().map(|e| json!({ "title": e.title, "category": e.category, "shortcut": e.shortcut, "shortcut_aliases": e.shortcut_aliases() })).collect();
     ApiResponse::ok_json(&items)
 }
 
