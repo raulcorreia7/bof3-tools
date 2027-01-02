@@ -123,17 +123,7 @@ fn abi_and_memcard_round_trip() {
     assert_eq!(save::stored_checksum(rust_payload), save::checksum(rust_payload));
 }
 
-#[test]
-fn golden_tim_parity() {
-    let Some(dir) = golden_dir() else {
-        eprintln!("BOF3_GOLDEN_DIR unset; skipping live golden TIM parity test");
-        return;
-    };
-
-    let tim_bytes = std::fs::read(dir.join("synthetic.tim")).expect("read synthetic.tim");
-    let tim_cpp = tim_inspect(&tim_bytes).expect("inspect tim via openbof_ffi");
-    let tim_rs = TimFile::read(&tim_bytes).expect("read tim via psx_formats");
-
+fn assert_tim_headers_match(tim_bytes: &[u8], tim_rs: &TimFile, tim_cpp: &bof3_openbof_ffi::TimInfo) {
     assert_eq!(tim_rs.mode, PsxTimMode::Four);
     assert_eq!(tim_cpp.mode, TimMode::Indexed4 as u32);
     assert_eq!(tim_rs.mode.value(), tim_cpp.mode, "TIM mode");
@@ -146,15 +136,22 @@ fn golden_tim_parity() {
 
     let clut_rs = tim_rs.clut.as_ref().expect("synthetic.tim has CLUT");
     assert_eq!(tim_cpp.has_clut, 1);
-    assert_eq!(clut_rs.x, tim_cpp.clut_x, "TIM clut_x");
-    assert_eq!(clut_rs.y, tim_cpp.clut_y, "TIM clut_y");
-    assert_eq!(clut_rs.width, tim_cpp.clut_width_words, "TIM clut_width_words");
-    assert_eq!(clut_rs.height, tim_cpp.clut_height, "TIM clut_height");
+    assert_eq!((clut_rs.x, clut_rs.y, clut_rs.width, clut_rs.height), (tim_cpp.clut_x, tim_cpp.clut_y, tim_cpp.clut_width_words, tim_cpp.clut_height), "TIM CLUT geometry");
+    assert_eq!((tim_rs.image.x, tim_rs.image.y, tim_rs.image.width, tim_rs.image.height), (tim_cpp.image_x, tim_cpp.image_y, tim_cpp.image_width_words, tim_cpp.image_height), "TIM image geometry");
+}
 
-    assert_eq!(tim_rs.image.x, tim_cpp.image_x, "TIM image_x");
-    assert_eq!(tim_rs.image.y, tim_cpp.image_y, "TIM image_y");
-    assert_eq!(tim_rs.image.width, tim_cpp.image_width_words, "TIM image_width_words");
-    assert_eq!(tim_rs.image.height, tim_cpp.image_height, "TIM image_height");
+#[test]
+fn golden_tim_parity() {
+    let Some(dir) = golden_dir() else {
+        eprintln!("BOF3_GOLDEN_DIR unset; skipping live golden TIM parity test");
+        return;
+    };
+
+    let tim_bytes = std::fs::read(dir.join("synthetic.tim")).expect("read synthetic.tim");
+    let tim_cpp = tim_inspect(&tim_bytes).expect("inspect tim via openbof_ffi");
+    let tim_rs = TimFile::read(&tim_bytes).expect("read tim via psx_formats");
+
+    assert_tim_headers_match(&tim_bytes, &tim_rs, &tim_cpp);
 
     let rs_pixel_width = match tim_rs.mode {
         PsxTimMode::Four => u32::from(tim_rs.image.width) * 4,
@@ -163,8 +160,7 @@ fn golden_tim_parity() {
     };
     assert_eq!(rs_pixel_width, tim_cpp.pixel_width, "TIM pixel_width");
     assert_eq!(u32::from(tim_rs.image.height), tim_cpp.pixel_height, "TIM pixel_height");
-    assert_eq!(tim_cpp.pixel_width, 16);
-    assert_eq!(tim_cpp.pixel_height, 16);
+    assert_eq!((tim_cpp.pixel_width, tim_cpp.pixel_height), (16, 16));
     assert_eq!(tim_rs.write(), tim_bytes, "TIM round-trip must be byte-exact");
 
     let (cpp_w, cpp_h, cpp_rgba) = tim_decode_rgba8(&tim_bytes, 0).expect("decode tim rgba8");

@@ -836,20 +836,25 @@ impl Drop for DynamicEditorLibrary {
 mod tests {
     use super::*;
 
-    #[test]
-    fn engine_editor_abi_contract_and_pod_layouts_match_c11_header() {
+    fn assert_editor_symbols() {
         assert_eq!(ENGINE_EDITOR_ABI_VERSION, 1);
         assert_eq!(REQUIRED_ENGINE_EDITOR_SYMBOLS.len(), 30);
-        assert!(REQUIRED_ENGINE_EDITOR_SYMBOLS.contains(&"engine_editor_abi_version"));
-        assert!(REQUIRED_ENGINE_EDITOR_SYMBOLS.contains(&"engine_editor_create_standalone"));
-        assert!(REQUIRED_ENGINE_EDITOR_SYMBOLS.contains(&"engine_editor_get_timeline"));
-        assert!(REQUIRED_ENGINE_EDITOR_SYMBOLS.contains(&"engine_editor_list_prototypes_json"));
-        assert!(REQUIRED_ENGINE_EDITOR_SYMBOLS.contains(&"engine_editor_vfs_list_json"));
-        assert!(REQUIRED_ENGINE_EDITOR_SYMBOLS.contains(&"engine_editor_query_domain_json"));
-        assert!(REQUIRED_ENGINE_EDITOR_SYMBOLS.contains(&"engine_editor_luau_eval"));
-        assert!(REQUIRED_ENGINE_EDITOR_SYMBOLS.contains(&"engine_editor_cook_recook"));
+        for name in [
+            "engine_editor_abi_version",
+            "engine_editor_create_standalone",
+            "engine_editor_get_timeline",
+            "engine_editor_list_prototypes_json",
+            "engine_editor_vfs_list_json",
+            "engine_editor_query_domain_json",
+            "engine_editor_luau_eval",
+            "engine_editor_cook_recook",
+        ] {
+            assert!(REQUIRED_ENGINE_EDITOR_SYMBOLS.contains(&name), "missing {name}");
+        }
         assert_eq!(OPTIONAL_RENDER_RGBA_SYMBOL, "engine_editor_render_rgba");
+    }
 
+    fn assert_editor_pod_layouts() {
         assert_eq!(core::mem::size_of::<EngineEditorTimeline>(), 64);
         assert_eq!(core::mem::offset_of!(EngineEditorTimeline, play_state), 4);
         assert_eq!(core::mem::offset_of!(EngineEditorTimeline, current_tick), 8);
@@ -874,6 +879,12 @@ mod tests {
             assert_eq!(core::mem::offset_of!(EngineEditorConfig, viewport_height), 40);
             assert_eq!(core::mem::offset_of!(EngineEditorConfig, rng_seed), 48);
         }
+    }
+
+    #[test]
+    fn engine_editor_abi_contract_and_pod_layouts_match_c11_header() {
+        assert_editor_symbols();
+        assert_editor_pod_layouts();
     }
 
     #[cfg(unix)]

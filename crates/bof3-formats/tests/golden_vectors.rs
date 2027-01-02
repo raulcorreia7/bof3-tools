@@ -18,6 +18,51 @@ fn golden_dir() -> Option<PathBuf> {
     Some(PathBuf::from(dir))
 }
 
+fn assert_emi_manifest(dir: &std::path::Path, emi_spec: &Value) {
+    let emi_bytes = fs::read(dir.join("synthetic.emi")).unwrap();
+    assert_eq!(std::str::from_utf8(MAGIC).unwrap(), emi_spec["magic"].as_str().unwrap());
+    assert_eq!(SECTOR_SIZE, emi_spec["sector_size"].as_u64().unwrap());
+    let archive = Archive::parse(&emi_bytes).expect("parse synthetic.emi");
+    assert_eq!(u64::from(archive.version()), emi_spec["version"].as_u64().unwrap());
+    let expected_entries = emi_spec["entries"].as_array().expect("manifest.emi.entries");
+    assert_eq!(archive.entries().len(), expected_entries.len());
+    assert_eq!(archive.entries().len(), emi_spec["entry_count"].as_u64().unwrap() as usize);
+    for (idx, expected) in expected_entries.iter().enumerate() {
+        let entry = &archive.entries()[idx];
+        assert_eq!(u64::from(entry.file_type), expected["file_type"].as_u64().unwrap());
+        assert_eq!(u64::from(entry.ram_ptr), expected["ram_ptr"].as_u64().unwrap());
+        assert_eq!(u64::from(entry.size), expected["size"].as_u64().unwrap());
+    }
+}
+
+fn assert_tim_manifest(dir: &std::path::Path, tim_spec: &Value) {
+    let tim_bytes = fs::read(dir.join("synthetic.tim")).unwrap();
+    let flags = u32::from_le_bytes(tim_bytes[4..8].try_into().unwrap());
+    assert_eq!(u64::from(flags), tim_spec["flags"].as_u64().unwrap());
+    let tim = TimFile::read(&tim_bytes).expect("read synthetic.tim");
+    assert_eq!(tim.mode, TimMode::Four);
+    assert_eq!(tim_spec["mode"].as_str().unwrap(), "indexed4");
+    let clut = tim.clut.as_ref().expect("synthetic.tim has CLUT");
+    assert_eq!(u64::from(clut.width), tim_spec["clut_width_words"].as_u64().unwrap());
+    assert_eq!(u64::from(clut.height), tim_spec["clut_height"].as_u64().unwrap());
+    assert_eq!(u64::from(tim.image.width), tim_spec["image_width_words"].as_u64().unwrap());
+    assert_eq!(u64::from(tim.image.height), tim_spec["image_height"].as_u64().unwrap());
+    assert_eq!(tim.write(), tim_bytes, "synthetic.tim round-trip must be byte-exact");
+}
+
+fn assert_vab_manifest(dir: &std::path::Path, vab_spec: &Value) {
+    let vh_bytes = fs::read(dir.join("synthetic.vh")).unwrap();
+    let vb_bytes = fs::read(dir.join("synthetic.vb")).unwrap();
+    assert_eq!(vh_bytes.len(), vab_spec["header_bytes"].as_u64().unwrap() as usize);
+    assert_eq!(vb_bytes.len(), vab_spec["body_bytes"].as_u64().unwrap() as usize);
+    let bank = VabBank::parse(&vh_bytes, &vb_bytes).expect("parse synthetic.vh/vb");
+    assert_eq!(u64::from(bank.version), vab_spec["version"].as_u64().unwrap());
+    assert_eq!(u64::from(bank.program_count), vab_spec["program_blocks"].as_u64().unwrap());
+    assert_eq!(u64::from(bank.tone_count), vab_spec["tone_count"].as_u64().unwrap());
+    assert_eq!(u64::from(bank.vag_count), vab_spec["sample_count"].as_u64().unwrap());
+    assert_eq!(bank.encode_header(), vh_bytes, "synthetic.vh round-trip must be byte-exact");
+}
+
 #[test]
 fn golden_vectors_match_manifest() {
     let Some(dir) = golden_dir() else {
@@ -35,48 +80,7 @@ fn golden_vectors_match_manifest() {
         assert_eq!(bytes.len(), expected_len, "{name} byte length");
     }
 
-    // EMI container
-    let emi_bytes = fs::read(dir.join("synthetic.emi")).unwrap();
-    let emi_spec = &manifest["emi"];
-    assert_eq!(std::str::from_utf8(MAGIC).unwrap(), emi_spec["magic"].as_str().unwrap());
-    assert_eq!(SECTOR_SIZE, emi_spec["sector_size"].as_u64().unwrap());
-    let archive = Archive::parse(&emi_bytes).expect("parse synthetic.emi");
-    assert_eq!(u64::from(archive.version()), emi_spec["version"].as_u64().unwrap());
-    let expected_entries = emi_spec["entries"].as_array().expect("manifest.emi.entries");
-    assert_eq!(archive.entries().len(), expected_entries.len());
-    assert_eq!(archive.entries().len(), emi_spec["entry_count"].as_u64().unwrap() as usize);
-    for (idx, expected) in expected_entries.iter().enumerate() {
-        let entry = &archive.entries()[idx];
-        assert_eq!(u64::from(entry.file_type), expected["file_type"].as_u64().unwrap());
-        assert_eq!(u64::from(entry.ram_ptr), expected["ram_ptr"].as_u64().unwrap());
-        assert_eq!(u64::from(entry.size), expected["size"].as_u64().unwrap());
-    }
-
-    // Sony PS1 TIM image (validates CLUT flag bit 3 = 0x08 fix)
-    let tim_bytes = fs::read(dir.join("synthetic.tim")).unwrap();
-    let tim_spec = &manifest["tim"];
-    let flags = u32::from_le_bytes(tim_bytes[4..8].try_into().unwrap());
-    assert_eq!(u64::from(flags), tim_spec["flags"].as_u64().unwrap());
-    let tim = TimFile::read(&tim_bytes).expect("read synthetic.tim");
-    assert_eq!(tim.mode, TimMode::Four);
-    assert_eq!(tim_spec["mode"].as_str().unwrap(), "indexed4");
-    let clut = tim.clut.as_ref().expect("synthetic.tim has CLUT");
-    assert_eq!(u64::from(clut.width), tim_spec["clut_width_words"].as_u64().unwrap());
-    assert_eq!(u64::from(clut.height), tim_spec["clut_height"].as_u64().unwrap());
-    assert_eq!(u64::from(tim.image.width), tim_spec["image_width_words"].as_u64().unwrap());
-    assert_eq!(u64::from(tim.image.height), tim_spec["image_height"].as_u64().unwrap());
-    assert_eq!(tim.write(), tim_bytes, "synthetic.tim round-trip must be byte-exact");
-
-    // VAB sound bank (VH + VB)
-    let vh_bytes = fs::read(dir.join("synthetic.vh")).unwrap();
-    let vb_bytes = fs::read(dir.join("synthetic.vb")).unwrap();
-    let vab_spec = &manifest["vab"];
-    assert_eq!(vh_bytes.len(), vab_spec["header_bytes"].as_u64().unwrap() as usize);
-    assert_eq!(vb_bytes.len(), vab_spec["body_bytes"].as_u64().unwrap() as usize);
-    let bank = VabBank::parse(&vh_bytes, &vb_bytes).expect("parse synthetic.vh/vb");
-    assert_eq!(u64::from(bank.version), vab_spec["version"].as_u64().unwrap());
-    assert_eq!(u64::from(bank.program_count), vab_spec["program_blocks"].as_u64().unwrap());
-    assert_eq!(u64::from(bank.tone_count), vab_spec["tone_count"].as_u64().unwrap());
-    assert_eq!(u64::from(bank.vag_count), vab_spec["sample_count"].as_u64().unwrap());
-    assert_eq!(bank.encode_header(), vh_bytes, "synthetic.vh round-trip must be byte-exact");
+    assert_emi_manifest(&dir, &manifest["emi"]);
+    assert_tim_manifest(&dir, &manifest["tim"]);
+    assert_vab_manifest(&dir, &manifest["vab"]);
 }

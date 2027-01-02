@@ -419,6 +419,87 @@ mod tests {
         assert_eq!(validate_safe_rel_path("textures/hero.png").expect("valid"), "textures/hero.png");
     }
 
+    async fn assert_health_caps_and_asset_guards(app: &Router) {
+        let (status, headers, b) = send_req(app, "GET", "/api/v1/health", None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(headers["x-content-type-options"], "nosniff");
+        assert_eq!(headers["cross-origin-opener-policy"], "same-origin");
+        let health: Value = serde_json::from_slice(&b).expect("health");
+        assert_eq!(health["ok"], true);
+        assert_eq!(health["studio"], true);
+
+        let (status, _, b) = send_req(app, "GET", "/api/v1/capabilities", None).await;
+        assert_eq!(status, StatusCode::OK);
+        let caps: Value = serde_json::from_slice(&b).expect("caps");
+        assert_eq!(caps["schema"], 1);
+        assert_eq!(caps["binary_ws"], true);
+        assert_eq!(caps["workspaces"].as_array().map(Vec::len), Some(13));
+
+        let (status, _, b) = send_req(app, "GET", "/api/v1/studio/stats", None).await;
+        assert_eq!(status, StatusCode::OK);
+        let stats: Value = serde_json::from_slice(&b).expect("stats");
+        assert_eq!(stats["logical_assets"], 2);
+        assert_eq!(stats["unique_blobs"], 1);
+
+        let (status, _, _) = send_req(app, "GET", "/api/v1/studio/asset?path=../secret", None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+
+        let (status, _, b) = send_req(app, "GET", "/api/v1/studio/asset/hex?path=textures/test.png", None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(String::from_utf8_lossy(&b).contains("PNG image"));
+    }
+
+    async fn assert_authoring_routes(app: &Router) {
+        let pbr_req = json!({ "stem": "test_gem", "path": "textures/test.png" }).to_string();
+        let (status, _, _) = send_req(app, "POST", "/api/v1/studio/pbr/generate", Some(pbr_req.as_bytes())).await;
+        assert_eq!(status, StatusCode::OK);
+
+        let (status, _, b) = send_req(app, "GET", "/api/v1/studio/area/gltf", None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(b.starts_with(b"glTF"));
+
+        let (status, _, b) = send_req(app, "POST", "/api/v1/studio/scaling/simulate", Some(br#"{"formula":"overdrive","dragon_trials_tier":4,"overdrive_boost":true}"#)).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(String::from_utf8_lossy(&b).contains("Overdrive"));
+
+        let cdda = vec![0u8; 400];
+        let med_req = json!({ "name": "track.cdda", "data_base64": base64_encode(&cdda) }).to_string();
+        let (status, _, _) = send_req(app, "POST", "/api/v1/studio/media/inspect", Some(med_req.as_bytes())).await;
+        assert_eq!(status, StatusCode::OK);
+
+        let (status, _, _) = send_req(app, "POST", "/api/v1/studio/save/demo", None).await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, _, b) = send_req(app, "GET", "/api/v1/studio/save/export", None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(b.len(), 128 * 1024);
+    }
+
+    async fn assert_engine_export_and_frame_routes(app: &Router, state: &StudioState) {
+        let (status, _, _) = send_req(app, "POST", "/api/v1/studio/engine/mode", Some(br#"{"action":"step"}"#)).await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, _, b) = send_req(app, "GET", "/api/v1/studio/engine/frame?w=64&h=64", None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(b.starts_with(b"\x89PNG"));
+
+        let (status, _, _) = send_req(app, "GET", "/api/stats", None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+
+        let (status, _, b) = send_req(app, "POST", "/api/v1/studio/export-pack?id=smoke-pack", None).await;
+        assert_eq!(status, StatusCode::OK);
+        let export_json: Value = serde_json::from_slice(&b).expect("export json");
+        let export_path = export_json["path"].as_str().expect("export path");
+        assert!(export_path.ends_with("smoke-pack.zip"), "expected .zip export path, got {export_path}");
+        assert!(std::fs::read(export_path).expect("read exported zip").starts_with(b"PK\x03\x04"));
+
+        let pkt = state.render_frame_rgba_packet(64, 64, false).expect("rgba packet");
+        let wire = pkt.to_wire_bytes();
+        assert_eq!(&wire[0..4], &FRAME_MAGIC);
+        assert_eq!(u16::from_le_bytes([wire[4], wire[5]]), 64);
+        assert_eq!(u16::from_le_bytes([wire[6], wire[7]]), 64);
+        assert_eq!(wire[12], FRAME_FORMAT_RGBA8);
+        assert_eq!(wire.len(), 16 + 64 * 64 * 4);
+    }
+
     #[tokio::test]
     async fn axum_router_serves_all_studio_routes_and_guards_traversal() {
         let dir = std::env::temp_dir().join(format!("bof3-studio-core-axum-{}", std::process::id()));
@@ -431,84 +512,9 @@ mod tests {
         let state = Arc::new(StudioState::from_workspace(ws, "127.0.0.1:0".into(), None));
         let app = standalone_router(Arc::clone(&state));
 
-        // Health & capabilities
-        let (status, headers, b) = send_req(&app, "GET", "/api/v1/health", None).await;
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(headers["x-content-type-options"], "nosniff");
-        assert_eq!(headers["cross-origin-opener-policy"], "same-origin");
-        let health: Value = serde_json::from_slice(&b).expect("health");
-        assert_eq!(health["ok"], true);
-        assert_eq!(health["studio"], true);
-
-        let (status, _, b) = send_req(&app, "GET", "/api/v1/capabilities", None).await;
-        assert_eq!(status, StatusCode::OK);
-        let caps: Value = serde_json::from_slice(&b).expect("caps");
-        assert_eq!(caps["schema"], 1);
-        assert_eq!(caps["binary_ws"], true);
-        assert_eq!(caps["workspaces"].as_array().map(Vec::len), Some(13));
-
-        // Stats, dedup, traversal guard, hex
-        let (status, _, b) = send_req(&app, "GET", "/api/v1/studio/stats", None).await;
-        assert_eq!(status, StatusCode::OK);
-        let stats: Value = serde_json::from_slice(&b).expect("stats");
-        assert_eq!(stats["logical_assets"], 2);
-        assert_eq!(stats["unique_blobs"], 1);
-
-        let (status, _, _) = send_req(&app, "GET", "/api/v1/studio/asset?path=../secret", None).await;
-        assert_eq!(status, StatusCode::BAD_REQUEST);
-
-        let (status, _, b) = send_req(&app, "GET", "/api/v1/studio/asset/hex?path=textures/test.png", None).await;
-        assert_eq!(status, StatusCode::OK);
-        assert!(String::from_utf8_lossy(&b).contains("PNG image"));
-
-        // PBR, glTF, render overrides, scaling sim, media, save, substitutions, engine
-        let pbr_req = json!({ "stem": "test_gem", "path": "textures/test.png" }).to_string();
-        let (status, _, _) = send_req(&app, "POST", "/api/v1/studio/pbr/generate", Some(pbr_req.as_bytes())).await;
-        assert_eq!(status, StatusCode::OK);
-
-        let (status, _, b) = send_req(&app, "GET", "/api/v1/studio/area/gltf", None).await;
-        assert_eq!(status, StatusCode::OK);
-        assert!(b.starts_with(b"glTF"));
-
-        let (status, _, b) = send_req(&app, "POST", "/api/v1/studio/scaling/simulate", Some(br#"{"formula":"overdrive","dragon_trials_tier":4,"overdrive_boost":true}"#)).await;
-        assert_eq!(status, StatusCode::OK);
-        assert!(String::from_utf8_lossy(&b).contains("Overdrive"));
-
-        let cdda = vec![0u8; 400];
-        let med_req = json!({ "name": "track.cdda", "data_base64": base64_encode(&cdda) }).to_string();
-        let (status, _, _) = send_req(&app, "POST", "/api/v1/studio/media/inspect", Some(med_req.as_bytes())).await;
-        assert_eq!(status, StatusCode::OK);
-
-        let (status, _, _) = send_req(&app, "POST", "/api/v1/studio/save/demo", None).await;
-        assert_eq!(status, StatusCode::OK);
-        let (status, _, b) = send_req(&app, "GET", "/api/v1/studio/save/export", None).await;
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(b.len(), 128 * 1024);
-
-        let (status, _, _) = send_req(&app, "POST", "/api/v1/studio/engine/mode", Some(br#"{"action":"step"}"#)).await;
-        assert_eq!(status, StatusCode::OK);
-        let (status, _, b) = send_req(&app, "GET", "/api/v1/studio/engine/frame?w=64&h=64", None).await;
-        assert_eq!(status, StatusCode::OK);
-        assert!(b.starts_with(b"\x89PNG"));
-
-        let (status, _, _) = send_req(&app, "GET", "/api/stats", None).await;
-        assert_eq!(status, StatusCode::NOT_FOUND);
-
-        let (status, _, b) = send_req(&app, "POST", "/api/v1/studio/export-pack?id=smoke-pack", None).await;
-        assert_eq!(status, StatusCode::OK);
-        let export_json: Value = serde_json::from_slice(&b).expect("export json");
-        let export_path = export_json["path"].as_str().expect("export path");
-        assert!(export_path.ends_with("smoke-pack.zip"), "expected .zip export path, got {export_path}");
-        assert!(std::fs::read(export_path).expect("read exported zip").starts_with(b"PK\x03\x04"));
-
-        // Verify raw RGBA binary frame packet (zero PNG overhead)
-        let pkt = state.render_frame_rgba_packet(64, 64, false).expect("rgba packet");
-        let wire = pkt.to_wire_bytes();
-        assert_eq!(&wire[0..4], &FRAME_MAGIC);
-        assert_eq!(u16::from_le_bytes([wire[4], wire[5]]), 64);
-        assert_eq!(u16::from_le_bytes([wire[6], wire[7]]), 64);
-        assert_eq!(wire[12], FRAME_FORMAT_RGBA8);
-        assert_eq!(wire.len(), 16 + 64 * 64 * 4);
+        assert_health_caps_and_asset_guards(&app).await;
+        assert_authoring_routes(&app).await;
+        assert_engine_export_and_frame_routes(&app, &state).await;
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -719,66 +725,49 @@ mod tests {
     }
 
     #[cfg(all(feature = "editor-ffi", unix))]
-    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-    async fn live_openbof3_stage3_http_and_b3fr_ws_e2e() {
-        let Ok(lib_path) = std::env::var("ENGINE_EDITOR_FFI_LIB") else {
-            return;
-        };
-        let dir = std::env::temp_dir().join(format!("bof3-studio-core-stage3-e2e-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        let ws = Workspace::open_or_create(&dir).expect("ws");
-        let host = crate::engine_host::Dynamic::load(Path::new(&lib_path)).expect("load live libengine_editor_ffi.so");
-        assert!(host.has_render_rgba(), "expected Stage 3 libengine_editor_ffi.so to export engine_editor_render_rgba");
-
-        let mut state = StudioState::from_workspace(ws, "127.0.0.1:0".into(), None);
-        state.engine_host = std::sync::Mutex::new(Box::new(host));
-        state.engine_host_kind = crate::engine_host::Kind::DynamicFfi;
-        let state = Arc::new(state);
-        let app = standalone_router(Arc::clone(&state));
-
-        // 1) Health & Capabilities report live dynamic_ffi backend.
-        let (st, _, body) = send_req(&app, "GET", "/api/v1/health", None).await;
+    async fn assert_stage3_pie_and_authoring(app: &Router) {
+        let (st, _, body) = send_req(app, "GET", "/api/v1/health", None).await;
         assert_eq!(st, StatusCode::OK);
         let health: Value = serde_json::from_slice(&body).expect("health json");
         assert_eq!(health["engine"], "dynamic_ffi");
 
-        let (st, _, body) = send_req(&app, "GET", "/api/v1/capabilities", None).await;
+        let (st, _, body) = send_req(app, "GET", "/api/v1/capabilities", None).await;
         assert_eq!(st, StatusCode::OK);
         let caps: Value = serde_json::from_slice(&body).expect("caps json");
         assert_eq!(caps["engine_backend"], "dynamic_ffi");
         assert_eq!(caps["binary_ws"], true);
         assert_eq!(caps["sse_events"], true);
 
-        // 2) Live PIE Play / Step (Paused) / Stop over multi-threaded HTTP dispatch.
-        let (st, _, _) = send_req(&app, "POST", "/api/v1/studio/engine/mode", Some(br#"{"action":"play"}"#)).await;
+        let (st, _, _) = send_req(app, "POST", "/api/v1/studio/engine/mode", Some(br#"{"action":"play"}"#)).await;
         assert_eq!(st, StatusCode::OK);
-        let (st, _, _) = send_req(&app, "POST", "/api/v1/studio/engine/mode", Some(br#"{"action":"step"}"#)).await;
+        let (st, _, _) = send_req(app, "POST", "/api/v1/studio/engine/mode", Some(br#"{"action":"step"}"#)).await;
         assert_eq!(st, StatusCode::OK);
-        let (st, _, body) = send_req(&app, "GET", "/api/v1/studio/engine/status", None).await;
+        let (st, _, body) = send_req(app, "GET", "/api/v1/studio/engine/status", None).await;
         assert_eq!(st, StatusCode::OK);
         let status_json: Value = serde_json::from_slice(&body).expect("engine status");
         assert_eq!(status_json["mode"], "paused");
         assert!(status_json["metrics"]["frame_index"].as_u64().unwrap_or(0) >= 1);
 
-        // 3) Entities / Prototypes, Console command, Luau eval, and Undo/Redo round trip.
-        let (st, _, body) = send_req(&app, "GET", "/api/v1/studio/engine/entities", None).await;
+        let (st, _, body) = send_req(app, "GET", "/api/v1/studio/engine/entities", None).await;
         assert_eq!(st, StatusCode::OK);
         assert!(!body.is_empty());
 
-        let (st, _, body) = send_req(&app, "POST", "/api/v1/studio/engine/command", Some(br#"{"command":"help"}"#)).await;
+        let (st, _, body) = send_req(app, "POST", "/api/v1/studio/engine/command", Some(br#"{"command":"help"}"#)).await;
         assert!(st == StatusCode::OK || st == StatusCode::BAD_REQUEST, "unexpected command status {st}");
         assert!(!String::from_utf8_lossy(&body).contains("THREAD_ERROR"));
 
         let png = synthetic_png();
         let save_req = json!({ "path": "textures/stage3_e2e.png", "png_base64": base64_encode(&png) }).to_string();
-        let (st, _, _) = send_req(&app, "POST", "/api/v1/studio/texture", Some(save_req.as_bytes())).await;
+        let (st, _, _) = send_req(app, "POST", "/api/v1/studio/texture", Some(save_req.as_bytes())).await;
         assert_eq!(st, StatusCode::OK);
-        let (st, _, _) = send_req(&app, "POST", "/api/v1/studio/history/undo", None).await;
+        let (st, _, _) = send_req(app, "POST", "/api/v1/studio/history/undo", None).await;
         assert_eq!(st, StatusCode::OK);
-        let (st, _, _) = send_req(&app, "POST", "/api/v1/studio/history/redo", None).await;
+        let (st, _, _) = send_req(app, "POST", "/api/v1/studio/history/redo", None).await;
         assert_eq!(st, StatusCode::OK);
+    }
 
-        // 4) Live B3FR binary WebSocket viewport streaming from real engine_editor_render_rgba.
+    #[cfg(all(feature = "editor-ffi", unix))]
+    async fn assert_stage3_ws_and_concurrency(app: &Router) {
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
         let addr = listener.local_addr().expect("addr");
         let ws_app = app.clone();
@@ -830,7 +819,6 @@ mod tests {
         assert_eq!(payload[12], FRAME_FORMAT_RGBA8);
         assert!(payload[16..].iter().any(|&b| b != 0), "expected non-zero live RGBA pixels from engine_editor_render_rgba");
 
-        // 5) 8-way concurrent multi-threaded stress: zero THREAD_ERROR, zero deadlocks.
         let mut tasks = Vec::new();
         for i in 0..8 {
             let app_c = app.clone();
@@ -847,10 +835,31 @@ mod tests {
         for t in tasks {
             t.await.expect("join concurrent task");
         }
+        server_task.abort();
+    }
+
+    #[cfg(all(feature = "editor-ffi", unix))]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn live_openbof3_stage3_http_and_b3fr_ws_e2e() {
+        let Ok(lib_path) = std::env::var("ENGINE_EDITOR_FFI_LIB") else {
+            return;
+        };
+        let dir = std::env::temp_dir().join(format!("bof3-studio-core-stage3-e2e-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let ws = Workspace::open_or_create(&dir).expect("ws");
+        let host = crate::engine_host::Dynamic::load(Path::new(&lib_path)).expect("load live libengine_editor_ffi.so");
+        assert!(host.has_render_rgba(), "expected Stage 3 libengine_editor_ffi.so to export engine_editor_render_rgba");
+
+        let mut state = StudioState::from_workspace(ws, "127.0.0.1:0".into(), None);
+        state.engine_host = std::sync::Mutex::new(Box::new(host));
+        state.engine_host_kind = crate::engine_host::Kind::DynamicFfi;
+        let app = standalone_router(Arc::new(state));
+
+        assert_stage3_pie_and_authoring(&app).await;
+        assert_stage3_ws_and_concurrency(&app).await;
 
         let (st, _, _) = send_req(&app, "POST", "/api/v1/studio/engine/mode", Some(br#"{"action":"stop"}"#)).await;
         assert_eq!(st, StatusCode::OK);
-        server_task.abort();
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
