@@ -31,10 +31,9 @@ pub fn studio_api_router(state: Arc<StudioState>) -> Router {
 }
 
 /// Complete standalone Axum router used by `bof3-edit serve`: mounts `/api/v1/health`,
-/// `/api/v1/capabilities`, `/api/v1/studio/*`, legacy `/api/*`, and optional canonicalized `--static-dir`.
+/// `/api/v1/capabilities`, `/api/v1/studio/*`, and optional canonicalized `--static-dir`.
 pub fn standalone_router(state: Arc<StudioState>) -> Router {
     let studio_nested = studio_api_router(Arc::clone(&state));
-    let legacy_nested = studio_api_router(Arc::clone(&state));
     Router::new()
         .route("/api/v1/health", get(health_handler))
         .route("/api/v1/capabilities", get(capabilities_handler))
@@ -42,7 +41,6 @@ pub fn standalone_router(state: Arc<StudioState>) -> Router {
         .route("/{*path}", get(static_file_handler))
         .with_state(state)
         .nest("/api/v1/studio", studio_nested)
-        .nest("/api", legacy_nested)
         .layer(middleware::from_fn(isolate_headers))
 }
 
@@ -491,6 +489,16 @@ mod tests {
         let (status, _, b) = send_req(&app, "GET", "/api/v1/studio/engine/frame?w=64&h=64", None).await;
         assert_eq!(status, StatusCode::OK);
         assert!(b.starts_with(b"\x89PNG"));
+
+        let (status, _, _) = send_req(&app, "GET", "/api/stats", None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+
+        let (status, _, b) = send_req(&app, "POST", "/api/v1/studio/export-pack?id=smoke-pack", None).await;
+        assert_eq!(status, StatusCode::OK);
+        let export_json: Value = serde_json::from_slice(&b).expect("export json");
+        let export_path = export_json["path"].as_str().expect("export path");
+        assert!(export_path.ends_with("smoke-pack.zip"), "expected .zip export path, got {export_path}");
+        assert!(std::fs::read(export_path).expect("read exported zip").starts_with(b"PK\x03\x04"));
 
         // Verify raw RGBA binary frame packet (zero PNG overhead)
         let pkt = state.render_frame_rgba_packet(64, 64, false).expect("rgba packet");

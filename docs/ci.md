@@ -13,18 +13,17 @@ runners cover fork pull requests and owner runs when no self-hosted runner varia
 ## Self-hosted environment
 
 The self-hosted Linux x64 image provides a preinstalled Rust 1.100.1 toolchain with `rustfmt`,
-`clippy` and `cargo-deny`, plus the system audio, Wayland, X11/XCB and Vulkan development libraries.
-Workflows skip `apt-get`, `Swatinem/rust-cache`, `rustup` component installs and the `cargo-deny`
-action on `runner.environment == 'self-hosted'`; the dependency job runs `cargo deny check`
-directly. Persistent Cargo caches keep release builds warm.
-
-The `msrv` job still installs the workspace `rust-version` with rustup so the minimum supported Rust
-version is exercised as before.
+`clippy` and `cargo-deny`, plus ALSA development headers (`libasound2-dev`) and fast linkers.
+Workflows skip `apt-get`, `Swatinem/rust-cache` and `rustup` component installs on
+`runner.environment == 'self-hosted'`. The `dependencies` job runs `EmbarkStudios/cargo-deny-action`
+on `ubuntu-26.04` when `Cargo.toml` or `Cargo.lock` changes (or outside pull requests). Persistent
+Cargo caches keep release builds warm.
 
 ## Release targets
 
-`release.yml` builds `linux-x86_64` on `SELF_HOSTED_LINUX_RUNNER` or `ubuntu-24.04`. The draft
-release job runs on `v*` tags after CI and the Linux build succeed; it is not gated on the runner
-variable because the build falls back to GitHub-hosted when the variable is empty. Linux ARM64 is
-not released. Release notes come from the matching `CHANGELOG.md` section, and every release
-publishes `SHA256SUMS.txt`.
+`release.yml` builds `linux-x86_64` (on `SELF_HOSTED_LINUX_RUNNER` or `ubuntu-24.04`),
+`windows-x86_64` (`windows-latest`), and `macos-arm64` (`macos-latest`). The draft release job runs
+on `v*` tags after CI and all platform builds succeed; it is not gated on the runner variable
+because the Linux build falls back to GitHub-hosted when the variable is empty. Linux ARM64 is not
+released. Release notes come from the matching `CHANGELOG.md` section, and every release publishes
+`SHA256SUMS.txt`.

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Deterministic PKZIP (`.pk4`) and directory I/O for `bof3 migrate`.
+//! Deterministic PKZIP (`.zip` / legacy `.pk4`) and directory I/O for `bof3 migrate`.
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};
@@ -72,7 +72,7 @@ pub fn reject_forbidden_asset(entry_path: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Reads all file entries from a `.pk4` or `.zip` archive (STORED and DEFLATED).
+/// Reads all file entries from a `.zip` or legacy `.pk4` archive (STORED and DEFLATED).
 pub fn read_zip_entries(path: &Path) -> Result<BTreeMap<String, Vec<u8>>, String> {
     let data = fs::read(path).map_err(|err| format!("read {}: {err}", path.display()))?;
     parse_zip_bytes(&data)

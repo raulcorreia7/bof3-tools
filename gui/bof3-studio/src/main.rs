@@ -21,7 +21,7 @@ fn usage() {
            bof3-edit dedup <WORKSPACE_DIR> [--compact]\n\
            bof3-edit spritesheet new <DIR> <ID> <FRAME_W> <FRAME_H> <FPS> <FRAME_COUNT>\n\
            bof3-edit workflow <comfyui|chainner> <upscale|pbr_maps|frame_interpolate|portrait_redraw> [INPUT] [MODEL]\n\
-           bof3-edit pack <WORKSPACE_DIR> <OUT.pk4> <MOD_ID> <MOD_NAME> [VERSION]\n\
+           bof3-edit pack <WORKSPACE_DIR> <OUT.zip> <MOD_ID> <MOD_NAME> [VERSION]\n\
            bof3-edit pack-dir <WORKSPACE_DIR> <OUT_DIR> <MOD_ID> <MOD_NAME> [VERSION]\n\
            bof3-edit sync <WORKSPACE_DIR> <MODS_ROOT> <MOD_ID> <MOD_NAME> [VERSION]\n\
            bof3-edit [DISC_DIR [WORKSPACE_DIR]]     (serves Studio API; respects BOF3_DATA_DIR)"
@@ -205,14 +205,14 @@ fn cmd_workflow(args: &[String]) -> Result<(), String> {
 
 fn cmd_pack(args: &[String]) -> Result<(), String> {
     if args.len() < 4 {
-        return Err("usage: bof3-edit pack <WORKSPACE_DIR> <OUT.pk4> <MOD_ID> <MOD_NAME> [VERSION]".into());
+        return Err("usage: bof3-edit pack <WORKSPACE_DIR> <OUT.zip> <MOD_ID> <MOD_NAME> [VERSION]".into());
     }
     let ws = workspace::Workspace::open_or_create(&PathBuf::from(&args[0]))?;
     let out = PathBuf::from(&args[1]);
     let id = &args[2];
     let name = &args[3];
     let version = args.get(4).map(String::as_str).unwrap_or("1.0.0");
-    let entries = pack::export_pk4(&ws, &out, id, name, version)?;
+    let entries = pack::export_pack_zip(&ws, &out, id, name, version)?;
     println!("Exported {entries} entries to {}", out.display());
     Ok(())
 }

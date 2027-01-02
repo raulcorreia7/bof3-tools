@@ -11,9 +11,9 @@ index entry disagrees with its target document or the code, the target and code 
 | [assets.md](assets.md) | reference | Extracted asset tree, raw vs modern modes, `assets.jsonl`, text output, Psy-Q files, and round-trip coverage |
 | [cook.md](cook.md) | reference | Offline `bof3_assets::cook` binary and JSON formats (`image.idx`, `image.tex`, `placement.json`, `sprite.json`) |
 | [editor.md](editor.md) | descriptive | `bof3-edit` views, game catalog rules, per-format edit/round-trip coverage, and observed draw routes |
-| [crates.md](crates.md) | reference | All 17 workspace crates, `bof3-ffi` C11 ABI (64 symbols), and `bof3-openbof-ffi` consumer |
+| [crates.md](crates.md) | reference | All 20 workspace crates, `bof3-ffi` C11 ABI (64 symbols), and `bof3-openbof-ffi` consumer |
 | [build.md](build.md) | runbook | Requirements, Linux system packages, build targets, optional FFI discovery, `just` recipes, and Make checks |
-| [ci.md](ci.md) | descriptive | CI runner policy, self-hosted environment details, and `linux-x86_64` release targets |
+| [ci.md](ci.md) | descriptive | CI runner policy, self-hosted environment details, and multi-platform release targets |
 
 ## Architecture decision records
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-//! Shared browser state, catalog tree, export controller, meter tick and key help used by both
-//! `bof3player-tui` and `bof3player-gui`.
+//! Shared browser state, catalog tree, export controller, meter tick and key help used by
+//! `bof3player-tui`.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};

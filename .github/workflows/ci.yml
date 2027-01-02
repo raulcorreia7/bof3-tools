@@ -1,6 +1,6 @@
 name: CI
 
-# Format, lint, test, minimum Rust version, dependency and CLI build checks.
+# Format, lint, test, dependency and CLI build checks.
 
 on:
   pull_request:
@@ -92,7 +92,7 @@ jobs:
       # Docs-only pull requests skip the build steps.
       - name: Install Linux dependencies
         if: needs.changes.outputs.code == 'true' && runner.environment != 'self-hosted'
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libfontconfig1-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libvulkan-dev mold
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev mold
       - name: Configure fast linker
         if: needs.changes.outputs.code == 'true'
         run: |

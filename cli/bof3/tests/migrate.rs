@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Integration tests for `bof3 migrate` (schema v1 to v2 `.pk4` and `dev/`).
+//! Integration tests for `bof3 migrate` (schema v1 to v2 `.zip` and `dev/`, with legacy `.pk4` input support).
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};
@@ -154,8 +154,8 @@ fn migrates_stored_and_deflated_v1_pk4_deterministically() {
     write_test_zip(&stored_in, &[("textures/a.bin", asset), ("mod.toml", manifest)], false);
     write_test_zip(&deflated_in, &[("textures/a.bin", asset), ("mod.toml", manifest)], true);
 
-    let out_a = tmp.path().join("out_a.pk4");
-    let out_b = tmp.path().join("out_b.pk4");
+    let out_a = tmp.path().join("out_a.zip");
+    let out_b = tmp.path().join("out_b.zip");
     let run_a = Command::new(BIN).args(["migrate", stored_in.to_str().unwrap(), "--output", out_a.to_str().unwrap()]).output().expect("run migrate a");
     let run_b = Command::new(BIN).args(["migrate", deflated_in.to_str().unwrap(), "--output", out_b.to_str().unwrap()]).output().expect("run migrate b");
     assert!(run_a.status.success(), "{}", String::from_utf8_lossy(&run_a.stderr));
@@ -163,8 +163,9 @@ fn migrates_stored_and_deflated_v1_pk4_deterministically() {
 
     let bytes_a = fs::read(&out_a).expect("read out_a");
     let bytes_b = fs::read(&out_b).expect("read out_b");
-    assert_eq!(bytes_a, bytes_b, "stored and deflated v1 inputs must yield identical v2 .pk4");
+    assert_eq!(bytes_a, bytes_b, "stored and deflated v1 inputs must yield identical v2 .zip");
     let stdout_a = String::from_utf8_lossy(&run_a.stdout);
+    assert!(stdout_a.contains("format=zip"));
     assert!(stdout_a.contains("schema=1->2"));
     assert!(stdout_a.contains("sha256="));
 
@@ -208,13 +209,18 @@ fn migrates_loose_folder_generates_luau_and_sprite_stubs_for_dev_and_pk4() {
     assert_eq!(sprite_stub["cell_width"], 64);
     assert_eq!(sprite_stub["cell_height"], 48);
 
-    let pk4_out = tmp.path().join("dev_out.pk4");
-    let res_pk4 = Command::new(BIN).args(["migrate", src.to_str().unwrap(), "--output", pk4_out.to_str().unwrap(), "--format", "pk4"]).output().expect("run pk4 migrate");
-    assert!(res_pk4.status.success(), "{}", String::from_utf8_lossy(&res_pk4.stderr));
-    let pk4_entries = read_stored_entries(&pk4_out);
-    assert!(pk4_entries.contains_key("pack.toml"));
-    assert!(pk4_entries.contains_key("data.luau"));
-    assert!(pk4_entries.contains_key("sprites/hero.sprite.json"));
+    let zip_out = tmp.path().join("dev_out.zip");
+    let res_zip = Command::new(BIN).args(["migrate", src.to_str().unwrap(), "--output", zip_out.to_str().unwrap(), "--format", "zip"]).output().expect("run zip migrate");
+    assert!(res_zip.status.success(), "{}", String::from_utf8_lossy(&res_zip.stderr));
+    let zip_entries = read_stored_entries(&zip_out);
+    assert!(zip_entries.contains_key("pack.toml"));
+    assert!(zip_entries.contains_key("data.luau"));
+    assert!(zip_entries.contains_key("sprites/hero.sprite.json"));
+
+    let alias_out = tmp.path().join("dev_out_alias.zip");
+    let res_alias = Command::new(BIN).args(["migrate", src.to_str().unwrap(), "--output", alias_out.to_str().unwrap(), "--format", "pk4"]).output().expect("run pk4 alias migrate");
+    assert!(res_alias.status.success(), "{}", String::from_utf8_lossy(&res_alias.stderr));
+    assert_eq!(fs::read(&zip_out).expect("read zip"), fs::read(&alias_out).expect("read alias zip"));
 }
 
 #[test]

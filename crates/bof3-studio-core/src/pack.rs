@@ -1,4 +1,4 @@
-//! Deterministic `schema = 1` `.pk4` (stored PKZIP) mod-pack exporter.
+//! Deterministic `schema = 1` / `schema = 2` `.zip` (stored PKZIP) mod-pack exporter.
 //!
 //! Writes valid archives directly with zero extra dependencies and explicitly rejects bundled
 //! 60fps opening movie files so packs comply with release asset policy.
@@ -15,7 +15,7 @@ use crate::studio::layers::LayerStack;
 use crate::studio::substitutions::SubstitutionRegistry;
 use crate::workspace::{WORKSPACE_SCHEMA, Workspace, sha256_hex};
 
-/// Canonical `.pk4` v2 manifest schema version.
+/// Canonical mod-pack v2 manifest schema version.
 pub const PACK_SCHEMA_V2: u32 = 2;
 /// Fixed ZIP DOS modification time (00:00:00) for reproducible archive builds.
 pub const FIXED_DOS_TIME: u16 = 0x0000;
@@ -79,7 +79,7 @@ pub struct PackReport {
     pub total_bytes: u64,
 }
 
-/// Metadata options emitted into `pack.toml` (`schema = 2`) for modern `.pk4` v2 exports.
+/// Metadata options emitted into `pack.toml` (`schema = 2`) for modern mod-pack v2 exports.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct PackOptionsV2 {
     pub id: String,
@@ -146,7 +146,7 @@ impl PackOptionsV2 {
     }
 }
 
-/// Report returned by [`export_pk4_v2`].
+/// Report returned by [`export_pack_v2`].
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct PackReportV2 {
     pub schema: u32,
@@ -167,9 +167,9 @@ fn sorted_unique_owned(a: &[String], b: &[String]) -> Vec<String> {
 }
 
 /// Exports the resolved workspace, overlay stack, and modern substitutions as a deterministic
-/// `schema = 2` `.pk4` stored PKZIP archive with `pack.toml`, SHA-256 digest, fixed DOS epoch
+/// `schema = 2` `.zip` stored PKZIP archive with `pack.toml`, SHA-256 digest, fixed DOS epoch
 /// timestamps, and release asset policy enforcement.
-pub fn export_pk4_v2(ws: &Workspace, stack: &LayerStack, subs: &SubstitutionRegistry, out_path: &Path, opts: &PackOptionsV2) -> Result<PackReportV2, String> {
+pub fn export_pack_v2(ws: &Workspace, stack: &LayerStack, subs: &SubstitutionRegistry, out_path: &Path, opts: &PackOptionsV2) -> Result<PackReportV2, String> {
     if opts.id.trim().is_empty() || opts.id.contains('/') || opts.id.contains('\\') || opts.id.contains("..") {
         return Err(format!("invalid pack v2 id: {:?}", opts.id));
     }
@@ -294,8 +294,8 @@ pub fn export_layered_pack_dir(ws: &Workspace, stack: &LayerStack, out_dir: &Pat
     Ok(PackReport { file_count: entries.len(), total_bytes })
 }
 
-/// Exports the resolved layered workspace as a deterministic `schema = 1` `.pk4` archive.
-pub fn export_layered_pack_pk4(ws: &Workspace, stack: &LayerStack, out_path: &Path, opts: &PackOptions) -> Result<PackReport, String> {
+/// Exports the resolved layered workspace as a deterministic `schema = 1` `.zip` archive.
+pub fn export_layered_pack_zip(ws: &Workspace, stack: &LayerStack, out_path: &Path, opts: &PackOptions) -> Result<PackReport, String> {
     let entries = collect_layered_entries(ws, stack, opts)?;
     let total_bytes = entries.iter().fold(0u64, |acc, (_, b)| acc.saturating_add(b.len() as u64));
     write_stored_zip(out_path, &entries)?;
@@ -346,8 +346,8 @@ pub fn is_forbidden_release_entry(path: &str) -> bool {
     lower.contains("opening-60fps") || lower.starts_with("opening-") && lower.ends_with(".mpg") || lower.starts_with("media/movies/") && lower.ends_with(".mpg")
 }
 
-/// Exports the deduplicated workspace as a `schema = 1` `.pk4` pack with `mod.toml`.
-pub fn export_pk4(workspace: &Workspace, out_path: &Path, mod_id: &str, mod_name: &str, version: &str) -> Result<usize, String> {
+/// Exports the deduplicated workspace as a `schema = 1` `.zip` pack with `mod.toml`.
+pub fn export_pack_zip(workspace: &Workspace, out_path: &Path, mod_id: &str, mod_name: &str, version: &str) -> Result<usize, String> {
     let mut entries: Vec<(String, Vec<u8>)> = Vec::new();
     let manifest = format!("schema = {WORKSPACE_SCHEMA}\nid = \"{mod_id}\"\nname = \"{mod_name}\"\nversion = \"{version}\"\ncategory = \"assets\"\n");
     entries.push(("mod.toml".into(), manifest.into_bytes()));
@@ -447,23 +447,23 @@ mod tests {
     use std::collections::BTreeMap;
 
     #[test]
-    fn exports_pk4_and_rejects_forbidden_movie_assets() {
+    fn exports_pack_zip_and_rejects_forbidden_movie_assets() {
         let dir = std::env::temp_dir().join(format!("bof3-studio-pack-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let mut ws = Workspace::open_or_create(&dir).expect("open");
         ws.put_asset("textures/hero.png", "texture", b"PNGDATA", None, None, BTreeMap::new()).expect("put");
-        let out = dir.join("hero.pk4");
-        assert_eq!(export_pk4(&ws, &out, "hero", "Hero Pack", "1.0.0").expect("export"), 2);
+        let out = dir.join("hero.zip");
+        assert_eq!(export_pack_zip(&ws, &out, "hero", "Hero Pack", "1.0.0").expect("export"), 2);
         let bytes = std::fs::read(&out).expect("read");
         assert!(bytes.starts_with(b"PK\x03\x04"));
 
         ws.put_asset("media/movies/opening-1080.mpg", "movie", b"MPG", None, None, BTreeMap::new()).expect("put movie");
-        assert!(export_pk4(&ws, &out, "bad", "Bad", "1.0.0").is_err());
+        assert!(export_pack_zip(&ws, &out, "bad", "Bad", "1.0.0").is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn exports_layered_dir_pk4_and_syncs_with_stale_cleanup() {
+    fn exports_layered_dir_zip_and_syncs_with_stale_cleanup() {
         let base = std::env::temp_dir().join(format!("bof3-studio-layered-pack-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         let mut ws = Workspace::open_or_create(&base.join("ws")).expect("ws");
@@ -492,10 +492,10 @@ mod tests {
         assert_eq!(fs::read(out_dir.join("textures/a.png")).expect("read a"), b"hd-a");
         assert!(out_dir.join("media/materials/render.toml").is_file());
 
-        let out_pk4 = base.join("demo.pk4");
-        let report_pk4 = export_layered_pack_pk4(&ws, &stack, &out_pk4, &opts).expect("pk4 export");
-        assert_eq!(report_pk4.file_count, 4);
-        assert!(fs::read(&out_pk4).expect("read pk4").starts_with(b"PK\x03\x04"));
+        let out_zip = base.join("demo.zip");
+        let report_zip = export_layered_pack_zip(&ws, &stack, &out_zip, &opts).expect("zip export");
+        assert_eq!(report_zip.file_count, 4);
+        assert!(fs::read(&out_zip).expect("read zip").starts_with(b"PK\x03\x04"));
 
         // First sync writes 4 files; removing b.png and re-syncing prunes it cleanly.
         let mods_root = base.join("mods");
@@ -512,7 +512,7 @@ mod tests {
     }
 
     #[test]
-    fn exports_pk4_v2_deterministically_with_pack_toml_and_dos_epoch() {
+    fn exports_pack_v2_deterministically_with_pack_toml_and_dos_epoch() {
         let base = std::env::temp_dir().join(format!("bof3-studio-pack-v2-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         let mut ws = Workspace::open_or_create(&base.join("ws")).expect("ws");
@@ -535,10 +535,10 @@ mod tests {
         let mut opts = PackOptionsV2::default_for("demo.modern", "Demo Modern", "2.0.0");
         opts.dependencies.push("core.base".into());
         opts.capabilities.push("modern_ui".into());
-        let out_a = base.join("a.pk4");
-        let out_b = base.join("b.pk4");
-        let rep_a = export_pk4_v2(&ws, &stack, &subs, &out_a, &opts).expect("export a");
-        let rep_b = export_pk4_v2(&ws, &stack, &subs, &out_b, &opts).expect("export b");
+        let out_a = base.join("a.zip");
+        let out_b = base.join("b.zip");
+        let rep_a = export_pack_v2(&ws, &stack, &subs, &out_a, &opts).expect("export a");
+        let rep_b = export_pack_v2(&ws, &stack, &subs, &out_b, &opts).expect("export b");
         assert_eq!(rep_a.schema, PACK_SCHEMA_V2);
         assert_eq!(rep_a.archive_sha256, rep_b.archive_sha256);
         assert_eq!(rep_a.content_digest, rep_b.content_digest);

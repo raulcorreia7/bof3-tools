@@ -71,7 +71,7 @@ impl MigrationPlan {
     }
 }
 
-/// Migrates input entries (from a `.pk4` or loose folder) into a deterministic `schema = 2` tree.
+/// Migrates input entries (from a `.zip`, legacy `.pk4`, or loose folder) into a deterministic `schema = 2` tree.
 pub fn migrate_entries(mut input: BTreeMap<String, Vec<u8>>, fallback_id: &str) -> Result<MigrationPlan, String> {
     let mut output = BTreeMap::new();
     let mut items = Vec::new();

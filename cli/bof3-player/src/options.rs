@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! The switches the terminal player and the window share.
+//! The switches shared by the CLI and terminal player.
 
 use std::path::PathBuf;
 

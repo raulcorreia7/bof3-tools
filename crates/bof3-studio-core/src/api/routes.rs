@@ -72,7 +72,7 @@ pub fn dispatch(state: &StudioState, req: &ApiRequest) -> ApiResponse {
         ("GET", "/api/search") => api_assets::search(state, &req.query),
         ("GET", "/api/palette") => api_assets::palette(&req.query),
         ("GET", "/api/workflow") => api_assets::workflow(&req.query),
-        ("POST", "/api/export-pk4") => api_assets::export_pk4_route(state, &req.query),
+        ("POST", "/api/export-pack") => api_assets::export_pack_route(state, &req.query),
 
         // Structured editors: PBR/brightmap, textures, 3D area + glTF, tables, l10n, render, Luau.
         ("GET", "/api/pbr/channels") => api_editors::pbr_channels(state, &req.query),
@@ -90,7 +90,7 @@ pub fn dispatch(state: &StudioState, req: &ApiRequest) -> ApiResponse {
         ("POST", "/api/enemy-scaling") => api_editors::save_enemy_scaling(state, &req.body),
         ("POST", "/api/scaling/simulate") => api_editors::scaling_simulate(&req.body),
         ("POST", "/api/l10n/validate") => api_editors::l10n_validate(&req.body),
-        ("POST", "/api/l10n/export-pk4") => api_editors::l10n_export_pk4(state, &req.body),
+        ("POST", "/api/l10n/export-pack") => api_editors::l10n_export_pack(state, &req.body),
         ("GET", "/api/luau/template") => api_editors::luau_template_route(&req.query),
         ("POST", "/api/luau/validate") => api_editors::luau_validate_route(&req.body),
         ("POST", "/api/scaffold") => api_editors::scaffold_route(state, &req.body),
@@ -134,13 +134,13 @@ pub fn dispatch(state: &StudioState, req: &ApiRequest) -> ApiResponse {
         ("GET", "/api/update/status") => api_update::status(),
         ("POST", "/api/update/check") => api_update::check(&req.body),
 
-        // Modern replacements, standalone workspace mode, dev/ live sync, .pk4 v2, RML, Save v2.
+        // Modern replacements, standalone workspace mode, dev/ live sync, .zip v2, RML, Save v2.
         ("GET", "/api/workspace/mode") => api_substitutions::workspace_mode(state),
         ("GET", "/api/substitutions") => api_substitutions::list_substitutions(state, &req.query),
         ("POST", "/api/substitutions/register") => api_substitutions::register_substitution(state, &req.body),
         ("POST", "/api/substitutions/remove") => api_substitutions::remove_substitution(state, &req.body),
         ("POST", "/api/dev/sync") => api_substitutions::dev_sync(state),
-        ("POST", "/api/pack/v2") => api_substitutions::export_pk4_v2_route(state, &req.body),
+        ("POST", "/api/pack/v2") => api_substitutions::export_pack_v2_route(state, &req.body),
         ("POST", "/api/rml/validate") => api_substitutions::rml_validate_route(&req.body),
         ("POST", "/api/save-v2/inspect") => api_substitutions::save_v2_inspect_route(&req.body),
         ("POST", "/api/save-v2/patch") => api_substitutions::save_v2_patch_route(&req.body),

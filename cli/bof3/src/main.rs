@@ -38,7 +38,7 @@ enum Command {
     Disc(disc::DiscCli),
     /// List, extract, pack and inspect EMI archives.
     Emi(emi::EmiCli),
-    /// Migrate legacy schema=1 packs or loose folders to deterministic schema=2 .pk4 or dev/.
+    /// Migrate legacy schema=1 packs or loose folders to deterministic schema=2 .zip or dev/.
     Migrate(migrate::MigrateArgs),
     /// Run the disc on a route and record how the game draws each texture.
     Observe(observe::Options),

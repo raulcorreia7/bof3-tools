@@ -22,7 +22,7 @@ Axum Studio server and CLI (`gui/bof3-studio`).
 | `bof3-openbof-ffi` | `crates/bof3-openbof-ffi` | Thin Rust consumer over the coarse OpenBOF C11 ABI (`openbof/ffi.h`, `libopenbof_ffi.so`) and `engine_editor_*` ABI v1; `live-ffi` enables linking. |
 | `bof3-studio-core` | `crates/bof3-studio-core` | Headless Studio domain engine, `--data-dir` auto-discovery, non-destructive workspace, transport-agnostic API, and Axum HTTP/WebSocket (`B3FR`) router. |
 | `bof3-studio-schema` | `crates/bof3-studio-schema` | Shared `ts-rs` TypeScript schema types for the Studio HTTP and WebSocket API. |
-| `bof3-studio-wasm` | `crates/bof3-studio-wasm` | Pure-Rust `wasm32-unknown-unknown` browser modpack cookers (game data `.pk4`, texture layers, BGR555 CLUT palettes, character packs, and pack mixing). |
+| `bof3-studio-wasm` | `crates/bof3-studio-wasm` | Pure-Rust `wasm32-unknown-unknown` browser modpack cookers (game data `.zip`, texture layers, BGR555 CLUT palettes, character packs, and pack mixing with legacy `.pk4` read support). |
 | `psx-render` | `crates/psx-render` | Draws field scenes with the GPU's texturing rules, offscreen through OpenGL ES (the `gles` feature) or in software ([ADR 0003](adr/0003-area-3d-rendering.md)). |
 | `bof3` | `cli/bof3` | The `bof3` command line; argument parsing and printing only (optional `--features openbof-ffi` adds `openbof-verify`). |
 | `bof3player-app` | `cli/bof3-player` | The headless `bof3player` CLI and `bof3player-tui` terminal audio browser over `bof3player`. |

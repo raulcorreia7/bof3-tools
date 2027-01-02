@@ -26,7 +26,7 @@ pub enum PaletteAction {
     Undo,
     Redo,
     SaveEdits,
-    ExportPackPk4,
+    ExportPackZip,
     ExportPackDir,
     DevHotReloadSync,
     RunComfyWorkflow(WorkflowTask),
@@ -40,7 +40,7 @@ pub enum PaletteAction {
     OpenStandaloneWorkspace,
     RegisterModernReplacement,
     SyncDevOverlay,
-    ExportPackPk4V2,
+    ExportPackV2,
     InspectSaveV2,
 }
 
@@ -118,7 +118,7 @@ impl CommandPalette {
             PaletteEntry { title: "Edit: Undo", category: "Edit", shortcut: "Ctrl+Z", action: PaletteAction::Undo },
             PaletteEntry { title: "Edit: Redo", category: "Edit", shortcut: "Ctrl+Y", action: PaletteAction::Redo },
             PaletteEntry { title: "Project: Save Edits", category: "Project", shortcut: "Ctrl+S", action: PaletteAction::SaveEdits },
-            PaletteEntry { title: "Export: Layered Mod Pack (.pk4)", category: "Export", shortcut: "", action: PaletteAction::ExportPackPk4 },
+            PaletteEntry { title: "Export: Layered Mod Pack (.zip)", category: "Export", shortcut: "", action: PaletteAction::ExportPackZip },
             PaletteEntry { title: "Export: Layered Mod Directory", category: "Export", shortcut: "", action: PaletteAction::ExportPackDir },
             PaletteEntry { title: "Dev Mode: Hot-Reload Sync", category: "Export", shortcut: "", action: PaletteAction::DevHotReloadSync },
             PaletteEntry { title: "Editor: Data Tables", category: "Editor", shortcut: "", action: PaletteAction::OpenEditor(StructuredEditorKind::DataTables) },
@@ -140,7 +140,7 @@ impl CommandPalette {
             PaletteEntry { title: "Open Standalone Workspace", category: "Workspace", shortcut: "", action: PaletteAction::OpenStandaloneWorkspace },
             PaletteEntry { title: "Register Modern Replacement", category: "Modern", shortcut: "", action: PaletteAction::RegisterModernReplacement },
             PaletteEntry { title: "Sync to dev/ Overlay", category: "Modern", shortcut: "", action: PaletteAction::SyncDevOverlay },
-            PaletteEntry { title: "Export .pk4 v2", category: "Export", shortcut: "", action: PaletteAction::ExportPackPk4V2 },
+            PaletteEntry { title: "Export Mod Pack v2 (.zip)", category: "Export", shortcut: "", action: PaletteAction::ExportPackV2 },
             PaletteEntry { title: "Inspect Save v2", category: "Save", shortcut: "", action: PaletteAction::InspectSaveV2 },
         ];
         Self { entries }
@@ -185,7 +185,7 @@ mod tests {
         assert!(!matches.is_empty());
         assert_eq!(matches[0].action, PaletteAction::RunComfyWorkflow(WorkflowTask::PbrMaps));
 
-        assert!(fuzzy_score("pk4", "Export: Layered Mod Pack (.pk4)").is_some());
+        assert!(fuzzy_score("zip", "Export: Layered Mod Pack (.zip)").is_some());
         assert!(fuzzy_score("zzz", "Edit: Undo").is_none());
 
         let dir = std::env::temp_dir().join(format!("bof3-studio-palette-test-{}", std::process::id()));

@@ -1,11 +1,11 @@
-//! Asset catalog, SHA-256 deduplication, non-destructive layers, undo/redo, search, workflows, and `.pk4` export.
+//! Asset catalog, SHA-256 deduplication, non-destructive layers, undo/redo, search, workflows, and `.zip` export.
 
 use std::collections::BTreeMap;
 
 use bof3_studio_schema::{StudioHistoryResponse, StudioStatsResponse};
 use serde_json::{Value, json};
 
-use crate::pack::{PackOptions, export_layered_pack_pk4};
+use crate::pack::{PackOptions, export_layered_pack_zip};
 use crate::studio::history::StudioCommand;
 use crate::studio::palette::CommandPalette;
 use crate::workflow::{WorkflowTask, chainner_template, comfyui_template};
@@ -250,14 +250,14 @@ pub(crate) fn workflow(query: &str) -> ApiResponse {
     ApiResponse::ok_json(&value)
 }
 
-pub(crate) fn export_pk4_route(state: &StudioState, query: &str) -> ApiResponse {
+pub(crate) fn export_pack_route(state: &StudioState, query: &str) -> ApiResponse {
     let id = sanitize_id(&query_param(query, "id").unwrap_or_else(|| "custom-pack".into()));
     let name = query_param(query, "name").unwrap_or_else(|| "Custom BOF3 Pack".into());
     let Ok(ws) = state.workspace.lock() else { return ApiResponse::error(500, "workspace lock poisoned") };
     let Ok(layers) = state.layers.lock() else { return ApiResponse::error(500, "layers lock poisoned") };
-    let out = ws.root.join("dist").join(format!("{id}.pk4"));
+    let out = ws.root.join("dist").join(format!("{id}.zip"));
     let opts = PackOptions::assets_default(&id, &name, "1.0.0");
-    match export_layered_pack_pk4(&ws, &layers, &out, &opts) {
+    match export_layered_pack_zip(&ws, &layers, &out, &opts) {
         Ok(report) => ApiResponse::ok_json(&json!({ "path": out.display().to_string(), "entries": report.file_count, "total_bytes": report.total_bytes, "schema": 1 })),
         Err(err) => ApiResponse::error(400, &err),
     }
