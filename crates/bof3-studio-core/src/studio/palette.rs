@@ -53,6 +53,19 @@ pub struct PaletteEntry {
     pub action: PaletteAction,
 }
 
+impl PaletteEntry {
+    pub fn shortcut_aliases(&self) -> &'static [&'static str] {
+        match self.action {
+            PaletteAction::Redo => &["Ctrl+Shift+Z"],
+            _ => &[],
+        }
+    }
+
+    fn matches_shortcut(&self, query: &str) -> bool {
+        std::iter::once(self.shortcut).chain(self.shortcut_aliases().iter().copied()).any(|key| key.eq_ignore_ascii_case(query))
+    }
+}
+
 /// Global fuzzy search result across base and overlay assets.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SearchHit {
@@ -152,6 +165,9 @@ impl CommandPalette {
 
     /// Returns entries matching `query`, sorted from highest fuzzy score to lowest.
     pub fn filter(&self, query: &str) -> Vec<&PaletteEntry> {
+        if query.split_once('+').is_some_and(|(modifier, _)| modifier.eq_ignore_ascii_case("ctrl") || modifier.eq_ignore_ascii_case("alt")) {
+            return self.entries.iter().filter(|entry| entry.matches_shortcut(query)).collect();
+        }
         let mut ranked: Vec<(i32, &PaletteEntry)> = self.entries.iter().filter_map(|e| fuzzy_score(query, e.title).map(|s| (s, e))).collect();
         if !query.is_empty() {
             ranked.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.title.cmp(b.1.title)));
@@ -176,6 +192,29 @@ impl CommandPalette {
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
+
+    #[test]
+    fn studio_shortcuts_resolve_to_one_command_each() {
+        use PaletteAction::{Redo, SaveEdits, SwitchPreset, Undo};
+        use WorkspacePreset::{AreaLighting, Audio, DataL10n, Overview, PipelineExport, SpriteAnim};
+        let palette = CommandPalette::new();
+        for (key, action) in [
+            ("Alt+1", SwitchPreset(Overview)),
+            ("Alt+2", SwitchPreset(SpriteAnim)),
+            ("Alt+3", SwitchPreset(AreaLighting)),
+            ("Alt+4", SwitchPreset(DataL10n)),
+            ("Alt+5", SwitchPreset(Audio)),
+            ("Alt+6", SwitchPreset(PipelineExport)),
+            ("Ctrl+Z", Undo),
+            ("Ctrl+Shift+Z", Redo),
+            ("Ctrl+Y", Redo),
+            ("Ctrl+S", SaveEdits),
+        ] {
+            let found = palette.filter(key);
+            assert_eq!(found.len(), 1, "{key}");
+            assert_eq!(found[0].action, action);
+        }
+    }
 
     #[test]
     fn fuzzy_ranks_and_filters_palette_and_workspace() {
