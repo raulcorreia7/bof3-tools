@@ -17,6 +17,7 @@ use core::fmt;
 use crate::bytes::{push_u16_be, push_u24_be, push_u32_be, u16_be, u24_be, u32_be};
 use crate::error::{Error, Result};
 
+#[path = "sep_seq.rs"]
 pub mod seq;
 
 /// Magic a package opens with, in file order.

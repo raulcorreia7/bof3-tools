@@ -80,7 +80,7 @@ impl EngineHostFactory {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::studio::layers::LayerStack;
+    use crate::layers::LayerStack;
     use crate::workspace::Workspace;
     use serde_json::{Value, json};
     use std::collections::BTreeMap;

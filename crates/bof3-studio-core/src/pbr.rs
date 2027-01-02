@@ -9,8 +9,8 @@ use std::io::Cursor;
 use image::{ImageBuffer, ImageFormat, Rgba};
 use serde::{Deserialize, Serialize};
 
+use crate::layers::LayerStack;
 use crate::spritesheet::SpriteSheet;
-use crate::studio::layers::LayerStack;
 use crate::workspace::{WORKSPACE_SCHEMA, Workspace};
 
 /// PBR texture channel mapping onto Enhanced companion namespaces.

@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use crate::engine_host::{HostInputState, LogEntry, PlayMode};
 
-use super::api_common::{engine_json_mutation, engine_raw_json, json_field_text, lock_engine, ok_value, parse_json_body};
+use super::common::{engine_json_mutation, engine_raw_json, json_field_text, lock_engine, ok_value, parse_json_body};
 use super::{ApiResponse, StudioState, query_param};
 
 pub(crate) fn status(state: &StudioState) -> ApiResponse {

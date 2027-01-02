@@ -8,7 +8,7 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-pub use bof3_studio::{api, catalog, data_dir, engine_host, media, pack, project, save, save_v2, schema, server, spritesheet, studio, workflow, workspace};
+pub use bof3_studio::{api, catalog, data_dir, engine_host, layers, media, pack, project, save, save_v2, schema, server, spritesheet, workflow, workspace};
 
 fn usage() {
     eprintln!(
@@ -222,7 +222,7 @@ fn cmd_pack_dir(args: &[String]) -> Result<(), String> {
         return Err("usage: bof3-edit pack-dir <WORKSPACE_DIR> <OUT_DIR> <MOD_ID> <MOD_NAME> [VERSION]".into());
     }
     let ws = workspace::Workspace::open_or_create(&PathBuf::from(&args[0]))?;
-    let stack = studio::LayerStack::load_from_workspace(&ws)?;
+    let stack = layers::LayerStack::load_from_workspace(&ws)?;
     let out = PathBuf::from(&args[1]);
     let opts = pack::PackOptions::assets_default(&args[2], &args[3], args.get(4).map(String::as_str).unwrap_or("1.0.0"));
     let report = pack::export_layered_pack_dir(&ws, &stack, &out, &opts)?;
@@ -235,7 +235,7 @@ fn cmd_sync(args: &[String]) -> Result<(), String> {
         return Err("usage: bof3-edit sync <WORKSPACE_DIR> <MODS_ROOT> <MOD_ID> <MOD_NAME> [VERSION]".into());
     }
     let ws = workspace::Workspace::open_or_create(&PathBuf::from(&args[0]))?;
-    let stack = studio::LayerStack::load_from_workspace(&ws)?;
+    let stack = layers::LayerStack::load_from_workspace(&ws)?;
     let mods_root = PathBuf::from(&args[1]);
     let opts = pack::PackOptions::assets_default(&args[2], &args[3], args.get(4).map(String::as_str).unwrap_or("1.0.0"));
     let report = pack::sync_to_dev_mods_dir(&ws, &stack, &mods_root, &opts)?;

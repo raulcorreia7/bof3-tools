@@ -1,8 +1,7 @@
 # The unified Rust workspace for Breath of Fire III: shared libraries, tools, player and studio.
 #
 #   crates/  shared libraries (formats, decoders, Studio core, schema, WASM cookers)
-#   cli/     command lines and player apps (`bof3`, `bof3player`, `bof3player-tui`)
-#   gui/     the headless Axum BOF3 Studio server & CLI (`bof3-edit`)
+#   cli/     command lines and player apps (`bof3`, `bof3player`, `bof3player-tui`, `bof3-edit`)
 #   data/    shipped data files (names)
 #
 # Every first-party crate is MITNC-1.0 (LICENSE). `cargo deny check` keeps dependencies permissive.
@@ -28,7 +27,7 @@ members = [
     "crates/psx-render",
     "cli/bof3",
     "cli/bof3-player",
-    "gui/bof3-studio",
+    "cli/bof3-studio",
 ]
 
 [workspace.package]

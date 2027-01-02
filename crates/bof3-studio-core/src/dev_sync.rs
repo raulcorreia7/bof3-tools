@@ -7,8 +7,8 @@ use std::path::Path;
 use serde::Serialize;
 
 use crate::engine_host::EngineHost;
-use crate::studio::layers::LayerStack;
-use crate::studio::substitutions::{SUBSTITUTIONS_FILE, SubstitutionRegistry};
+use crate::layers::LayerStack;
+use crate::substitutions::{SUBSTITUTIONS_FILE, SubstitutionRegistry};
 use crate::workspace::Workspace;
 
 const DEV_OVERLAY_DIR: &str = "dev";
@@ -104,7 +104,7 @@ fn write_atomic(dest: &Path, data: &[u8]) -> Result<(), String> {
 mod tests {
     use super::*;
     use crate::engine_host::MockEngineHost;
-    use crate::studio::substitutions::{SubstitutionEntry, SubstitutionKind};
+    use crate::substitutions::{SubstitutionEntry, SubstitutionKind};
 
     #[test]
     fn sync_writes_dev_overlay_reloads_host_and_prunes_stale() {

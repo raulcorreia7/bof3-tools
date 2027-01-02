@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use crate::media::{self, MediaKind};
 use crate::save::{self, Bof3SavePatch};
 
-use super::api_common::parse_json_body;
+use super::common::parse_json_body;
 use super::{ApiResponse, StudioState, base64_decode, query_param, validate_safe_rel_path};
 
 pub(crate) fn list_media(state: &StudioState) -> ApiResponse {

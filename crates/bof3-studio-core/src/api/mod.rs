@@ -1,14 +1,14 @@
 //! Transport-agnostic headless Studio API core (`StudioState`, `ApiRequest`, `ApiResponse`,
 //! `FramePacket`, and all 52 Studio authoring routes with zero `TcpStream` coupling).
 
-pub(crate) mod api_assets;
-pub(crate) mod api_common;
-pub(crate) mod api_editors;
-pub(crate) mod api_engine;
-pub(crate) mod api_media;
-pub(crate) mod api_substitutions;
-pub(crate) mod api_update;
+pub(crate) mod assets;
+pub(crate) mod common;
+pub(crate) mod editors;
+pub(crate) mod engine;
+pub(crate) mod media;
 pub mod routes;
+pub(crate) mod substitutions;
+pub(crate) mod update;
 
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
@@ -16,12 +16,12 @@ use std::sync::Mutex;
 use serde::Serialize;
 use serde_json::json;
 
+use crate::cache::StudioAssetCache;
 use crate::data_dir::DataDirLayout;
 use crate::engine_host::{EngineHost, EngineHostFactory, EngineHostKind, PlayMode};
-use crate::studio::cache::StudioAssetCache;
-use crate::studio::history::CommandHistory;
-use crate::studio::layers::LayerStack;
-use crate::studio::substitutions::SubstitutionRegistry;
+use crate::history::CommandHistory;
+use crate::layers::LayerStack;
+use crate::substitutions::SubstitutionRegistry;
 use crate::workspace::Workspace;
 
 /// Maximum accepted HTTP request body size (16 MiB).

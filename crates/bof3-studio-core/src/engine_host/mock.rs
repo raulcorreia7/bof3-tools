@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, VecDeque};
 
 use serde_json::{Map, Value, json};
 
-use crate::studio::editors::validate_strict_luau;
+use crate::editors::validate_strict_luau;
 
 use super::abi::{ENGINE_STATE_DOMAINS, EngineHost, HostInputState, HostMetrics, LiveEditCapabilities, LogEntry, LogLevel, PlayMode, RuntimeControlCapabilities};
 

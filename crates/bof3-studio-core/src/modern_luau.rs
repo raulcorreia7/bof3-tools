@@ -88,7 +88,7 @@ pub fn modern_luau_template(kind: ModernLuauKind, mod_id: &str, proto_id: &str) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::studio::editors::validate_strict_luau;
+    use crate::editors::validate_strict_luau;
 
     #[test]
     fn all_modern_luau_templates_pass_strict_validator() {

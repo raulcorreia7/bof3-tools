@@ -12,7 +12,7 @@ MITNC-1.0, `publish = false`). Read [README.md](README.md), [docs/README.md](doc
   [docs/assets.md](docs/assets.md), [docs/cook.md](docs/cook.md)).
 - `cli/bof3-player` (`bof3player-app`): `bof3player` CLI and `bof3player-tui` terminal audio
   player with zero GPUI or display dependencies.
-- `gui/bof3-studio` (`bof3-studio`, binary `bof3-edit`): headless Axum HTTP + binary `B3FR`
+- `cli/bof3-studio` (`bof3-studio`, binary `bof3-edit`): headless Axum HTTP + binary `B3FR`
   WebSocket Studio server (`bof3-edit serve --data-dir DIR`) and CLI asset pipeline
   ([docs/editor.md](docs/editor.md)).
 - `crates/bof3-studio-core`, `crates/bof3-studio-schema`, `crates/bof3-studio-wasm`: Studio core,

@@ -3,7 +3,7 @@
 Twenty crates in one unified workspace: seventeen libraries (including the `psx-*`, `emi`,
 `bof3player`, `bof3-studio-core`, `bof3-studio-schema`, `bof3-studio-wasm`, and
 `bof3-openbof-ffi` crates), two app crates (`cli/bof3` and `cli/bof3-player`), and the headless
-Axum Studio server and CLI (`gui/bof3-studio`).
+Axum Studio server and CLI (`cli/bof3-studio`).
 
 | Crate | Path | What it is |
 | --- | --- | --- |
@@ -26,7 +26,7 @@ Axum Studio server and CLI (`gui/bof3-studio`).
 | `psx-render` | `crates/psx-render` | Draws field scenes with the GPU's texturing rules, offscreen through OpenGL ES (the `gles` feature) or in software ([ADR 0003](adr/0003-area-3d-rendering.md)). |
 | `bof3` | `cli/bof3` | The `bof3` command line; argument parsing and printing only (optional `--features openbof-ffi` adds `openbof-verify`). |
 | `bof3player-app` | `cli/bof3-player` | The headless `bof3player` CLI and `bof3player-tui` terminal audio browser over `bof3player`. |
-| `bof3-studio` | `gui/bof3-studio` | The `bof3-edit` headless Axum Studio server and asset CLI ([editor](editor.md)). |
+| `bof3-studio` | `cli/bof3-studio` | The `bof3-edit` headless Axum Studio server and asset CLI ([editor](editor.md)). |
 
 Every first-party crate is `LicenseRef-MITNC-1.0` (`publish = false`); `cargo deny check` keeps
 third-party dependencies permissive (`[licenses.private] ignore = true` skips first-party crates).

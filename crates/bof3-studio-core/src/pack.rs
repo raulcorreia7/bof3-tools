@@ -11,8 +11,8 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::studio::layers::LayerStack;
-use crate::studio::substitutions::SubstitutionRegistry;
+use crate::layers::LayerStack;
+use crate::substitutions::SubstitutionRegistry;
 use crate::workspace::{WORKSPACE_SCHEMA, Workspace, sha256_hex};
 
 /// Canonical mod-pack v2 manifest schema version.
@@ -203,7 +203,7 @@ pub fn export_pack_v2(ws: &Workspace, stack: &LayerStack, subs: &SubstitutionReg
     }
     if !subs.entries.is_empty() {
         let manifest_json = serde_json::to_vec_pretty(subs).map_err(|e| format!("serialize substitutions: {e}"))?;
-        map.insert(crate::studio::substitutions::SUBSTITUTIONS_FILE.into(), manifest_json);
+        map.insert(crate::substitutions::SUBSTITUTIONS_FILE.into(), manifest_json);
     }
 
     let mut hasher = Sha256::new();
@@ -521,14 +521,8 @@ mod tests {
         let stack = LayerStack::default();
         let mut subs = SubstitutionRegistry::default();
         subs.register(
-            crate::studio::substitutions::SubstitutionEntry::from_bytes(
-                "tex.hero",
-                crate::studio::substitutions::SubstitutionKind::Texture,
-                "textures/hero.png",
-                Some("legacy.hero".into()),
-                b"HERO-BYTES",
-            )
-            .expect("entry"),
+            crate::substitutions::SubstitutionEntry::from_bytes("tex.hero", crate::substitutions::SubstitutionKind::Texture, "textures/hero.png", Some("legacy.hero".into()), b"HERO-BYTES")
+                .expect("entry"),
         )
         .expect("reg");
 

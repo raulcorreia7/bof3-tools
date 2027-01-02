@@ -16,8 +16,8 @@ use bof3player::save::ExportFormat;
 use bof3player::{Library, Player};
 use serde_json::json;
 
-use crate::cli::audio::{Deck, FileSource};
-use crate::cli::{Filters, Global};
+use crate::cmd::audio::{Deck, FileSource};
+use crate::cmd::{Filters, Global};
 
 type Outcome = Result<ExitCode, String>;
 
