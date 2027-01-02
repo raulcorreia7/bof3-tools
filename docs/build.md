@@ -1,10 +1,9 @@
 # Build and test
 
-How to build and check the unified 13-crate Rust workspace (`bof3`, `bof3-studio-core`,
-`bof3-studio-schema`, `bof3-studio-wasm`, `bof3-edit`, `bof3-ffi`, and `bof3-openbof-ffi`). For a
-ready-made binary, use a [release archive](https://github.com/raulcorreia7/bof3-tools/releases)
-instead. PlayStation format, disc, audio, and machine crates (`psx-formats`, `psx-cd`, `psx-audio`,
-`psx-machine`, `emi`, `bof3player`) are pulled from
+Build and check the unified 13-crate Rust workspace. For a ready-made binary, use a
+[release archive](https://github.com/raulcorreia7/bof3-tools/releases). PlayStation format, disc,
+audio, and machine crates (`psx-formats`, `psx-cd`, `psx-audio`, `psx-machine`, `emi`,
+`bof3player`) are pulled from
 [`bof3-player`](https://github.com/raulcorreia7/bof3-player).
 
 ## Requirements
@@ -34,8 +33,8 @@ cd bof3-tools
 make build
 ```
 
-`make build` compiles `bof3` and `bof3-edit` and links them into `bin/`. To build only the
-command-line tool or the C11 FFI library:
+`make build` compiles `bof3` and `bof3-edit` and links them into `bin/`. Build only the command
+line or the C11 FFI library:
 
 ```sh
 cargo build --release --locked -p bof3
