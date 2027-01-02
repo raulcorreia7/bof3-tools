@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The offset table shared by area messages and resource banks.
 
 use super::tokens::Form;

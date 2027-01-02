@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The game's text codec and the message tables. The retail checks run over every message table on the owner's disc and
 //! skip when no disc image is present (set `BOF3_DISC_IMAGE`). The synthetic checks cover the codes the disc does not
 //! need in a table of its own.

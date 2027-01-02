@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! `bof3 observe`: run the disc on a route and cache which depth and palette each texture is drawn
 //! with.
 
@@ -7,7 +7,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use bof3_observe::compare::{self, Comparison, Coverage, Verdict};
+use bof3_observe::compare::{self, Comparison, Coverage, JoinOutcome, Verdict};
 use bof3_observe::{Observation, ObserveInput, Progress, Route, cache};
 use clap::{CommandFactory, Parser};
 
@@ -39,32 +39,32 @@ pub(crate) struct Options {
     coverage: bool,
 }
 
-pub(crate) fn run(options: Options) -> Result<(), String> {
+pub(crate) fn run(options: Options) -> crate::error::Result<()> {
     if options.route.is_none() && !options.coverage {
         let _ = Options::command().print_help();
         println!();
         return Ok(());
     }
-    let current = env::current_dir().map_err(|error| error.to_string())?;
+    let current = env::current_dir()?;
     let image = match options.input.clone() {
         Some(image) => image,
-        None => find_disc_image(&current).map_err(|error| format!("{error}. Put the CUE/BIN set in {IMAGE_DIR}/ or pass -i IMAGE."))?,
+        None => find_disc_image(&current).map_err(|error| crate::error::Error::Invalid(format!("{error}. Put the CUE/BIN set in {IMAGE_DIR}/ or pass -i IMAGE.")))?,
     };
     let root = options.root.clone().unwrap_or(current);
-    let disc_sha = bof3_observe::disc_sha(&image).map_err(|error| error.to_string())?;
+    let disc_sha = bof3_observe::disc_sha(&image).map_err(|error| crate::error::Error::Invalid(error.to_string()))?;
     if let Some(name) = options.route.as_deref() {
         observe(&route(name)?, &image, &root, &disc_sha, &options)?;
     }
     if options.coverage {
         let observations = cache::load_all(&root, &disc_sha);
-        let found = compare::coverage(&observations, &image).map_err(|error| error.to_string())?;
+        let found = compare::coverage(&observations, &image).map_err(|error| crate::error::Error::Invalid(error.to_string()))?;
         print!("{}", coverage(&observations, &found));
     }
     Ok(())
 }
 
 /// Runs `route`, or reads its fresh cache, and prints what it observed and how it compares with the rules.
-fn observe(route: &Route, image: &Path, root: &Path, disc_sha: &str, options: &Options) -> Result<(), String> {
+fn observe(route: &Route, image: &Path, root: &Path, disc_sha: &str, options: &Options) -> crate::error::Result<()> {
     let cached = if options.force { None } else { cache::load(root, disc_sha, route) };
     let observation = match cached {
         Some(observation) => {
@@ -83,12 +83,12 @@ fn observe(route: &Route, image: &Path, root: &Path, disc_sha: &str, options: &O
                 }
                 true
             })
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| crate::error::Error::Invalid(error.to_string()))?;
             observation.seconds = started.elapsed().as_secs_f64();
             if !quiet {
                 eprintln!();
             }
-            let path = cache::store(root, &observation).map_err(|error| error.to_string())?;
+            let path = cache::store(root, &observation).map_err(|error| crate::error::Error::Invalid(error.to_string()))?;
             if !quiet {
                 eprintln!("wrote {}", path.display());
             }
@@ -96,23 +96,23 @@ fn observe(route: &Route, image: &Path, root: &Path, disc_sha: &str, options: &O
         }
     };
     print!("{}", summary(&observation));
-    let comparisons = compare::against_rules(&observation, image).map_err(|error| error.to_string())?;
+    let comparisons = compare::against_rules(&observation, image).map_err(|error| crate::error::Error::Invalid(error.to_string()))?;
     print!("{}", rules(&comparisons));
     Ok(())
 }
 
 /// A built-in route by name, or a route file by path.
-fn route(name: &str) -> Result<Route, String> {
+fn route(name: &str) -> crate::error::Result<Route> {
     if let Some(route) = Route::built_in(name) {
         return Ok(route);
     }
     let path = Path::new(name);
     if !path.is_file() {
         let known: Vec<&str> = Route::built_in_names().collect();
-        return Err(format!("no route {name:?}: name a built-in route ({}) or a route file", known.join(", ")));
+        return Err(crate::error::Error::Invalid(format!("no route {name:?}: name a built-in route ({}) or a route file", known.join(", "))));
     }
-    let text = std::fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
-    Route::parse(&text).map_err(|error| format!("{}: {error}", path.display()))
+    let text = std::fs::read_to_string(path).map_err(|error| crate::error::Error::Invalid(format!("{}: {error}", path.display())))?;
+    Route::parse(&text).map_err(|error| crate::error::Error::Invalid(format!("{}: {error}", path.display())))
 }
 
 /// The coverage summary: the run, then the entries observed in each archive.
@@ -141,15 +141,15 @@ fn summary(observation: &Observation) -> String {
 /// The disc's type-3 uploads: how many are joined, by what source, and every one that is not, with the reason.
 fn coverage(observations: &[Observation], found: &[Coverage]) -> String {
     let routes: Vec<&str> = observations.iter().map(|observation| observation.route.as_str()).collect();
-    let joined = found.iter().filter(|upload| upload.join.is_ok()).count();
-    let observed = found.iter().filter(|upload| upload.join.as_ref().is_ok_and(|join| join.starts_with("observed"))).count();
+    let joined = found.iter().filter(|upload| matches!(upload.join, JoinOutcome::Joined(_))).count();
+    let observed = found.iter().filter(|upload| matches!(&upload.join, JoinOutcome::Joined(join) if join.starts_with("observed"))).count();
     let mut out = format!(
         "coverage: {joined} of {} type-3 uploads joined, {observed} by a draw of the cached routes ({})\n",
         found.len(),
         if routes.is_empty() { "none".to_string() } else { routes.join(", ") }
     );
     for upload in found {
-        if let Err(reason) = &upload.join {
+        if let JoinOutcome::Unjoined(reason) = &upload.join {
             out.push_str(&format!("  {} #{}: {reason}\n", upload.archive, upload.slot));
         }
     }

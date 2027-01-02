@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The per-entry decoders, over a synthetic archive on disk.
 
 mod support;

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Validates the shared synthetic golden fixtures against `manifest.json` when `BOF3_GOLDEN_DIR`
 //! is set; skips cleanly otherwise.
 

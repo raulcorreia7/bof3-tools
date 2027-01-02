@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Typed substitution categories, PBR companion metadata, and format policy checks.
 
 use std::collections::BTreeMap;
@@ -96,14 +97,14 @@ pub struct FallbackChain {
 }
 
 /// Validates that `path` uses a format allowed for `kind` and returns the lowercase extension.
-pub fn validate_format_for_kind(kind: SubstitutionKind, path: &str) -> Result<String, String> {
+pub fn validate_format_for_kind(kind: SubstitutionKind, path: &str) -> crate::Result<String> {
     let lower = path.to_ascii_lowercase();
     if kind == SubstitutionKind::Sprite && lower.ends_with(".sprite.json") {
         return Ok("json".into());
     }
-    let ext = Path::new(path).extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).ok_or_else(|| format!("missing file extension for {path}"))?;
+    let ext = Path::new(path).extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).ok_or_else(|| crate::Error::Invalid(format!("missing file extension for {path}")))?;
     if !kind.allowed_extensions().contains(&ext.as_str()) {
-        return Err(format!("extension .{ext} is not valid for kind {} (allowed: {:?})", kind.label(), kind.allowed_extensions()));
+        return Err(crate::Error::Invalid(format!("extension .{ext} is not valid for kind {} (allowed: {:?})", kind.label(), kind.allowed_extensions())));
     }
     Ok(ext)
 }
@@ -122,33 +123,33 @@ pub fn detect_companion_channel(path: &str) -> Option<&'static str> {
     }
 }
 
-pub(crate) fn validate_string_id(id: &str) -> Result<(), String> {
+pub(crate) fn validate_string_id(id: &str) -> crate::Result<()> {
     if id.is_empty() || id.len() > 128 {
-        return Err("substitution id must be 1..=128 characters".into());
+        return Err(crate::Error::Invalid("substitution id must be 1..=128 characters".into()));
     }
     if !id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b':')) {
-        return Err(format!("invalid character in substitution id: {id:?}"));
+        return Err(crate::Error::Invalid(format!("invalid character in substitution id: {id:?}")));
     }
     Ok(())
 }
 
-pub(crate) fn normalize_safe_path(raw: &str) -> Result<String, String> {
+pub(crate) fn normalize_safe_path(raw: &str) -> crate::Result<String> {
     if raw.is_empty() || raw.contains('\0') || raw.contains('\\') || raw.starts_with('/') {
-        return Err(format!("invalid relative path: {raw:?}"));
+        return Err(crate::Error::Invalid(format!("invalid relative path: {raw:?}")));
     }
     if raw.len() >= 2 && raw.as_bytes()[1] == b':' {
-        return Err(format!("drive-prefixed path forbidden: {raw:?}"));
+        return Err(crate::Error::Invalid(format!("drive-prefixed path forbidden: {raw:?}")));
     }
     let mut parts = Vec::new();
     for seg in raw.split('/') {
         match seg {
             "" | "." => continue,
-            ".." => return Err(format!("path traversal forbidden: {raw:?}")),
+            ".." => return Err(crate::Error::Invalid(format!("path traversal forbidden: {raw:?}"))),
             other => parts.push(other),
         }
     }
     if parts.is_empty() {
-        return Err("empty normalized path".into());
+        return Err(crate::Error::Invalid("empty normalized path".into()));
     }
     Ok(parts.join("/"))
 }

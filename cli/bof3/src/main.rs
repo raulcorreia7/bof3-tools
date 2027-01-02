@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! `bof3`: the Breath of Fire III toolchain.
 //!
 //! Subcommands: `disc`, `emi` and `observe`, plus `assets`, `text` and `save` in the default build,
@@ -8,6 +8,7 @@
 mod assets;
 mod disc;
 mod emi;
+mod error;
 #[cfg(feature = "assets")]
 mod extract_all;
 mod migrate;
@@ -39,7 +40,7 @@ enum Command {
     /// List, extract, pack and inspect EMI archives.
     Emi(emi::EmiCli),
     /// Migrate legacy schema=1 packs or loose folders to deterministic schema=2 .zip or dev/.
-    Migrate(migrate::MigrateArgs),
+    Migrate(migrate::Args),
     /// Run the disc on a route and record how the game draws each texture.
     Observe(observe::Options),
     /// Extract every disc asset, or convert one asset to and from its open form.
@@ -59,7 +60,7 @@ enum Command {
     OpenbofVerify(openbof_verify::Command),
     /// Check for newer releases on the selected channel.
     #[command(subcommand)]
-    Update(update::UpdateCommand),
+    Update(update::Command),
 }
 
 fn main() -> ExitCode {

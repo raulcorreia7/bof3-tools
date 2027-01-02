@@ -92,7 +92,7 @@ jobs:
       # Docs-only pull requests skip the build steps.
       - name: Install Linux dependencies
         if: needs.changes.outputs.code == 'true' && runner.environment != 'self-hosted'
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev mold
+        run: sudo apt-get update && sudo apt-get install -y mold
       - name: Configure fast linker
         if: needs.changes.outputs.code == 'true'
         run: |

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The game catalog over the retail disc: every entry of every archive is filed exactly once.
 //! Point `BOF3_DISC_DIR` at an extracted disc; without it the test skips, and `BOF3_REQUIRE_RETAIL=1`
 //! makes a skip a failure.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! SoundFont 2 for a VAB bank: the export of a header and body to the open file, and the import of that
 //! file back to the header and body the game loads.
 //!

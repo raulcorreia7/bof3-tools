@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Character sprites: the character and enemy sprites the field loads to `0x8003B800`.
 //!
 //! Character sprites are a container of three sections (its first word is [`CONTAINER_HEAD`]: `BPLCHAR`, `PLCHAR`
@@ -34,8 +35,8 @@ mod sheet;
 
 pub use crate::animation::{Animation, CELL_BYTES, Cell, FLIP, Frame, JUMP, Playback, Player, SHAPE_MASK, Step, TICK_MICROS, duration_ms, ticks_of};
 pub use draw::{
-    Bounds, Composite, FIELD_PAGE, FIELD_PALETTE, FIELD_PALETTE_STAGE, FIELD_SLOT_ROWS, Pixel, Placement, Reader, SHAPES, SPRITE_SIZES, SpriteSizes, Stage, TRANSPARENT, Texel, animation_bounds,
-    cell_rect, compose, frame_bounds,
+    Bounds, Composite, FIELD_PAGE, FIELD_PALETTE, FIELD_PALETTE_STAGE, FIELD_SLOT_ROWS, Pixel, Placement, Reader, SHAPES, SPRITE_SIZES, Sizes, Stage, TRANSPARENT, Texel, animation_bounds, cell_rect,
+    compose, frame_bounds,
 };
 pub use image::{Encoding, Image, PACKED_MAX, TEXELS_PER_WORD};
 pub use sheet::{Sheet, export, export_section, image_name, import, import_section};
@@ -342,9 +343,9 @@ pub static RAW: Description = Description {
     asset_type: "character-sprites",
 };
 
-fn round_trip(_entry: &Entry, payload: &[u8]) -> Result<(), String> {
-    let sprites = decode(payload).map_err(|error| error.to_string())?;
-    difference(&encode(&sprites).map_err(|error| error.to_string())?, payload)
+fn round_trip(_entry: &Entry, payload: &[u8]) -> crate::error::Result<()> {
+    let sprites = decode(payload).map_err(|error| crate::error::Error::RoundTrip(error.to_string()))?;
+    difference(&encode(&sprites).map_err(|error| crate::error::Error::RoundTrip(error.to_string()))?, payload)
 }
 
 /// The character sprites in `payload`: a container when its first word is [`CONTAINER_HEAD`], otherwise one section.
@@ -393,7 +394,7 @@ Actor_SelectScriptBank (exe/slus_004_22@0x8014DC08) reads the header, records, s
 GFX_UpdateTransferQueue, GFX_ExpandRgb555, GFX_DecodeLzss (exe/slus_004_22@0x8014E6D0, 0x8014E7F8, 0x8014E8FC) \
 upload a sheet; GFX_LoadPalette (exe/slus_004_22@0x80166C48) stages a palette; Actor_SeekScript, Actor_StageAnimStep, \
 Actor_StepAnimLoop, Actor_StepAnimOnce, Actor_StepAnimReverse play the steps; Area_DrawObjectSprite, Area_DrawSpriteCell, \
-Area_BuildClut (exe/slus_004_22@0x8014C4D4, 0x8014CF9C, 0x8014CE78) draw the cells with g_SpriteSizes \
+Area_BuildClut (exe/slus_004_22@0x8014C4D4, 0x8014CF9C, 0x8014CE78) draw the cells with g_Sizes \
 (exe/slus_004_22@0x8017F53C)";
 
 /// What the character sprites hold, in the game's terms: one line per section and the evidence.

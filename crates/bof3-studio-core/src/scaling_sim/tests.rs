@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 use super::*;
 
 #[test]
@@ -27,15 +28,15 @@ fn nine_curve_profiles_match_exact_constants() {
 
 #[test]
 fn director_state_machine_thresholds_cooldown_and_relief() {
-    let mut st = DragonTrialDirectorState { phase: DirectorPhase::Disabled, baseline_tier: 2, active_tier: 2, ..DragonTrialDirectorState::default() };
-    let stomp = DirectorBattleSample { turns: 2, avg_party_hp_pct: 90, ko_count: 0, ..DirectorBattleSample::default() };
-    let grueling = DirectorBattleSample { turns: 12, avg_party_hp_pct: 20, ko_count: 2, ..DirectorBattleSample::default() };
-    let wipe = DirectorBattleSample { party_wiped: true, ..DirectorBattleSample::default() };
-    let scripted = DirectorBattleSample { turns: 1, avg_party_hp_pct: 100, is_scripted: true, ..DirectorBattleSample::default() };
+    let mut st = DragonTrialDirectorState { phase: Phase::Disabled, baseline_tier: 2, active_tier: 2, ..DragonTrialDirectorState::default() };
+    let stomp = BattleSample { turns: 2, avg_party_hp_pct: 90, ko_count: 0, ..BattleSample::default() };
+    let grueling = BattleSample { turns: 12, avg_party_hp_pct: 20, ko_count: 2, ..BattleSample::default() };
+    let wipe = BattleSample { party_wiped: true, ..BattleSample::default() };
+    let scripted = BattleSample { turns: 1, avg_party_hp_pct: 100, is_scripted: true, ..BattleSample::default() };
 
     // Off keeps active_tier locked at baseline.
     step_dragon_trial_director(&mut st, DragonTrialDirectorMode::Off, stomp);
-    assert_eq!(st.phase, DirectorPhase::Disabled);
+    assert_eq!(st.phase, Phase::Disabled);
     assert_eq!(st.active_tier, 2);
 
     // Aggressive escalates after 2 clean stomps, then enters 2-battle cooldown.
@@ -46,21 +47,21 @@ fn director_state_machine_thresholds_cooldown_and_relief() {
     assert_eq!(st.stomp_streak, 1);
     step_dragon_trial_director(&mut st, DragonTrialDirectorMode::Aggressive, stomp);
     assert_eq!(st.active_tier, 3);
-    assert_eq!(st.phase, DirectorPhase::Escalating);
+    assert_eq!(st.phase, Phase::Escalating);
     assert_eq!(st.cooldown_battles, 2);
 
     // Cooldown ignores wipe until it expires.
     step_dragon_trial_director(&mut st, DragonTrialDirectorMode::Aggressive, wipe);
     assert_eq!(st.active_tier, 3);
-    assert_eq!(st.phase, DirectorPhase::Cooldown);
+    assert_eq!(st.phase, Phase::Cooldown);
     step_dragon_trial_director(&mut st, DragonTrialDirectorMode::Aggressive, wipe);
     assert_eq!(st.active_tier, 3);
-    assert_eq!(st.phase, DirectorPhase::Steady);
+    assert_eq!(st.phase, Phase::Steady);
 
     // Immediate relief on wipe once off cooldown.
     step_dragon_trial_director(&mut st, DragonTrialDirectorMode::Standard, wipe);
     assert_eq!(st.active_tier, 2);
-    assert_eq!(st.phase, DirectorPhase::Relief);
+    assert_eq!(st.phase, Phase::Relief);
 
     // 2 consecutive grueling wins trigger relief on Gentle.
     st.cooldown_battles = 0;
@@ -68,7 +69,7 @@ fn director_state_machine_thresholds_cooldown_and_relief() {
     assert_eq!(st.active_tier, 2);
     step_dragon_trial_director(&mut st, DragonTrialDirectorMode::Gentle, grueling);
     assert_eq!(st.active_tier, 1);
-    assert_eq!(st.phase, DirectorPhase::Relief);
+    assert_eq!(st.phase, Phase::Relief);
 }
 
 #[test]
@@ -101,20 +102,20 @@ fn formations_resistances_and_elemental_properties_match_spec() {
     assert_eq!(eval_formation_curve_bonus_pct(Formation::Attack, 0, true, FormationBonusKind::Offense, ScalingFormula::Classic), 100);
 
     // Immunity, boss death bit, and Classic remain untouched.
-    assert_eq!(scale_element_resistance_rate(0, 0, true, false, ScalingFormula::ChaosTrial), 0);
-    assert_eq!(scale_element_resistance_rate(100, 0, false, false, ScalingFormula::ChaosTrial), 100);
-    assert_eq!(scale_element_resistance_rate(50, 1u16 << 8, false, true, ScalingFormula::ChaosTrial), 50);
-    assert_eq!(scale_element_resistance_rate(50, 0, true, false, ScalingFormula::Tactical), 54);
-    assert_eq!(scale_element_resistance_rate(50, 0, false, false, ScalingFormula::Tactical), 46);
+    assert_eq!(scale_element_resistance_rate(0, 0, ResistanceTarget::Party, ScalingFormula::ChaosTrial), 0);
+    assert_eq!(scale_element_resistance_rate(100, 0, ResistanceTarget::Enemy, ScalingFormula::ChaosTrial), 100);
+    assert_eq!(scale_element_resistance_rate(50, 1u16 << 8, ResistanceTarget::Boss, ScalingFormula::ChaosTrial), 50);
+    assert_eq!(scale_element_resistance_rate(50, 0, ResistanceTarget::Party, ScalingFormula::Tactical), 54);
+    assert_eq!(scale_element_resistance_rate(50, 0, ResistanceTarget::Enemy, ScalingFormula::Tactical), 46);
 
-    assert_eq!(eval_elemental_property_scale_pct(150, true, false, false, ScalingFormula::Classic), 100);
-    assert_eq!(eval_elemental_property_scale_pct(150, true, true, true, ScalingFormula::ChaosTrial), 126 + 8 + 6);
-    assert_eq!(eval_elemental_property_scale_pct(50, true, false, false, ScalingFormula::ArcaneSurge), 112);
+    assert_eq!(eval_elemental_property_scale_pct(150, ElementalScaleFlags { party_attacker: true, undead_target: false, dragon_action: false }, ScalingFormula::Classic), 100);
+    assert_eq!(eval_elemental_property_scale_pct(150, ElementalScaleFlags { party_attacker: true, undead_target: true, dragon_action: true }, ScalingFormula::ChaosTrial), 126 + 8 + 6);
+    assert_eq!(eval_elemental_property_scale_pct(50, ElementalScaleFlags { party_attacker: true, undead_target: false, dragon_action: false }, ScalingFormula::ArcaneSurge), 112);
 }
 
 #[test]
 fn nine_curve_report_and_scripted_invariance() {
-    let params = ScalingSimParams {
+    let params = SimParams {
         formula: ScalingFormula::Balanced,
         boss_scaling_mode: BossScalingMode::TieredBosses,
         encounter_tier: EnemyEncounterTier::Normal,
@@ -125,7 +126,7 @@ fn nine_curve_report_and_scripted_invariance() {
         base_agi: 14.0,
         pack_size: 4,
         enemy_pack_scaling: true,
-        ..ScalingSimParams::default()
+        ..SimParams::default()
     };
     let rep = simulate_curves(&params);
     assert_eq!(rep.curves.len(), 9);
@@ -147,7 +148,7 @@ fn nine_curve_report_and_scripted_invariance() {
 fn enemy_hp_and_ap_caps_stay_within_s16() {
     assert_eq!(ENEMY_HP_CAP, 32767);
     assert_eq!(ENEMY_AP_CAP, 32767);
-    let extreme = ScalingSimParams {
+    let extreme = SimParams {
         formula: ScalingFormula::ChaosTrial,
         boss_scaling_mode: BossScalingMode::TieredBosses,
         encounter_tier: EnemyEncounterTier::SuperBoss,
@@ -155,7 +156,7 @@ fn enemy_hp_and_ap_caps_stay_within_s16() {
         base_hp: 25000.0,
         dragon_trials_tier: DRAGON_TRIALS_MAX,
         overdrive_boost: true,
-        ..ScalingSimParams::default()
+        ..SimParams::default()
     };
     let point = evaluate_point(&extreme, ScalingFormula::ChaosTrial, 99);
     assert_eq!(point.hp, ENEMY_HP_CAP);

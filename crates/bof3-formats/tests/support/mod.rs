@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Retail-archive discovery for the integration tests.
 //!
 //! Each integration test compiles its own copy of this module and uses a subset of it.

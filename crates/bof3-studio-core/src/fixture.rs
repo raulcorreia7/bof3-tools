@@ -1,10 +1,11 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! A synthetic disc for the tests: one archive of entries built in code, so a test can open a project
 //! without the retail disc.
 
 use std::fs;
 use std::path::PathBuf;
 
-use bof3_emi::pack::{Payload, pack_payloads};
+use bof3_emi::pack::{self, Payload};
 
 /// The archive the disc holds, as a path inside the disc folder.
 pub const ARCHIVE: &str = "BIN/TEST.EMI";
@@ -34,7 +35,7 @@ impl Disc {
 
         for (path, entries) in archives {
             let payloads: Vec<Payload<'_>> = entries.iter().map(|entry| Payload { bytes: entry.bytes, file_type: entry.file_type, ram_ptr: entry.ram_ptr }).collect();
-            let archive = pack_payloads(ARCHIVE_VERSION, &payloads).expect("the archive packs");
+            let archive = pack::payloads(ARCHIVE_VERSION, &payloads).expect("the archive packs");
 
             let file = root.join("disc").join(path);
             fs::create_dir_all(file.parent().expect("the archive has a folder")).expect("the disc folder");

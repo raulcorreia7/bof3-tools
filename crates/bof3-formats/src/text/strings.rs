@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The strings of a payload that is not a message table, as JSON: each string with its offset, its length and its text.
 //!
 //! The strings are the ones [`crate::text::discover`] finds. The JSON lists only the strings. Import
@@ -14,7 +15,7 @@ use crate::text::discover::{self, Found, FoundType};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
-use crate::text::source::{Origin, PayloadSource};
+use crate::text::source::{Origin, Payload};
 
 /// Whether an entry can hold text: graphics (type 3) and audio (types 6 to 10) hold none.
 pub fn holds_text(entry: &Entry) -> bool {
@@ -99,7 +100,7 @@ pub fn export(payload: &[u8], load_address: Option<u32>) -> Result<Vec<u8>> {
 }
 
 /// The payload's scanned strings as rows, with the fields of `exclude` left out.
-pub fn rows(payload: &[u8], load_address: Option<u32>, source: Option<&PayloadSource>, exclude: &[(usize, usize)]) -> Result<Vec<Item>> {
+pub fn rows(payload: &[u8], load_address: Option<u32>, source: Option<&Payload>, exclude: &[(usize, usize)]) -> Result<Vec<Item>> {
     if discover::table_records(payload).is_some() {
         return Err(Error::Import("this payload is a message table; export it with the message table format".into()));
     }
@@ -129,7 +130,7 @@ pub fn rows(payload: &[u8], load_address: Option<u32>, source: Option<&PayloadSo
 }
 
 /// The strings of `payload` as JSON, and how many strings it lists.
-pub fn export_counted(payload: &[u8], load_address: Option<u32>, source: Option<&PayloadSource>, exclude: &[(usize, usize)]) -> Result<(Vec<u8>, usize)> {
+pub fn export_counted(payload: &[u8], load_address: Option<u32>, source: Option<&Payload>, exclude: &[(usize, usize)]) -> Result<(Vec<u8>, usize)> {
     let items = rows(payload, load_address, source, exclude)?;
     let count = items.len();
     Ok((document(payload.len(), &items), count))
@@ -164,7 +165,7 @@ struct FoundRow {
     id: String,
 }
 
-fn item(payload: &[u8], found: Found, source: Option<&PayloadSource>, row: FoundRow) -> Result<Item> {
+fn item(payload: &[u8], found: Found, source: Option<&Payload>, row: FoundRow) -> Result<Item> {
     let raw = &payload[found.start..found.end];
     let text = codec::decode(Encoding::Message, raw);
     if codec::encode(Encoding::Message, &text)? != raw {

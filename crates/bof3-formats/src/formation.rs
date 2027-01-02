@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! A random-encounter formation as the field places it for battle.
 //!
 //! An area's encounter block (`0x800E4000`, [`crate::encounter`]) lists eight encounters of eight enemy
@@ -23,7 +24,7 @@ use psx_formats::bytes::u16_le;
 use crate::animation::Animation;
 use crate::encounter::{self, ENCOUNTER_ENEMIES, ENEMY_BASE, ENEMY_BYTES, NAME_BYTES};
 use crate::error::{Error, Result};
-use crate::scene::{SceneRecord, SceneTable};
+use crate::scene::{Record, Table};
 use crate::script::program::Program;
 use crate::sprite::Placement;
 
@@ -75,7 +76,7 @@ pub struct Placed {
     /// The enemy record's `+0x16` word, the scene record `Battle_InitEnemy` looks up.
     pub scene_id: u16,
     /// The scene record with that id, when the area's table has one.
-    pub scene: Option<SceneRecord>,
+    pub scene: Option<Record>,
     /// The place, in 16.16 cells from the formation origin.
     pub x: i32,
     pub y: i32,
@@ -83,8 +84,8 @@ pub struct Placed {
 
 /// The enemies of encounter `encounter` of `block`, every listed slot kept, placed for scroll direction
 /// `direction` (0 to 3), with their scene records from `scenes`.
-pub fn place(block: &[u8], scenes: Option<&SceneTable>, encounter: usize, offsets: &Offsets, direction: u8) -> Result<Vec<Placed>> {
-    let parsed = encounter::EncounterBlock::parse(block)?;
+pub fn place(block: &[u8], scenes: Option<&Table>, encounter: usize, offsets: &Offsets, direction: u8) -> Result<Vec<Placed>> {
+    let parsed = encounter::Block::parse(block)?;
     let listed = parsed.encounters.get(encounter).ok_or_else(|| Error::Formation(format!("the block has no encounter {encounter}")))?;
     let kept: Vec<(usize, usize)> =
         listed.enemies.iter().take(ENCOUNTER_ENEMIES).enumerate().filter(|(_, enemy)| **enemy != encounter::EMPTY_SLOT).map(|(slot, enemy)| (slot, usize::from(*enemy))).collect();
@@ -106,13 +107,13 @@ pub fn place(block: &[u8], scenes: Option<&SceneTable>, encounter: usize, offset
 
 /// The VRAM placement `Area_FindSceneRecord` gives an enemy of scene record `scene`: page, row, the
 /// selector's low byte (work `+0x27` is a byte) and the palette type, with `Battle_InitEnemy`'s flags.
-pub fn placement(scene: &SceneRecord) -> Placement {
+pub fn placement(scene: &Record) -> Placement {
     Placement::scene(scene.texture_page, scene.texture_v, scene.clut_select as u8, scene.texture_mode, ENEMY_FLAGS)
 }
 
 /// The animation stream table entry `entry` of the scene record's script section names, as
 /// `Actor_BeginScript` (`exe/slus_004_22@0x8014D6DC`) reads it from the area script table.
-pub fn stream<'a>(program: &'a Program, scene: &SceneRecord, entry: usize) -> Option<&'a Animation> {
+pub fn stream<'a>(program: &'a Program, scene: &Record, entry: usize) -> Option<&'a Animation> {
     let section = program.sections.get(usize::from(scene.script_section))?;
     let record = usize::from(*section.slots.get(entry)?);
     Some(&section.records.get(record)?.stream()?.animation)

@@ -10,8 +10,8 @@ MITNC-1.0, `publish = false`). Read [README.md](README.md), [docs/README.md](doc
 - `cli/bof3` (`bof3`): `disc`, `emi`, `observe`, plus `assets`, `text`, and `save` under default
   feature `assets`; `--features openbof-ffi` adds `openbof-verify` ([docs/cli.md](docs/cli.md),
   [docs/assets.md](docs/assets.md), [docs/cook.md](docs/cook.md)).
-- `cli/bof3-player` (`bof3player-app`): `bof3player` CLI and `bof3player-tui` terminal audio
-  player with zero GPUI or display dependencies.
+- Shared PlayStation format, disc, audio, and machine crates (`psx-formats`, `psx-cd`, `psx-audio`,
+  `psx-machine`, `emi`, `bof3player`) are consumed via git revision pins from `bof3-player`.
 - `cli/bof3-studio` (`bof3-studio`, binary `bof3-edit`): headless Axum HTTP + binary `B3FR`
   WebSocket Studio server (`bof3-edit serve --data-dir DIR`) and CLI asset pipeline
   ([docs/editor.md](docs/editor.md)).
@@ -25,9 +25,9 @@ MITNC-1.0, `publish = false`). Read [README.md](README.md), [docs/README.md](doc
 - `crates/bof3-openbof-ffi`: thin Rust consumer over external `openbof/ffi.h` (`ABI_VERSION = 2`)
   and `engine_editor_*` ABI v1; zero runtime `[dependencies]`, with `unsafe extern "C"` gated
   behind `--features live-ffi` ([crates/bof3-openbof-ffi/README.md](crates/bof3-openbof-ffi/README.md)).
-- Layer rules (`python3 tools/check-layers.py`): `psx-*` never depends on BoF3, app, or UI crates;
-  `bof3player` never depends on terminal or audio backend crates (`ratatui`, `cpal`); no crate
-  depends on an app (`bof3`, `bof3-studio`, `bof3player-app`). Keep `bof3-formats` modules
+- Layer rules (`python3 tools/check-layers.py`): no crate depends on an app (`bof3`, `bof3-studio`);
+  no first-party crate pulls UI crates (`gpui`, `ratatui`, `cpal`); every first-party `.rs` file
+  carries `// SPDX-License-Identifier: LicenseRef-MITNC-1.0`. Keep `bof3-formats` modules
   independent ([ADR 0002](docs/adr/0002-self-contained-formats.md)).
 
 ## Engineering and craft rules
@@ -60,8 +60,8 @@ MITNC-1.0, `publish = false`). Read [README.md](README.md), [docs/README.md](doc
   layered on top: resolution-independent from 4:3 to 32:9 and 1280x800, accessible, moddable,
   flexible.
 - Write present-tense prose in developer voice: sentence-case headings, one fact per home, zero em
-  dashes, en dashes, or spaced double-hyphens. `dprint.json` is not configured; Rust formatting
-  uses [rustfmt.toml](rustfmt.toml). `psx-render` GLES parity tests skip without an EGL display;
+  dashes, en dashes, or spaced double-hyphens. Formatting uses [rustfmt.toml](rustfmt.toml) and
+  [dprint.json](dprint.json). `psx-render` GLES parity tests skip without an EGL display;
   software rasterization is the reference backend.
 
 ## Previewing changes and PR previews

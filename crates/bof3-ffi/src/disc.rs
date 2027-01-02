@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Opaque disc image handle backed by `psx-cd`.
 
 use std::ffi::{CString, c_char};

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Where the game's text sits in a payload: the scan the deleted Python text tool ran, ported so
 //! that the Rust tools find the same strings with the same spans.
 //!
@@ -361,11 +362,7 @@ fn lattice_fields(payload: &[u8], runs: &[(usize, usize)]) -> BTreeMap<usize, (u
     fields
 }
 
-/// The candidate tables as `(stride, coverage, positions)`, best first. A table's stride is a difference between
-/// two record starts, and a candidate explains the starts that fall on its lattice.
-fn field_chains(payload: &[u8], starts: &[usize]) -> Vec<(usize, usize, Vec<usize>)> {
-    let span_starts = distinct_sorted(starts);
-    // Most seen first, and ties in the order first seen, as `Counter.most_common` lists them.
+fn count_strides(span_starts: &[usize]) -> Vec<(usize, usize)> {
     let mut counts: Vec<(usize, usize)> = Vec::new();
     for pair in span_starts.windows(2) {
         let delta = pair[1] - pair[0];
@@ -377,36 +374,53 @@ fn field_chains(payload: &[u8], starts: &[usize]) -> Vec<(usize, usize, Vec<usiz
         }
     }
     counts.sort_by_key(|&(_, count)| std::cmp::Reverse(count));
+    counts
+}
+
+fn group_stride_phases(payload: &[u8], span_starts: &[usize], start_set: &BTreeSet<usize>, stride: usize) -> Vec<Vec<usize>> {
+    let anchors = span_starts
+        .iter()
+        .copied()
+        .filter(|&position| start_set.contains(&(position + stride)) || position.checked_sub(stride).is_some_and(|before| start_set.contains(&before)) || (position > 0 && payload[position - 1] == 0));
+    let mut phases: Vec<(usize, Vec<usize>)> = Vec::new();
+    for position in anchors {
+        let phase = position % stride;
+        match phases.iter_mut().find(|(key, _)| *key == phase) {
+            Some((_, members)) => members.push(position),
+            None => phases.push((phase, vec![position])),
+        }
+    }
+    phases.into_iter().map(|(_, members)| members).collect()
+}
+
+fn score_segment(payload: &[u8], span_starts: &[usize], segment: &[usize], stride: usize) -> Option<(usize, usize, Vec<usize>)> {
+    if segment.len() < MIN_STRIDE_RUN {
+        return None;
+    }
+    let (table_start, table_end) = (segment[0], segment[segment.len() - 1]);
+    let positions: Vec<usize> = (table_start..=table_end).step_by(stride).filter(|&position| field_at(payload, position, stride).is_some()).collect();
+    let observed: Vec<usize> = span_starts.iter().copied().filter(|&position| table_start <= position && position <= table_end).collect();
+    if observed.len() < MIN_STRIDE_RUN || positions.len() < MIN_STRIDE_RUN {
+        return None;
+    }
+    let lattice: BTreeSet<usize> = positions.iter().copied().collect();
+    let explained = observed.iter().filter(|position| lattice.contains(position)).count();
+    let coverage = explained * 100 / observed.len();
+    (coverage >= TABLE_COVERAGE).then_some((stride, coverage, positions))
+}
+
+/// The candidate tables as `(stride, coverage, positions)`, best first. A table's stride is a difference between
+/// two record starts, and a candidate explains the starts that fall on its lattice.
+fn field_chains(payload: &[u8], starts: &[usize]) -> Vec<(usize, usize, Vec<usize>)> {
+    let span_starts = distinct_sorted(starts);
+    let counts = count_strides(&span_starts);
     let start_set: BTreeSet<usize> = span_starts.iter().copied().collect();
     let mut candidates = Vec::new();
     for (stride, _) in counts {
-        let anchors = span_starts.iter().copied().filter(|&position| {
-            start_set.contains(&(position + stride)) || position.checked_sub(stride).is_some_and(|before| start_set.contains(&before)) || (position > 0 && payload[position - 1] == 0)
-        });
-        let mut phases: Vec<(usize, Vec<usize>)> = Vec::new();
-        for position in anchors {
-            let phase = position % stride;
-            match phases.iter_mut().find(|(key, _)| *key == phase) {
-                Some((_, members)) => members.push(position),
-                None => phases.push((phase, vec![position])),
-            }
-        }
-        for (_, members) in phases {
+        for members in group_stride_phases(payload, &span_starts, &start_set, stride) {
             for segment in segments(&members, stride) {
-                if segment.len() < MIN_STRIDE_RUN {
-                    continue;
-                }
-                let (table_start, table_end) = (segment[0], segment[segment.len() - 1]);
-                let positions: Vec<usize> = (table_start..=table_end).step_by(stride).filter(|&position| field_at(payload, position, stride).is_some()).collect();
-                let observed: Vec<usize> = span_starts.iter().copied().filter(|&position| table_start <= position && position <= table_end).collect();
-                if observed.len() < MIN_STRIDE_RUN || positions.len() < MIN_STRIDE_RUN {
-                    continue;
-                }
-                let lattice: BTreeSet<usize> = positions.iter().copied().collect();
-                let explained = observed.iter().filter(|position| lattice.contains(position)).count();
-                let coverage = explained * 100 / observed.len();
-                if coverage >= TABLE_COVERAGE {
-                    candidates.push((stride, coverage, positions));
+                if let Some(candidate) = score_segment(payload, &span_starts, &segment, stride) {
+                    candidates.push(candidate);
                 }
             }
         }

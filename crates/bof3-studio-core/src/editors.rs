@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Structured `schema = 1` mod editors with explicit retail diffing.
 //!
 //! Covers data table patches, localization catalogs, lighting/atmosphere overrides
@@ -59,8 +60,8 @@ impl DataTablePatch {
             .collect()
     }
 
-    pub fn to_toml(&self) -> Result<String, String> {
-        toml::to_string_pretty(self).map_err(|e| format!("serialize data table patch: {e}"))
+    pub fn to_toml(&self) -> crate::Result<String> {
+        Ok(toml::to_string_pretty(self)?)
     }
 }
 
@@ -103,14 +104,14 @@ impl Default for LocalizationDoc {
 }
 
 impl LocalizationDoc {
-    pub fn to_toml(&self) -> Result<String, String> {
-        toml::to_string_pretty(self).map_err(|e| format!("serialize localization TOML: {e}"))
+    pub fn to_toml(&self) -> crate::Result<String> {
+        Ok(toml::to_string_pretty(self)?)
     }
 
-    pub fn from_toml(text: &str) -> Result<Self, String> {
-        let doc: Self = toml::from_str(text).map_err(|e| format!("parse localization TOML: {e}"))?;
+    pub fn from_toml(text: &str) -> crate::Result<Self> {
+        let doc: Self = toml::from_str(text)?;
         if doc.schema != WORKSPACE_SCHEMA {
-            return Err(format!("unsupported localization schema {}; expected {WORKSPACE_SCHEMA}", doc.schema));
+            return Err(crate::Error::Invalid(format!("unsupported localization schema {}; expected {WORKSPACE_SCHEMA}", doc.schema)));
         }
         Ok(doc)
     }
@@ -240,14 +241,14 @@ impl Default for RenderOverridesDoc {
 }
 
 impl RenderOverridesDoc {
-    pub fn to_toml(&self) -> Result<String, String> {
-        toml::to_string_pretty(self).map_err(|e| format!("serialize render.toml: {e}"))
+    pub fn to_toml(&self) -> crate::Result<String> {
+        Ok(toml::to_string_pretty(self)?)
     }
 
-    pub fn from_toml(text: &str) -> Result<Self, String> {
-        let doc: Self = toml::from_str(text).map_err(|e| format!("parse render.toml: {e}"))?;
+    pub fn from_toml(text: &str) -> crate::Result<Self> {
+        let doc: Self = toml::from_str(text)?;
         if doc.schema != WORKSPACE_SCHEMA {
-            return Err(format!("unsupported render.toml schema {}; expected {WORKSPACE_SCHEMA}", doc.schema));
+            return Err(crate::Error::Invalid(format!("unsupported render.toml schema {}; expected {WORKSPACE_SCHEMA}", doc.schema)));
         }
         Ok(doc)
     }
@@ -333,12 +334,12 @@ impl EnemyScaleSpec {
         pairs.into_iter().filter(|(_, r, c)| (r - c).abs() > 1e-9).map(|(f, retail, custom)| EnemyScaleDiff { field: f.into(), retail, custom }).collect()
     }
 
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> crate::Result<()> {
         if self.schema != WORKSPACE_SCHEMA {
-            return Err(format!("unsupported enemy scaling schema {}; expected {WORKSPACE_SCHEMA}", self.schema));
+            return Err(crate::Error::Invalid(format!("unsupported enemy scaling schema {}; expected {WORKSPACE_SCHEMA}", self.schema)));
         }
         if !(-99..=99).contains(&self.band_offset) {
-            return Err(format!("band_offset {} outside -99..=99", self.band_offset));
+            return Err(crate::Error::Invalid(format!("band_offset {} outside -99..=99", self.band_offset)));
         }
         let checks = [
             ("hp_scale", self.hp_scale),
@@ -351,15 +352,15 @@ impl EnemyScaleSpec {
         ];
         for (name, val) in checks {
             if !val.is_finite() || val <= 0.0 || val > 1000.0 {
-                return Err(format!("{name} ({val}) must be finite and within (0, 1000]"));
+                return Err(crate::Error::Invalid(format!("{name} ({val}) must be finite and within (0, 1000]")));
             }
         }
         Ok(())
     }
 
-    pub fn to_toml(&self) -> Result<String, String> {
+    pub fn to_toml(&self) -> crate::Result<String> {
         self.validate()?;
-        toml::to_string_pretty(self).map_err(|e| format!("serialize EnemyScaleSpec: {e}"))
+        Ok(toml::to_string_pretty(self)?)
     }
 }
 
@@ -368,7 +369,7 @@ impl EnemyScaleSpec {
 /// Validates full Luau syntax (including typed annotations, `export type`, compound assignments,
 /// generalized iteration, interpolated strings, and block structure) and checks for the
 /// `--!strict` directive on line 1. Returns warnings on success or descriptive parse errors.
-pub fn validate_strict_luau(source: &str) -> Result<Vec<String>, String> {
+pub fn validate_strict_luau(source: &str) -> crate::Result<Vec<String>> {
     let mut warnings = Vec::new();
     let first_line = source.lines().next().unwrap_or("").trim();
     if first_line != "--!strict" {
@@ -376,7 +377,7 @@ pub fn validate_strict_luau(source: &str) -> Result<Vec<String>, String> {
     }
     if let Err(errors) = full_moon::parse(source) {
         let joined = errors.iter().map(ToString::to_string).collect::<Vec<_>>().join("; ");
-        return Err(joined);
+        return Err(crate::Error::Invalid(joined));
     }
     Ok(warnings)
 }

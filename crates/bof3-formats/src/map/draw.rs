@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The terrain of a map bundle as the field renderer draws it: one textured quad per drawn cell, plus
 //! the east and south walls where a neighbour is lower.
 //!
@@ -43,7 +44,7 @@ use bof3_emi::texture::{TERRAIN_CLUT_ROW, TERRAIN_PAGE_X, TERRAIN_PAGE_Y, terrai
 use psx_formats::gfx::texture::{Clut, Depth};
 
 use super::terrain::{CORNER_STEPS, HEIGHT_SCALE, descriptor, tile_of};
-use super::{CELL_BYTES, MapBundle};
+use super::{Bundle, CELL_BYTES};
 
 /// The width of a cell in renderer units (`AREA_CELL_ORIGIN` = cell 128 at `0x4000`: `0x80` a cell).
 pub const CELL_UNITS: i32 = 0x80;
@@ -90,7 +91,7 @@ pub fn to_gte(model: [i32; 3]) -> [i32; 3] {
 /// height-byte offset off, halved as the actor projection halves it. At a cell's centre it is the sum of
 /// corners 1 and 2; half a cell on in `x` the larger of the sums that meet at the edge, and likewise in
 /// `y`; at a corner the largest of the four corners that meet there. Outside the grid it is 0.
-pub fn ground(bundle: &MapBundle, x2: u16, y2: u16) -> i32 {
+pub fn ground(bundle: &Bundle, x2: u16, y2: u16) -> i32 {
     let (width, height) = (usize::from(bundle.width), usize::from(bundle.height));
     let (x, y) = (usize::from(x2 / 2), usize::from(y2 / 2));
     let corner = |column: usize, row: usize, index: usize| bundle.cells.get(row * width + column).filter(|_| column < width && row < height).map_or(0, |cell| i32::from(cell.heights[index]));
@@ -112,7 +113,7 @@ pub fn ground(bundle: &MapBundle, x2: u16, y2: u16) -> i32 {
 /// The renderer position of an actor at `x2`, `y2` half cells: a whole cell puts it on the cell's
 /// centre, half a cell on the edge (the actor projection `vx = (x >> 9) - 0x4000` against the mesh's
 /// `x * 0x80 - 0x4040`).
-pub fn actor_position(bundle: &MapBundle, x2: u16, y2: u16) -> [i32; 3] {
+pub fn actor_position(bundle: &Bundle, x2: u16, y2: u16) -> [i32; 3] {
     let half = CELL_UNITS / 2;
     [i32::from(x2) * half + half, ground(bundle, x2, y2), i32::from(y2) * half + half]
 }
@@ -180,7 +181,7 @@ impl Tile {
     /// The tile of descriptor `index` of the bundle, or `None` past the table. A `0` word is drawn
     /// too, as `func_80155560` reads it: block 0 of page 0 through CLUT row 483 at grey level 0,
     /// which leaves every texel but the transparent one black.
-    pub fn of(bundle: &MapBundle, index: usize) -> Option<Self> {
+    pub fn of(bundle: &Bundle, index: usize) -> Option<Self> {
         let descriptor = *bundle.records.get(index)?;
         let (page_x, page_y, clut, depth) = terrain_descriptor(descriptor).unwrap_or((TERRAIN_PAGE_X, TERRAIN_PAGE_Y, Clut { x: 0, y: TERRAIN_CLUT_ROW }, Depth::Eight));
         let (_, uvs) = tile_of(bundle, descriptor);
@@ -316,7 +317,7 @@ pub struct Quad {
 
 /// The quads the field renderer draws for a bundle, cell by cell in row-major order: the top, then
 /// the east wall, then the south wall.
-pub fn quads(bundle: &MapBundle) -> Vec<Quad> {
+pub fn quads(bundle: &Bundle) -> Vec<Quad> {
     let mut quads = Vec::new();
     for cell in 0..bundle.cells.len() {
         push_cell(bundle, cell, &mut quads);
@@ -326,14 +327,14 @@ pub fn quads(bundle: &MapBundle) -> Vec<Quad> {
 
 /// Whether the field renderer draws `cell`: strictly inside the bundle, with a grid value that names
 /// a descriptor (`Area_GetCell`, `func_801530D0`).
-pub fn is_drawn(bundle: &MapBundle, cell: usize) -> bool {
+pub fn is_drawn(bundle: &Bundle, cell: usize) -> bool {
     let (width, height) = (usize::from(bundle.width), usize::from(bundle.height));
     let (column, row) = (cell % width.max(1), cell / width.max(1));
     (1..width.saturating_sub(1)).contains(&column) && (1..height.saturating_sub(1)).contains(&row) && descriptor(bundle, cell).is_some()
 }
 
 /// Appends the quads of `cell`.
-fn push_cell(bundle: &MapBundle, cell: usize, quads: &mut Vec<Quad>) {
+fn push_cell(bundle: &Bundle, cell: usize, quads: &mut Vec<Quad>) {
     if !is_drawn(bundle, cell) {
         return;
     }
@@ -357,7 +358,7 @@ fn push_cell(bundle: &MapBundle, cell: usize, quads: &mut Vec<Quad>) {
 }
 
 /// The four corners of a cell in renderer units, in stored order.
-fn corners(bundle: &MapBundle, cell: usize) -> [[i32; 3]; 4] {
+fn corners(bundle: &Bundle, cell: usize) -> [[i32; 3]; 4] {
     let width = usize::from(bundle.width).max(1);
     let (column, row) = ((cell % width) as i32, (cell / width) as i32);
     let heights = bundle.cells.get(cell).map_or([0; CELL_BYTES], |record| record.heights);
@@ -374,7 +375,7 @@ mod tests {
 
     /// A 4 x 4 bundle whose inner 2 x 2 cells have tiles; cell (1, 1) is 2 steps high and its
     /// neighbours flat, so it has an east and a south wall.
-    fn bundle() -> MapBundle {
+    fn bundle() -> Bundle {
         let mut cells = vec![Cell { heights: [0; 4] }; 16];
         cells[5] = Cell { heights: [2; 4] };
         let mut grid = vec![0; 16];
@@ -382,7 +383,7 @@ mod tests {
         grid[6] = 4;
         grid[9] = 5;
         grid[10] = 6;
-        MapBundle {
+        Bundle {
             width: 4,
             height: 4,
             cells,
@@ -390,7 +391,7 @@ mod tests {
             grid,
             // Word 0 is never named; 1 is the top, 2 the east wall, 3 the south wall.
             records: vec![0, 0x0080_0000, 0x0081_9001, 0x8180_1000, 0x0080_0002, 0x0080_0003, 0x4080_0004],
-            ..MapBundle::default()
+            ..Bundle::default()
         }
     }
 

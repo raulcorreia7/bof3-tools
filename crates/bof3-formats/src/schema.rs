@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Record layouts the editor shows as spreadsheet columns.
 
 use crate::Format;
@@ -748,7 +749,7 @@ mod tests {
         set(enemy, "agility", 30);
         set(enemy, "intellect", 21);
         set(enemy, "fire", 4);
-        let parsed = encounter::EncounterBlock::parse(&block).expect("valid block");
+        let parsed = encounter::Block::parse(&block).expect("valid block");
         let e = &parsed.enemies[0];
         assert_eq!(e.enemy_id, 0x0412);
         assert_eq!(e.choice_ai, 3);

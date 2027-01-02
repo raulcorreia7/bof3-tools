@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! `export font`: the faces of the font page of `ETC/FIRST.EMI`. The files are built in
 //! `bof3_formats::text::fonts`; this file reads the archive and writes them.
 

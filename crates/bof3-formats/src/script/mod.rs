@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Script table codec: the area (`0x800D3800`), battle (`0x800F0800`) and magic-effect
 //! (`0x800C3800` or `0x8003B800`) tables.
 //!
@@ -113,9 +114,9 @@ pub(crate) fn is_dragon_effect(payload: &[u8]) -> bool {
 }
 
 /// Decodes the table to its ops and encodes it again; `Err` names the first difference.
-fn round_trip(_entry: &Entry, payload: &[u8]) -> Result<(), String> {
-    let program = program::Program::decode(payload).map_err(|error| error.to_string())?;
-    difference(&program.encode().map_err(|error| error.to_string())?, payload)
+fn round_trip(_entry: &Entry, payload: &[u8]) -> crate::error::Result<()> {
+    let program = program::Program::decode(payload).map_err(|error| crate::error::Error::RoundTrip(error.to_string()))?;
+    difference(&program.encode().map_err(|error| crate::error::Error::RoundTrip(error.to_string()))?, payload)
 }
 
 /// The size of one directory word: a section base.
@@ -127,7 +128,7 @@ const SMALLEST_TABLE: usize = DIRECTORY_WORD + TABLE_WORD;
 
 /// One section: its stored offset words and the record bytes they name.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-pub struct ScriptSection {
+pub struct Section {
     /// The size of the offset words, in bytes: `2 * M`, M the entry count.
     /// It is the first stored offset word as well.
     pub table_bytes: u16,
@@ -145,15 +146,15 @@ pub struct ScriptSection {
 
 /// One archive's script table: the directory and its sections.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-pub struct ScriptTable {
+pub struct Table {
     /// The directory's own size, in bytes: `4 * L`, L the section count.
     pub dir_bytes: u32,
     /// The sections, in directory order; the last runs to the end of the
     /// payload.
-    pub sections: Vec<ScriptSection>,
+    pub sections: Vec<Section>,
 }
 
-impl ScriptTable {
+impl Table {
     /// Reads an area, battle or magic-effect script table.
     pub fn decode(bytes: &[u8]) -> Result<Self, Error> {
         let len = bytes.len();
@@ -186,12 +187,12 @@ impl ScriptTable {
     }
 
     /// The sections, in directory order.
-    pub fn sections(&self) -> &[ScriptSection] {
+    pub fn sections(&self) -> &[Section] {
         &self.sections
     }
 
     /// The section at `index`, if the table holds one.
-    pub fn section(&self, index: usize) -> Option<&ScriptSection> {
+    pub fn section(&self, index: usize) -> Option<&Section> {
         self.sections.get(index)
     }
 
@@ -247,11 +248,11 @@ impl ScriptTable {
 }
 
 /// A decoded section's payload bytes: its offset words, then its records.
-fn section_bytes(section: &ScriptSection) -> usize {
+fn section_bytes(section: &Section) -> usize {
     section.table_bytes as usize + section.records.iter().map(Vec::len).sum::<usize>()
 }
 
-fn write_section(out: &mut Vec<u8>, section: &ScriptSection) {
+fn write_section(out: &mut Vec<u8>, section: &Section) {
     push_u16_le(out, section.table_bytes);
     for offset in section.offsets.iter().skip(1) {
         push_u16_le(out, *offset);
@@ -262,7 +263,7 @@ fn write_section(out: &mut Vec<u8>, section: &ScriptSection) {
 }
 
 /// One section's table words and record bytes, from `[base, end)` of `bytes`.
-fn section(bytes: &[u8], base: usize, end: usize) -> Result<ScriptSection, Error> {
+fn section(bytes: &[u8], base: usize, end: usize) -> Result<Section, Error> {
     if end - base < TABLE_WORD {
         return Err(Error::ScriptTableShape("a section is shorter than its table word"));
     }
@@ -292,7 +293,7 @@ fn section(bytes: &[u8], base: usize, end: usize) -> Result<ScriptSection, Error
         records.push(bytes[base + *start..base + *stop].to_vec());
     }
     let slots: Vec<u16> = offsets.iter().map(|offset| distinct.iter().position(|candidate| *candidate == *offset as usize).unwrap() as u16).collect();
-    Ok(ScriptSection { table_bytes: table_bytes as u16, offsets, slots, records })
+    Ok(Section { table_bytes: table_bytes as u16, offsets, slots, records })
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -307,7 +308,7 @@ fn hex(bytes: &[u8]) -> String {
 /// `decomp/src/engine/slus/Actor_BeginScript.c`; the layout is
 /// `wiki: formats/area#0x800d3800-area-script-table`.
 fn derive(_load_arg: u32, payload: &[u8]) -> Result<Vec<Derived>> {
-    let table = ScriptTable::decode(payload)?;
+    let table = Table::decode(payload)?;
     let listing = text::write(&program::Program::from_table(&table)).into_bytes();
     Ok(vec![Derived { role: "json", extension: "json", data: table.json().into_bytes() }, Derived { role: "script", extension: "txt", data: listing }])
 }
@@ -346,20 +347,20 @@ mod tests {
     #[test]
     fn encode_then_decode_is_byte_identical() {
         let payload = table();
-        let decoded = ScriptTable::decode(&payload).expect("a table parses");
+        let decoded = Table::decode(&payload).expect("a table parses");
         assert_eq!(decoded.encode(), payload);
     }
 
     #[test]
     fn rejects_a_payload_shorter_than_a_directory() {
-        assert!(matches!(ScriptTable::decode(&[1, 2, 3]), Err(Error::ScriptTableShape(_))));
-        assert!(matches!(ScriptTable::decode(&[4, 0, 0, 0, 2]), Err(Error::ScriptTableShape(_))));
+        assert!(matches!(Table::decode(&[1, 2, 3]), Err(Error::ScriptTableShape(_))));
+        assert!(matches!(Table::decode(&[4, 0, 0, 0, 2]), Err(Error::ScriptTableShape(_))));
     }
 
     #[test]
     fn rejects_a_section_offset_that_is_not_strictly_increasing() {
         let mut payload = table();
         payload[4] = 12; // section 1 at the section 0 base
-        assert!(matches!(ScriptTable::decode(&payload), Err(Error::ScriptTableShape(_))));
+        assert!(matches!(Table::decode(&payload), Err(Error::ScriptTableShape(_))));
     }
 }

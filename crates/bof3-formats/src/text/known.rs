@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The strings that a documented table places, rather than a scan: the fixed game tables of
 //! `ETC/GAME.EMI` entry 0, the base-stat character names, and the enemy names of an area encounter
 //! block.
@@ -10,7 +11,7 @@ use crate::characters;
 
 use crate::game_tables::{self, PAYLOAD_START, TABLES, Table};
 use crate::registry::Format;
-use crate::text::source::PayloadSource;
+use crate::text::source::Payload;
 
 /// One string a documented table places.
 #[derive(Clone, Debug)]
@@ -31,7 +32,7 @@ impl Known {
 }
 
 /// Every string the payload's documented tables place.
-pub fn strings(source: &PayloadSource, slot: usize, format: Format, payload: &[u8]) -> Vec<Known> {
+pub fn strings(source: &Payload, slot: usize, format: Format, payload: &[u8]) -> Vec<Known> {
     match format {
         Format::CodeImage if is_game(source, slot) => game_tables(payload),
         Format::CodeImage if is_character_table(source, slot) => characters(payload),
@@ -95,10 +96,10 @@ fn name_length(field: &[u8]) -> Option<usize> {
     field.iter().rposition(|byte| *byte != 0).map(|last| last + 1)
 }
 
-fn is_game(source: &PayloadSource, slot: usize) -> bool {
+fn is_game(source: &Payload, slot: usize) -> bool {
     slot == 0 && source.source.ends_with("ETC/GAME.EMI")
 }
 
-fn is_character_table(source: &PayloadSource, slot: usize) -> bool {
+fn is_character_table(source: &Payload, slot: usize) -> bool {
     (slot == 8 && source.source.ends_with("ETC/START.EMI")) || (slot == 0 && source.source.ends_with("ETC/STATUS.EMI"))
 }

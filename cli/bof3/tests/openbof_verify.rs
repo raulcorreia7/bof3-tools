@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 #![cfg(feature = "openbof-ffi")]
 
 use std::path::PathBuf;

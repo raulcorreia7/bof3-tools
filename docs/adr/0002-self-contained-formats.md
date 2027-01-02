@@ -9,11 +9,11 @@
 
 What the tools know about one format is spread over three crates:
 
-| Where | What it holds for a format | Size |
-| --- | --- | ---: |
-| `bof3-emi` | the parser and encoder, the entry classifier, the coverage table | 5,699 lines in 22 format modules, plus 1,191 of container and primitives |
+| Where         | What it holds for a format                                                    |                                                                          Size |
+| ------------- | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------: |
+| `bof3-emi`    | the parser and encoder, the entry classifier, the coverage table              |      5,699 lines in 22 format modules, plus 1,191 of container and primitives |
 | `bof3-assets` | the conversion to open files, the imports, the extract-all `match` over types | 3,257 lines of conversion, 1,697 of extraction, types, codec table and report |
-| `bof3-editor` | the view, the tab list, the colours, the schema | `Format::` is matched in 17 files |
+| `bof3-editor` | the view, the tab list, the colours, the schema                               |                                             `Format::` is matched in 17 files |
 
 Three costs follow.
 
@@ -33,12 +33,12 @@ A new format has no one place to be added.
 Each format is one module with these parts. A part that a format cannot have (no encoder for the
 LZ77 blob, no open form for the reserve) is absent, and the description says so.
 
-| Part | Shape | Rule |
-| --- | --- | --- |
-| `decode` / `encode` | `decode(&[u8]) -> Result<T>`, `T::encode(&self) -> Vec<u8>` | Identity on unchanged data: `encode(decode(b)) == b` for every retail payload. A payload that does not parse is an error, never a panic. |
-| `export` / `import` | `export(&[u8]) -> Result<Vec<u8>>`, `import(&[u8], base) -> Result<Vec<u8>>` | The standard files: indexed PNG for textures and palettes, WAV for samples, SF2 for banks, MIDI for sequences, glTF and OBJ for terrain, JSON or CSV for tables and text. `import(export(b), b)` is `b`. |
-| `describe` | a `Description` static | The game meaning and the evidence: the name, the selector that recognises the entry (type and load address), the extension, the documentation and codec state, the citation, and the round-trip check. |
-| tests | in the module and in `tests/` | Synthetic cases always run. Retail cases read `BOF3_DISC_DIR` (the extracted disc) and `BOF3_DISC_IMAGE` (the cue sheet). Unset, a case skips and passes; set but invalid, it fails with the path; `BOF3_REQUIRE_RETAIL=1` (`make check-retail`) turns every skip into a failure. Each retail case asserts a pinned count. |
+| Part                | Shape                                                                        | Rule                                                                                                                                                                                                                                                                                                                       |
+| ------------------- | ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `decode` / `encode` | `decode(&[u8]) -> Result<T>`, `T::encode(&self) -> Vec<u8>`                  | Identity on unchanged data: `encode(decode(b)) == b` for every retail payload. A payload that does not parse is an error, never a panic.                                                                                                                                                                                   |
+| `export` / `import` | `export(&[u8]) -> Result<Vec<u8>>`, `import(&[u8], base) -> Result<Vec<u8>>` | The standard files: indexed PNG for textures and palettes, WAV for samples, SF2 for banks, MIDI for sequences, glTF and OBJ for terrain, JSON or CSV for tables and text. `import(export(b), b)` is `b`.                                                                                                                   |
+| `describe`          | a `Description` static                                                       | The game meaning and the evidence: the name, the selector that recognises the entry (type and load address), the extension, the documentation and codec state, the citation, and the round-trip check.                                                                                                                     |
+| tests               | in the module and in `tests/`                                                | Synthetic cases always run. Retail cases read `BOF3_DISC_DIR` (the extracted disc) and `BOF3_DISC_IMAGE` (the cue sheet). Unset, a case skips and passes; set but invalid, it fails with the path; `BOF3_REQUIRE_RETAIL=1` (`make check-retail`) turns every skip into a failure. Each retail case asserts a pinned count. |
 
 Dependency rules:
 
@@ -85,13 +85,13 @@ bof3, bof3-edit             command line; editor views (a table from format to v
 
 Chosen: **one crate, `bof3-formats`, with a module per format**. Rejected: a crate per format.
 
-| Fact | One crate | A crate per format (about 16) |
-| --- | --- | --- |
-| Clean build today | `bof3-emi` (all formats and container) 4.3 s wall, 27 s CPU; `bof3-assets` 3.9 s wall, 48 s CPU, at `opt-level = 2` in the dev profile | Cargo builds independent crates in parallel, but each adds a rustc start, a metadata step and a link of its dependents; the workspace is already 4.3 s wide at the container, so parallel crates save little |
-| Rebuild after one edit | Recompiles the formats crate: about 4 s | Recompiles the edited crate and the registry crate that names it: about the same, because the registry depends on all of them |
-| Workspace entries | one manifest, one `[profile.dev.package.*]` override | 16 manifests, 16 overrides (the dev profile names each crate that decodes on the test path), 16 `[workspace.dependencies]` rows |
-| Where a boundary is enforced | by a source test (rule 1); a module can still import another by mistake until the test fails | by Cargo: an import of another format does not compile |
-| Reuse by an outside user | all or none | pick one format |
+| Fact                         | One crate                                                                                                                              | A crate per format (about 16)                                                                                                                                                                                |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Clean build today            | `bof3-emi` (all formats and container) 4.3 s wall, 27 s CPU; `bof3-assets` 3.9 s wall, 48 s CPU, at `opt-level = 2` in the dev profile | Cargo builds independent crates in parallel, but each adds a rustc start, a metadata step and a link of its dependents; the workspace is already 4.3 s wide at the container, so parallel crates save little |
+| Rebuild after one edit       | Recompiles the formats crate: about 4 s                                                                                                | Recompiles the edited crate and the registry crate that names it: about the same, because the registry depends on all of them                                                                                |
+| Workspace entries            | one manifest, one `[profile.dev.package.*]` override                                                                                   | 16 manifests, 16 overrides (the dev profile names each crate that decodes on the test path), 16 `[workspace.dependencies]` rows                                                                              |
+| Where a boundary is enforced | by a source test (rule 1); a module can still import another by mistake until the test fails                                           | by Cargo: an import of another format does not compile                                                                                                                                                       |
+| Reuse by an outside user     | all or none                                                                                                                            | pick one format                                                                                                                                                                                              |
 
 The only thing a crate per format buys is a compiler-enforced boundary, and nobody outside the
 workspace uses these crates (`publish = false`). The source test costs one file and gives the same

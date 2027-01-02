@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The `text` type: game strings.
 //!
 //! The codec is `bof3_emi::text::codec`; the message tables are `bof3_formats::message::table` and the
@@ -25,7 +26,7 @@ use psx_cd::checksum::sha256_hex;
 use crate::error::{Error, Result};
 use crate::report::{Failure, Report, Row};
 use crate::types::AssetType;
-use source::PayloadSource;
+use source::Payload;
 
 /// Directory of the text tree below the output directory.
 pub const TEXT_DIR: &str = "text";
@@ -181,7 +182,7 @@ fn archive_rows(path: &Path, source: &str, options: &Options, lba: Option<u32>, 
         }
         let payload = archive.payload(&container, slot)?;
         let format = classify(entry, payload);
-        let source = PayloadSource { source: source.to_string(), entry: slot, entry_offset: entry.offset, lba, load: strings::load_address(entry) };
+        let source = Payload { source: source.to_string(), entry: slot, entry_offset: entry.offset, lba, load: strings::load_address(entry) };
         let text = match text_file(&source, slot, entry, payload, format) {
             Ok(Some(text)) => text,
             Ok(None) => {
@@ -218,7 +219,7 @@ fn archive_rows(path: &Path, source: &str, options: &Options, lba: Option<u32>, 
 }
 
 /// One payload's stored bytes, JSON rows and plain-text view, or `None` when it holds no text.
-fn text_file(source: &PayloadSource, slot: usize, entry: &Entry, payload: &[u8], format: Format) -> Result<Option<TextFile>> {
+fn text_file(source: &Payload, slot: usize, entry: &Entry, payload: &[u8], format: Format) -> Result<Option<TextFile>> {
     let known = known::strings(source, slot, format, payload);
     let exclude: Vec<(usize, usize)> = known.iter().map(known::Known::range).collect();
     if format == Format::AreaMessageTable {
@@ -312,7 +313,7 @@ fn plain_text(lines: &[Line]) -> String {
 }
 
 /// One row of the run's index.
-fn index_row(source: &PayloadSource, origin: &source::Origin, string_type: &str, id: &str, text: &str) -> IndexRow {
+fn index_row(source: &Payload, origin: &source::Origin, string_type: &str, id: &str, text: &str) -> IndexRow {
     IndexRow {
         source: format!("{}#{}+{:#x}", source.source, source.entry, origin.offset),
         string_type: string_type.to_string(),
@@ -357,7 +358,7 @@ fn write_bytes(options: &Options, output: &str, bytes: &[u8]) -> Result<()> {
 }
 
 /// The `assets.jsonl` row of one written file.
-fn row(source: &PayloadSource, entry: &Entry, payload: &[u8], output: String, written: &[u8], write: bool, role: &'static str) -> Row {
+fn row(source: &Payload, entry: &Entry, payload: &[u8], output: String, written: &[u8], write: bool, role: &'static str) -> Row {
     let format = classify(entry, payload);
     Row {
         output: Some(output),

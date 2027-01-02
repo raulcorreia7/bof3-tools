@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Modern content-addressed workspace backed by SHA-256 deduplication.
 //!
 //! Legacy read-only disc archives (`EMI`, `TIM`, `VAB`, tables) are converted into an organized
@@ -11,7 +12,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use bof3_catalog::archive::{ArchivePath, Loaded};
+use bof3_catalog::archive::{Loaded, Path as ArchivePath};
 use bof3_emi::{TYPE_VRAM, upload};
 use psx_formats::gfx::vram;
 
@@ -87,21 +88,21 @@ pub struct Workspace {
 }
 
 impl Workspace {
-    pub fn open_or_create(root: &Path) -> Result<Self, String> {
-        fs::create_dir_all(root.join("blobs")).map_err(|e| format!("create blobs dir: {e}"))?;
-        fs::create_dir_all(root.join("assets")).map_err(|e| format!("create assets dir: {e}"))?;
-        fs::create_dir_all(root.join("workflows")).map_err(|e| format!("create workflows dir: {e}"))?;
+    pub fn open_or_create(root: &Path) -> crate::Result<Self> {
+        fs::create_dir_all(root.join("blobs"))?;
+        fs::create_dir_all(root.join("assets"))?;
+        fs::create_dir_all(root.join("workflows"))?;
         let manifest_path = root.join("workspace.toml");
         if !manifest_path.exists() {
             let content = format!("schema = {WORKSPACE_SCHEMA}\ntitle = \"BOF3 Modern Workspace\"\n\n[paths]\nblobs = \"blobs\"\nassets = \"assets\"\nworkflows = \"workflows\"\n");
-            fs::write(&manifest_path, content).map_err(|e| format!("write workspace.toml: {e}"))?;
+            fs::write(&manifest_path, content)?;
         }
         let index_path = root.join("dedup_index.json");
         let index = if index_path.exists() {
-            let raw = fs::read_to_string(&index_path).map_err(|e| format!("read dedup_index.json: {e}"))?;
-            let parsed: DedupIndex = serde_json::from_str(&raw).map_err(|e| format!("parse dedup_index.json: {e}"))?;
+            let raw = fs::read_to_string(&index_path)?;
+            let parsed: DedupIndex = serde_json::from_str(&raw)?;
             if parsed.schema != WORKSPACE_SCHEMA {
-                return Err(format!("unsupported workspace schema {}; expected {WORKSPACE_SCHEMA}", parsed.schema));
+                return Err(crate::Error::Invalid(format!("unsupported workspace schema {}; expected {WORKSPACE_SCHEMA}", parsed.schema)));
             }
             parsed
         } else {
@@ -111,22 +112,14 @@ impl Workspace {
     }
 
     /// Stores bytes once in the content-addressed blob store and records the logical asset.
-    pub fn put_asset(
-        &mut self,
-        logical_path: &str,
-        kind: &str,
-        bytes: &[u8],
-        source_archive: Option<&str>,
-        source_entry: Option<usize>,
-        meta: BTreeMap<String, String>,
-    ) -> Result<AssetRecord, String> {
+    pub fn put_asset(&mut self, logical_path: &str, kind: &str, bytes: &[u8], source_archive: Option<&str>, source_entry: Option<usize>, meta: BTreeMap<String, String>) -> crate::Result<AssetRecord> {
         let digest = sha256_hex(bytes);
         let path = blob_path(&self.root, &digest);
         if !path.exists() {
             if let Some(parent) = path.parent() {
-                fs::create_dir_all(parent).map_err(|e| format!("create blob shard: {e}"))?;
+                fs::create_dir_all(parent)?;
             }
-            fs::write(&path, bytes).map_err(|e| format!("write blob {}: {e}", path.display()))?;
+            fs::write(&path, bytes)?;
         }
         let record =
             AssetRecord { path: logical_path.to_string(), kind: kind.to_string(), source_archive: source_archive.map(str::to_string), source_entry, sha256: digest, bytes: bytes.len() as u64, meta };
@@ -135,10 +128,10 @@ impl Workspace {
     }
 
     /// Reads the raw bytes backing a logical asset path.
-    pub fn read_asset(&self, logical_path: &str) -> Result<Vec<u8>, String> {
-        let rec = self.index.assets.get(logical_path).ok_or_else(|| format!("unknown asset: {logical_path}"))?;
+    pub fn read_asset(&self, logical_path: &str) -> crate::Result<Vec<u8>> {
+        let rec = self.index.assets.get(logical_path).ok_or_else(|| crate::Error::NotFound(format!("asset: {logical_path}")))?;
         let path = blob_path(&self.root, &rec.sha256);
-        fs::read(&path).map_err(|e| format!("read blob {}: {e}", path.display()))
+        Ok(fs::read(&path)?)
     }
 
     /// Computes exact deduplication savings across the current index.
@@ -154,22 +147,22 @@ impl Workspace {
     }
 
     /// Removes unreferenced blob files from `blobs/` and returns how many were pruned.
-    pub fn compact(&self) -> Result<usize, String> {
+    pub fn compact(&self) -> crate::Result<usize> {
         let live: BTreeSet<&str> = self.index.assets.values().map(|r| r.sha256.as_str()).collect();
         let mut pruned = 0usize;
         let blobs_root = self.root.join("blobs");
         if !blobs_root.exists() {
             return Ok(0);
         }
-        for shard in fs::read_dir(&blobs_root).map_err(|e| format!("read blobs dir: {e}"))?.flatten() {
+        for shard in fs::read_dir(&blobs_root)?.flatten() {
             if !shard.path().is_dir() {
                 continue;
             }
-            for entry in fs::read_dir(shard.path()).map_err(|e| format!("read shard: {e}"))?.flatten() {
+            for entry in fs::read_dir(shard.path())?.flatten() {
                 let name = entry.file_name();
                 let name = name.to_string_lossy();
                 if !live.contains(name.as_ref()) {
-                    fs::remove_file(entry.path()).map_err(|e| format!("remove orphan blob: {e}"))?;
+                    fs::remove_file(entry.path())?;
                     pruned += 1;
                 }
             }
@@ -178,20 +171,16 @@ impl Workspace {
     }
 
     /// Saves `dedup_index.json` atomically via temp file + rename.
-    pub fn save(&self) -> Result<(), String> {
-        let json = serde_json::to_string_pretty(&self.index).map_err(|e| format!("serialize dedup_index.json: {e}"))?;
-        let target = self.root.join("dedup_index.json");
-        let tmp = self.root.join("dedup_index.json.tmp");
-        fs::write(&tmp, json).map_err(|e| format!("write tmp index: {e}"))?;
-        fs::rename(&tmp, &target).map_err(|e| format!("replace dedup_index.json: {e}"))
+    pub fn save(&self) -> crate::Result<()> {
+        write_json_atomic(&self.root, "dedup_index.json", &self.index)
     }
 
     /// Exports legacy `.EMI` archives from a read-only disc folder into the deduplicated workspace.
     ///
     /// Decodes TIM textures to lossless PNGs alongside deduplicated raw entry payloads so artists
     /// and automated workflows can edit modern formats directly without touching the disc.
-    pub fn import_legacy_disc(&mut self, disc_root: &Path, max_archives: Option<usize>) -> Result<DedupStats, String> {
-        let disc = disc_root.canonicalize().map_err(|e| format!("disc {}: {e}", disc_root.display()))?;
+    pub fn import_legacy_disc(&mut self, disc_root: &Path, max_archives: Option<usize>) -> crate::Result<DedupStats> {
+        let disc = disc_root.canonicalize()?;
         let mut archives = Vec::new();
         collect_emis(&disc, &disc, &mut archives);
         archives.sort();
@@ -199,7 +188,7 @@ impl Workspace {
             archives.truncate(limit);
         }
         for rel in archives {
-            let bytes = fs::read(disc.join(&rel.0)).map_err(|e| format!("read {}: {e}", rel.0))?;
+            let bytes = fs::read(disc.join(&rel.0))?;
             let loaded = match Loaded::parse(rel.clone(), bytes) {
                 Ok(parsed) => parsed,
                 Err(_) => continue,
@@ -228,6 +217,14 @@ impl Workspace {
         self.save()?;
         Ok(self.stats())
     }
+}
+
+pub(crate) fn write_json_atomic<T: Serialize>(root: &Path, filename: &str, value: &T) -> crate::Result<()> {
+    let target = root.join(filename);
+    let tmp = root.join(format!("{filename}.tmp"));
+    let text = serde_json::to_string_pretty(value)?;
+    fs::write(&tmp, text)?;
+    Ok(fs::rename(&tmp, &target)?)
 }
 
 fn collect_emis(root: &Path, current: &Path, out: &mut Vec<ArchivePath>) {

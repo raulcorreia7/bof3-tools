@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Curve point simulation parameters and decomposed stat/combat projection stages.
 
 use serde::{Deserialize, Serialize};
@@ -13,7 +14,7 @@ use super::{
 
 /// Input parameters for the interactive enemy-scaling simulator.
 #[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct ScalingSimParams {
+pub struct SimParams {
     #[serde(default)]
     pub formula: ScalingFormula,
     #[serde(default)]
@@ -69,7 +70,7 @@ fn default_party_evasion() -> i64 {
     12
 }
 
-impl Default for ScalingSimParams {
+impl Default for SimParams {
     fn default() -> Self {
         Self {
             formula: ScalingFormula::Balanced,
@@ -123,7 +124,7 @@ pub struct FormulaCurve {
 
 /// Full simulator report comparing all 9 curves across party levels `1..=99`.
 #[derive(Clone, Debug, Serialize)]
-pub struct ScalingSimReport {
+pub struct SimReport {
     pub active_formula: &'static str,
     pub dragon_trials_tier: i32,
     pub encounter_tier: EnemyEncounterTier,
@@ -144,7 +145,7 @@ struct StatMultipliers {
 }
 
 impl StatMultipliers {
-    fn base_level_mults(params: &ScalingSimParams, formula: ScalingFormula, pl: f64) -> (f64, f64, f64, f64) {
+    fn base_level_mults(params: &SimParams, formula: ScalingFormula, pl: f64) -> (f64, f64, f64, f64) {
         let is_scripted = params.encounter_tier == EnemyEncounterTier::ScriptedEvent;
         let skip_level = formula == ScalingFormula::Classic || is_scripted || (params.encounter_tier.is_boss() && params.boss_scaling_mode == BossScalingMode::Native);
         if skip_level {
@@ -157,7 +158,7 @@ impl StatMultipliers {
         (ratio.powf(exps.hp), ratio.powf(exps.pwr), ratio.powf(exps.def), ratio.powf(exps.agi))
     }
 
-    fn apply_pressure_and_pack(params: &ScalingSimParams, formula: ScalingFormula, hp: &mut f64, pwr: &mut f64) -> u32 {
+    fn apply_pressure_and_pack(params: &SimParams, formula: ScalingFormula, hp: &mut f64, pwr: &mut f64) -> u32 {
         let is_scripted = params.encounter_tier == EnemyEncounterTier::ScriptedEvent;
         if params.encounter_tier.is_boss() && params.boss_scaling_mode == BossScalingMode::TieredBosses {
             let pressure = formula.boss_pressure_mult();
@@ -177,7 +178,7 @@ impl StatMultipliers {
         effective_pack
     }
 
-    fn compute(params: &ScalingSimParams, formula: ScalingFormula, party_level: u32) -> Self {
+    fn compute(params: &SimParams, formula: ScalingFormula, party_level: u32) -> Self {
         let pl = party_level.max(1) as f64;
         let profile = formula.profile();
         let is_scripted = params.encounter_tier == EnemyEncounterTier::ScriptedEvent;
@@ -216,7 +217,7 @@ struct CombatProjection {
 }
 
 impl CombatProjection {
-    fn compute(params: &ScalingSimParams, formula: ScalingFormula, party_level: u32, enemy_agi: i64) -> Self {
+    fn compute(params: &SimParams, formula: ScalingFormula, party_level: u32, enemy_agi: i64) -> Self {
         let pl = party_level.max(1) as f64;
         let el = params.base_enemy_level.max(1.0);
         let party_agi = (10.0 + pl * 1.15).round() as i64;
@@ -295,7 +296,7 @@ impl CombatProjection {
 }
 
 /// Evaluates one stat point for `formula` at `party_level` with zero spell/physical double-dipping.
-pub fn evaluate_point(params: &ScalingSimParams, formula: ScalingFormula, party_level: u32) -> ScalingPoint {
+pub fn evaluate_point(params: &SimParams, formula: ScalingFormula, party_level: u32) -> ScalingPoint {
     let mults = StatMultipliers::compute(params, formula, party_level);
     let enemy_agi = (params.base_agi.max(1.0) * mults.agi).round().max(1.0) as i64;
     let combat = CombatProjection::compute(params, formula, party_level, enemy_agi);
@@ -322,7 +323,7 @@ pub fn evaluate_point(params: &ScalingSimParams, formula: ScalingFormula, party_
 }
 
 /// Runs all 9 formulas across representative party levels (`1..=99`) for side-by-side comparison.
-pub fn simulate_curves(params: &ScalingSimParams) -> ScalingSimReport {
+pub fn simulate_curves(params: &SimParams) -> SimReport {
     let levels = [1u32, 5, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80, 90, 99];
     let clamped_tier = params.dragon_trials_tier.clamp(DRAGON_TRIALS_MIN, DRAGON_TRIALS_MAX);
     let mut normalized = params.clone();
@@ -331,5 +332,5 @@ pub fn simulate_curves(params: &ScalingSimParams) -> ScalingSimReport {
         .into_iter()
         .map(|f| FormulaCurve { id: f.id(), label: f.label(), profile: f.profile(), points: levels.into_iter().map(|lv| evaluate_point(&normalized, f, lv)).collect() })
         .collect();
-    ScalingSimReport { active_formula: params.formula.id(), dragon_trials_tier: clamped_tier, encounter_tier: params.encounter_tier, curves }
+    SimReport { active_formula: params.formula.id(), dragon_trials_tier: clamped_tier, encounter_tier: params.encounter_tier, curves }
 }

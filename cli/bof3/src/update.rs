@@ -1,10 +1,10 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! `bof3 update check`: channel-aware, offline-safe release checker with local caching.
 
 use std::env;
 use std::fs;
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::Command as ProcessCommand;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use clap::{Args, Subcommand, ValueEnum};
@@ -34,7 +34,7 @@ impl Channel {
 }
 
 #[derive(Subcommand)]
-pub enum UpdateCommand {
+pub enum Command {
     /// Check for a newer release on the selected channel.
     Check(CheckArgs),
 }
@@ -53,7 +53,7 @@ pub struct CheckArgs {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct UpdateCheckResult {
+pub struct CheckResult {
     pub status: String,
     pub current_version: String,
     pub latest_version: Option<String>,
@@ -134,13 +134,12 @@ impl Semver {
     }
 }
 
-pub fn run(cmd: UpdateCommand) -> Result<i32, String> {
+pub fn run(cmd: Command) -> crate::error::Result<i32> {
     match cmd {
-        UpdateCommand::Check(args) => {
+        Command::Check(args) => {
             let result = check_for_updates(args.channel, args.force, CURRENT_VERSION);
             if args.json {
-                let text = serde_json::to_string_pretty(&result).map_err(|e| format!("encode JSON: {e}"))?;
-                println!("{text}");
+                println!("{}", serde_json::to_string_pretty(&result)?);
             } else {
                 print_human(&result);
             }
@@ -149,7 +148,7 @@ pub fn run(cmd: UpdateCommand) -> Result<i32, String> {
     }
 }
 
-fn print_human(res: &UpdateCheckResult) {
+fn print_human(res: &CheckResult) {
     let cache_note = if res.from_cache { " (cached)" } else { "" };
     match res.status.as_str() {
         "update_available" => {
@@ -188,10 +187,10 @@ fn cache_path() -> Option<PathBuf> {
     env::var("HOME").ok().filter(|h| !h.trim().is_empty()).map(|h| PathBuf::from(h).join(".cache").join("bof3-tools").join("update-check.json"))
 }
 
-fn read_cache(channel: Channel, now: u64) -> Option<UpdateCheckResult> {
+fn read_cache(channel: Channel, now: u64) -> Option<CheckResult> {
     let path = cache_path()?;
     let bytes = fs::read(path).ok()?;
-    let mut cached: UpdateCheckResult = serde_json::from_slice(&bytes).ok()?;
+    let mut cached: CheckResult = serde_json::from_slice(&bytes).ok()?;
     if cached.channel != channel.as_str() {
         return None;
     }
@@ -202,7 +201,7 @@ fn read_cache(channel: Channel, now: u64) -> Option<UpdateCheckResult> {
     Some(cached)
 }
 
-fn write_cache(result: &UpdateCheckResult) {
+fn write_cache(result: &CheckResult) {
     let Some(path) = cache_path() else { return };
     if let Some(parent) = path.parent() {
         let _ = fs::create_dir_all(parent);
@@ -212,25 +211,25 @@ fn write_cache(result: &UpdateCheckResult) {
     }
 }
 
-fn load_manifest_json() -> Result<String, String> {
+fn load_manifest_json() -> crate::error::Result<String> {
     if let Ok(local) = env::var("BOF3_UPDATE_MANIFEST_PATH")
         && !local.trim().is_empty()
     {
-        return fs::read_to_string(local.trim()).map_err(|e| format!("read manifest file: {e}"));
+        return Ok(fs::read_to_string(local.trim())?);
     }
     let url = env::var("BOF3_UPDATE_URL").ok().filter(|u| !u.trim().is_empty()).unwrap_or_else(|| "https://api.github.com/repos/raulcorreia7/bof3-tools/releases".to_string());
-    let output = Command::new("curl")
+    let output = ProcessCommand::new("curl")
         .args(["-fsSL", "--max-time", "3", "-H", "Accept: application/vnd.github+json", "-H", "User-Agent: bof3-cli", &url])
         .output()
-        .map_err(|e| format!("network tool unavailable: {e}"))?;
+        .map_err(|e| crate::error::Error::Invalid(format!("network tool unavailable: {e}")))?;
     if !output.status.success() {
-        return Err("could not reach release endpoint".to_string());
+        return Err(crate::error::Error::Invalid("could not reach release endpoint".into()));
     }
-    String::from_utf8(output.stdout).map_err(|_| "release manifest was not valid UTF-8".to_string())
+    String::from_utf8(output.stdout).map_err(|_| crate::error::Error::Invalid("release manifest was not valid UTF-8".into()))
 }
 
-fn select_latest(manifest_json: &str, channel: Channel) -> Result<Option<(Semver, Option<String>)>, String> {
-    let entries: Vec<ReleaseEntry> = serde_json::from_str(manifest_json).map_err(|e| format!("parse release manifest: {e}"))?;
+fn select_latest(manifest_json: &str, channel: Channel) -> crate::error::Result<Option<(Semver, Option<String>)>> {
+    let entries: Vec<ReleaseEntry> = serde_json::from_str(manifest_json)?;
     let mut best: Option<(Semver, Option<String>)> = None;
     for entry in entries {
         let Some(ver) = Semver::parse(&entry.tag_name) else { continue };
@@ -248,7 +247,7 @@ fn select_latest(manifest_json: &str, channel: Channel) -> Result<Option<(Semver
     Ok(best)
 }
 
-pub fn check_for_updates(channel: Channel, force: bool, current_version: &str) -> UpdateCheckResult {
+pub fn check_for_updates(channel: Channel, force: bool, current_version: &str) -> CheckResult {
     let now = now_epoch();
     if !force && let Some(cached) = read_cache(channel, now) {
         return cached;
@@ -262,7 +261,7 @@ pub fn check_for_updates(channel: Channel, force: bool, current_version: &str) -
             };
             let current_parsed = Semver::parse(current_version);
             let available = current_parsed.is_some_and(|c| latest.cmp_version(&c).is_gt());
-            UpdateCheckResult {
+            CheckResult {
                 status: if available { "update_available".into() } else { "up_to_date".into() },
                 current_version: current_version.to_string(),
                 latest_version: Some(latest_str),
@@ -274,7 +273,7 @@ pub fn check_for_updates(channel: Channel, force: bool, current_version: &str) -
                 message: None,
             }
         }
-        Ok(None) => UpdateCheckResult {
+        Ok(None) => CheckResult {
             status: "up_to_date".into(),
             current_version: current_version.to_string(),
             latest_version: None,
@@ -285,7 +284,7 @@ pub fn check_for_updates(channel: Channel, force: bool, current_version: &str) -
             from_cache: false,
             message: Some("no matching releases found for channel".into()),
         },
-        Err(err) => UpdateCheckResult {
+        Err(err) => CheckResult {
             status: "offline".into(),
             current_version: current_version.to_string(),
             latest_version: None,
@@ -294,7 +293,7 @@ pub fn check_for_updates(channel: Channel, force: bool, current_version: &str) -
             release_url: None,
             checked_at_epoch: now,
             from_cache: false,
-            message: Some(err),
+            message: Some(err.to_string()),
         },
     };
     write_cache(&result);

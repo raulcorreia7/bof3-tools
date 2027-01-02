@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The software renderer: the GPU's polygon rules on the CPU, with a depth buffer.
 
 use crate::math::{self, barycentric};

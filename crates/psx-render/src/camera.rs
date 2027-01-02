@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Cameras: a view rotation and translation and a pinhole projection, the GTE's model
 //! (`screen = offset + H * (x, y) / z`, psx-spx "GTE Coordinate Calculation Commands").
 //!

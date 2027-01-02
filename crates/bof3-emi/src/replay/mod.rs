@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The VRAM a scene leaves behind: the game's archive loads replayed in order.
 //!
 //! The model holds the 1024×512 VRAM words, the 16 KB palette arena in RAM and its working copy,

@@ -1,37 +1,34 @@
 # Library crates
 
-Twenty crates in one unified workspace: seventeen libraries (including the `psx-*`, `emi`,
-`bof3player`, `bof3-studio-core`, `bof3-studio-schema`, `bof3-studio-wasm`, and
-`bof3-openbof-ffi` crates), two app crates (`cli/bof3` and `cli/bof3-player`), and the headless
-Axum Studio server and CLI (`cli/bof3-studio`).
+Thirteen crates in one unified workspace: eleven libraries (`bof3-emi`, `bof3-formats`, `bof3-assets`,
+`bof3-observe`, `bof3-catalog`, `bof3-ffi`, `bof3-openbof-ffi`, `bof3-studio-core`,
+`bof3-studio-schema`, `bof3-studio-wasm`, and `psx-render`) and two app crates (`cli/bof3` and
+`cli/bof3-studio`). The shared PlayStation format, disc, audio, and machine crates (`psx-formats`,
+`psx-cd`, `psx-audio`, `psx-machine`, `emi`, and `bof3player`) live in
+[`bof3-player`](https://github.com/raulcorreia7/bof3-player) and are pinned by git revision in
+`Cargo.toml`.
 
-| Crate | Path | What it is |
-| --- | --- | --- |
-| `psx-formats` | `crates/psx-formats` | PlayStation formats: SPU and XA ADPCM, VAB sound banks, SEP sequences, Mode 2 sectors, WAVE, VRAM uploads, CLUTs and TIM images. |
-| `psx-cd` | `crates/psx-cd` | PlayStation disc images: ISO9660, CD-XA and Mode 2 sectors, CUE sheets, extraction and patching. |
-| `psx-audio` | `crates/psx-audio` | PlayStation audio: SPU voice engine, XA and CD-DA playback, file sources and WAV/FLAC/Ogg export. |
-| `psx-machine` | `crates/psx-machine` | PlayStation machine that runs game code and records GPU and SPU activity. |
-| `emi` | `crates/emi` | EMI archive container: table of contents, entry extraction and type-8 cue records. |
-| `bof3player` | `crates/bof3player` | Audio and player library: soundbanks, sequences, XA and CD-DA through an SPU-accurate voice engine, plus bundled game names. |
-| `bof3-emi` | `crates/bof3-emi` | EMI container, game records and area formats, LZ77, cue tables. |
-| `bof3-formats` | `crates/bof3-formats` | One module per entry format (codec, open files, description), the registry and the coverage table. |
-| `bof3-assets` | `crates/bof3-assets` | The all-assets extractor: classify every file and EMI slot, write a tree. |
-| `bof3-observe` | `crates/bof3-observe` | Runs the disc on a route in `psx-machine` and records how the game draws each texture. |
-| `bof3-catalog` | `crates/bof3-catalog` | The editor's rules over bytes: the game catalog, the table record layouts, the edit store and the rebuild plan. |
-| `bof3-ffi` | `crates/bof3-ffi` | C11 ABI bindings (`cdylib`, `staticlib`, `rlib`) and [include/bof3_tools.h](../crates/bof3-ffi/include/bof3_tools.h): 64 `BOF3_API` symbols over the disc, EMI, format, catalog and asset decoders. |
-| `bof3-openbof-ffi` | `crates/bof3-openbof-ffi` | Thin Rust consumer over the coarse OpenBOF C11 ABI (`openbof/ffi.h`, `libopenbof_ffi.so`) and `engine_editor_*` ABI v1; `live-ffi` enables linking. |
-| `bof3-studio-core` | `crates/bof3-studio-core` | Headless Studio domain engine, `--data-dir` auto-discovery, non-destructive workspace, transport-agnostic API, and Axum HTTP/WebSocket (`B3FR`) router. |
-| `bof3-studio-schema` | `crates/bof3-studio-schema` | Shared `ts-rs` TypeScript schema types for the Studio HTTP and WebSocket API. |
-| `bof3-studio-wasm` | `crates/bof3-studio-wasm` | Pure-Rust `wasm32-unknown-unknown` browser modpack cookers (game data `.zip`, texture layers, BGR555 CLUT palettes, character packs, and pack mixing with legacy `.pk4` read support). |
-| `psx-render` | `crates/psx-render` | Draws field scenes with the GPU's texturing rules, offscreen through OpenGL ES (the `gles` feature) or in software ([ADR 0003](adr/0003-area-3d-rendering.md)). |
-| `bof3` | `cli/bof3` | The `bof3` command line; argument parsing and printing only (optional `--features openbof-ffi` adds `openbof-verify`). |
-| `bof3player-app` | `cli/bof3-player` | The headless `bof3player` CLI and `bof3player-tui` terminal audio browser over `bof3player`. |
-| `bof3-studio` | `cli/bof3-studio` | The `bof3-edit` headless Axum Studio server and asset CLI ([editor](editor.md)). |
+| Crate                | Path                        | What it is                                                                                                                                                                                          |
+| -------------------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bof3-emi`           | `crates/bof3-emi`           | EMI container, game records and area formats, LZ77, cue tables.                                                                                                                                     |
+| `bof3-formats`       | `crates/bof3-formats`       | One module per entry format (codec, open files, description), the registry and the coverage table.                                                                                                  |
+| `bof3-assets`        | `crates/bof3-assets`        | The all-assets extractor: classify every file and EMI slot, write a tree.                                                                                                                           |
+| `bof3-observe`       | `crates/bof3-observe`       | Runs the disc on a route in `psx-machine` and records how the game draws each texture.                                                                                                              |
+| `bof3-catalog`       | `crates/bof3-catalog`       | The editor's rules over bytes: the game catalog, the table record layouts, the edit store and the rebuild plan.                                                                                     |
+| `bof3-ffi`           | `crates/bof3-ffi`           | C11 ABI bindings (`cdylib`, `staticlib`, `rlib`) and [include/bof3_tools.h](../crates/bof3-ffi/include/bof3_tools.h): 64 `BOF3_API` symbols over the disc, EMI, format, catalog and asset decoders. |
+| `bof3-openbof-ffi`   | `crates/bof3-openbof-ffi`   | Thin Rust consumer over the coarse OpenBOF C11 ABI (`openbof/ffi.h`, `libopenbof_ffi.so`) and `engine_editor_*` ABI v1; `live-ffi` enables linking.                                                 |
+| `bof3-studio-core`   | `crates/bof3-studio-core`   | Headless Studio domain engine, `--data-dir` auto-discovery, non-destructive workspace, transport-agnostic API, and Axum HTTP/WebSocket (`B3FR`) router.                                             |
+| `bof3-studio-schema` | `crates/bof3-studio-schema` | Shared `ts-rs` TypeScript schema types for the Studio HTTP and WebSocket API.                                                                                                                       |
+| `bof3-studio-wasm`   | `crates/bof3-studio-wasm`   | Pure-Rust `wasm32-unknown-unknown` browser modpack cookers (game data `.zip`, texture layers, BGR555 CLUT palettes, character packs, and pack mixing with legacy `.pk4` read support).              |
+| `psx-render`         | `crates/psx-render`         | Draws field scenes with the GPU's texturing rules, offscreen through OpenGL ES (the `gles` feature) or in software ([ADR 0003](adr/0003-area-3d-rendering.md)).                                     |
+| `bof3`               | `cli/bof3`                  | The `bof3` command line; argument parsing and printing only (optional `--features openbof-ffi` adds `openbof-verify`).                                                                              |
+| `bof3-studio`        | `cli/bof3-studio`           | The `bof3-edit` headless Axum Studio server and asset CLI ([editor](editor.md)).                                                                                                                    |
 
 Every first-party crate is `LicenseRef-MITNC-1.0` (`publish = false`); `cargo deny check` keeps
 third-party dependencies permissive (`[licenses.private] ignore = true` skips first-party crates).
 The container layout is in the [EMI format](https://raulcorreia7.github.io/bof3-wiki/formats/emi/).
-The PlayStation formats inside the entries (VAB, SEP, VRAM, CLUT) are in `crates/psx-formats`.
+The PlayStation formats inside the entries (VAB, SEP, VRAM, CLUT) come from the `psx-formats`
+dependency in `bof3-player`.
 
 ## bof3-emi
 
@@ -62,7 +59,7 @@ depends on `bof3player` for the SPU envelope steps.
 ## bof3-observe
 
 The game's own draws as evidence for the texture joins. It is not a format and no format imports
-it. `run` boots the disc image in the workspace `psx-machine` crate, plays a `Route` (a TOML button script with RAM-write sweeps, `routes/*.toml`;
+it. `run` boots the disc image in the `psx-machine` dependency, plays a `Route` (a TOML button script with RAM-write sweeps, `routes/*.toml`;
 a step the game does not take boots the machine again), and joins the GPU log
 to the EMI entries: `sources` maps each `Setloc` to the file read and each 32×32 upload to the
 type-3 entry that holds it; `record` keeps an owner for every VRAM word and proves an entry's depth
@@ -93,14 +90,14 @@ The C11 ABI facade for non-Rust consumers (C/C++ native ports, scripting runtime
 C11/C++ header [`crates/bof3-ffi/include/bof3_tools.h`](../crates/bof3-ffi/include/bof3_tools.h)
 (`BOF3_ABI_VERSION` 1.0.0) exporting 64 `BOF3_API` symbols across six domains:
 
-| Domain | Count | Surface |
-| --- | --- | --- |
-| Versioning, errors and buffers | 6 | `bof3_abi_version`, `bof3_version_string`, `bof3_status_name`, `bof3_last_error_message`, `bof3_clear_last_error`, `bof3_free_bytes` |
-| Disc reader (`psx-cd`) | 6 | `bof3_disc_open`, `bof3_disc_close`, `bof3_disc_file_count`, `bof3_disc_file_info`, `bof3_disc_read_file`, `bof3_disc_read_file_at` |
-| EMI, compression and text (`bof3-emi`) | 16 | Open/close/query/pack EMI archives, `bof3_emi_manifest_json`, `bof3_lz77_{decode,encode}`, `bof3_lzss_{decode,encode}`, `bof3_text_{decode,encode}` |
-| Format registry and decoders (`bof3-formats`) | 22 | Format metadata/classifier, VRAM (`png`, `indexed_png`, `tim`, `words`), CLUT (`json`, `rgba`), area maps (`glb`, `obj`, `layout_json`), audio (`vab_decode_sf2`, `vab_decode_vag_wav`, `sep_decode_midi`), JSON tables (`message`, `game_tables`, `encounter`), sprites (`unpack`, `export_palettes_json`, `export_sheet`) |
-| Asset codecs and derived outputs (`bof3-assets`) | 6 | `bof3_asset_codec_run`, `bof3_asset_codec_list_json`, `bof3_asset_derive`, `bof3_derived_list_{free,count,get}` |
-| Game catalog (`bof3-catalog`) | 8 | `bof3_catalog_builder_{new,free,scan_archive,build}`, `bof3_catalog_from_disc`, `bof3_catalog_{free,entry_count,to_json}` |
+| Domain                                           | Count | Surface                                                                                                                                                                                                                                                                                                                     |
+| ------------------------------------------------ | ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Versioning, errors and buffers                   | 6     | `bof3_abi_version`, `bof3_version_string`, `bof3_status_name`, `bof3_last_error_message`, `bof3_clear_last_error`, `bof3_free_bytes`                                                                                                                                                                                        |
+| Disc reader (`psx-cd`)                           | 6     | `bof3_disc_open`, `bof3_disc_close`, `bof3_disc_file_count`, `bof3_disc_file_info`, `bof3_disc_read_file`, `bof3_disc_read_file_at`                                                                                                                                                                                         |
+| EMI, compression and text (`bof3-emi`)           | 16    | Open/close/query/pack EMI archives, `bof3_emi_manifest_json`, `bof3_lz77_{decode,encode}`, `bof3_lzss_{decode,encode}`, `bof3_text_{decode,encode}`                                                                                                                                                                         |
+| Format registry and decoders (`bof3-formats`)    | 22    | Format metadata/classifier, VRAM (`png`, `indexed_png`, `tim`, `words`), CLUT (`json`, `rgba`), area maps (`glb`, `obj`, `layout_json`), audio (`vab_decode_sf2`, `vab_decode_vag_wav`, `sep_decode_midi`), JSON tables (`message`, `game_tables`, `encounter`), sprites (`unpack`, `export_palettes_json`, `export_sheet`) |
+| Asset codecs and derived outputs (`bof3-assets`) | 6     | `bof3_asset_codec_run`, `bof3_asset_codec_list_json`, `bof3_asset_derive`, `bof3_derived_list_{free,count,get}`                                                                                                                                                                                                             |
+| Game catalog (`bof3-catalog`)                    | 8     | `bof3_catalog_builder_{new,free,scan_archive,build}`, `bof3_catalog_from_disc`, `bof3_catalog_{free,entry_count,to_json}`                                                                                                                                                                                                   |
 
 ABI invariants:
 

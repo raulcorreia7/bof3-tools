@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The files a format's decoder adds to the stored bytes of an asset.
 
 use bof3_formats::Format;

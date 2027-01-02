@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The base-stat records of the eight playable characters, in `ETC/START.EMI` entry 8.
 //!
 //! Each record is [`RECORD_BYTES`] long and begins with the character's name, [`NAME_BYTES`] bytes in the name encoding

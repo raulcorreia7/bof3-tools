@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! An animation: the step stream an actor plays and the frames it shows.
 //!
 //! Two formats hold animations, so this module is shared. Work `+0x50` points at one from either

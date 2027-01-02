@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The format registry: which format an EMI entry holds, and what is known about each format.
 //!
 //! Each format module owns one [`Description`] per format it reads: the name, the evidence, the
@@ -53,7 +54,7 @@ impl State {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Format {
     VramUpload,
-    ClutBlock,
+    Block,
     VabHeader,
     VabBody,
     SepPackage,
@@ -105,7 +106,7 @@ impl Selector {
 #[derive(Clone, Copy, Debug)]
 pub enum RoundTrip {
     /// The codec reads the entry alone; `Err` names the first difference.
-    Payload(fn(&Entry, &[u8]) -> Result<(), String>),
+    Payload(fn(&Entry, &[u8]) -> crate::error::Result<()>),
     /// The codec reads a header and its body together, so the archive-level check runs it.
     Bank,
     /// No decode and encode pair exists.
@@ -241,7 +242,7 @@ impl Format {
     /// Every format, in scoreboard order.
     pub const ALL: [Format; 21] = [
         Format::VramUpload,
-        Format::ClutBlock,
+        Format::Block,
         Format::VabHeader,
         Format::VabBody,
         Format::SepPackage,

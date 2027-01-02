@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The terrain draw over every retail map bundle: each drawn cell's walls take descriptor words that
 //! the table holds (the layout `Area_UploadCell` reads), and the descriptor fields the renderer reads
 //! are counted. An east wall with a `0` word draws black (grey level 0).
@@ -7,7 +8,7 @@ mod support;
 use std::collections::BTreeMap;
 use std::fs;
 
-use bof3_formats::map::MapBundle;
+use bof3_formats::map::Bundle;
 use bof3_formats::map::draw::{Face, quads};
 use bof3_formats::{Format, classify};
 
@@ -33,7 +34,7 @@ fn every_drawn_cell_names_its_tiles() {
             if classify(entry, payload) != Format::AreaMapBundle {
                 continue;
             }
-            let bundle = MapBundle::decode(payload).expect("a retail map bundle decodes");
+            let bundle = Bundle::decode(payload).expect("a retail map bundle decodes");
             *counts.entry("bundles").or_default() += 1;
             for quad in quads(&bundle) {
                 let face = match quad.face {

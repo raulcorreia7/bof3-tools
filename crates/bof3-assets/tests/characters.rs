@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The playable characters of `ETC/START.EMI` entry 8, both ways. The retail check reads the owner's disc and skips
 //! when no disc image is present (set `BOF3_DISC_IMAGE`).
 

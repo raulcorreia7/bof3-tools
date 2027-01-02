@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Offline conversion of catalog assets to deterministic, named pack entries.
 
 mod art;

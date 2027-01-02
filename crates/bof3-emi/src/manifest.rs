@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The `emi.json` manifest an extraction writes next to the payloads and a
 //! pack reads back (`wiki: formats/emi`).
 
@@ -9,7 +10,7 @@ use serde_json::Value;
 
 use crate::emi::{Entry, entry_name};
 use crate::error::{Error, Result};
-use crate::pack::PackEntry;
+use crate::pack::Entry as PackEntry;
 
 /// Manifest schema version written under `version`.
 const SCHEMA_VERSION: u32 = 1;
@@ -70,17 +71,17 @@ pub fn to_json(archive_version: u32, entries: &[Entry], typed: bool, labels: &[L
 
 /// The entries a manifest names, and its container version.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ParsedManifest {
+pub struct Parsed {
     /// The container's `archive_version`; `0` when the manifest has none.
     pub archive_version: u32,
     /// The named entries in manifest order. Rows without a non-empty `name` are metadata rows: the
     /// extractor writes them, and they are never packed.
-    pub entries: Vec<ManifestInput>,
+    pub entries: Vec<Input>,
 }
 
 /// One named entry of a manifest.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ManifestInput {
+pub struct Input {
     /// The file name, relative to the manifest's folder.
     pub name: String,
     /// The EMI entry type.
@@ -90,13 +91,13 @@ pub struct ManifestInput {
 }
 
 /// Reads manifest text: its named entries and `archive_version`.
-pub fn parse_manifest(bytes: &[u8]) -> Result<ParsedManifest> {
+pub fn parse(bytes: &[u8]) -> Result<Parsed> {
     let value: Value = serde_json::from_slice(bytes).map_err(|_| Error::InvalidArchive("invalid manifest JSON"))?;
     let rows = value.get("entries").and_then(Value::as_array).ok_or(Error::InvalidArchive("manifest entries must be an array"))?;
-    let entries: Vec<ManifestInput> = rows
+    let entries: Vec<Input> = rows
         .iter()
         .filter_map(|row| {
-            row.get("name").and_then(Value::as_str).filter(|name| !name.is_empty()).map(|name| ManifestInput {
+            row.get("name").and_then(Value::as_str).filter(|name| !name.is_empty()).map(|name| Input {
                 name: name.to_owned(),
                 file_type: json_number(row.get("type")),
                 ram_ptr: json_number(row.get("ram_ptr")),
@@ -106,7 +107,7 @@ pub fn parse_manifest(bytes: &[u8]) -> Result<ParsedManifest> {
     if entries.is_empty() {
         return Err(Error::InvalidArchive("manifest has no named entries"));
     }
-    Ok(ParsedManifest { archive_version: json_number(value.get("archive_version")), entries })
+    Ok(Parsed { archive_version: json_number(value.get("archive_version")), entries })
 }
 
 /// Loads a manifest's named entries and validates every one of them against
@@ -119,8 +120,8 @@ pub fn parse_manifest(bytes: &[u8]) -> Result<ParsedManifest> {
 /// A name is rejected when it is absolute, when it contains a parent-directory
 /// component, when it is missing or not a regular file, or when its resolved
 /// path leaves the canonical input folder (a symlink escape).
-pub fn manifest_entries(folder: impl AsRef<Path>, manifest_path: impl AsRef<Path>) -> Result<(Vec<PackEntry>, u32)> {
-    let manifest = parse_manifest(&fs::read(manifest_path.as_ref())?)?;
+pub fn entries(folder: impl AsRef<Path>, manifest_path: impl AsRef<Path>) -> Result<(Vec<PackEntry>, u32)> {
+    let manifest = parse(&fs::read(manifest_path.as_ref())?)?;
     let root = canonical_folder(folder.as_ref())?;
     let inputs = manifest.entries.iter().map(|entry| Ok(PackEntry { path: manifest_input_path(&root, &entry.name)?, file_type: entry.file_type, ram_ptr: entry.ram_ptr })).collect::<Result<_>>()?;
     Ok((inputs, manifest.archive_version))
@@ -129,9 +130,9 @@ pub fn manifest_entries(folder: impl AsRef<Path>, manifest_path: impl AsRef<Path
 /// The canonical input folder: the containment root every manifest name is
 /// compared against as path components.
 fn canonical_folder(folder: &Path) -> Result<PathBuf> {
-    let root = fs::canonicalize(folder).map_err(|error| Error::ManifestInput(format!("input folder {}: {error}", folder.display())))?;
+    let root = fs::canonicalize(folder).map_err(|error| Error::Input(format!("input folder {}: {error}", folder.display())))?;
     if !root.is_dir() {
-        return Err(Error::ManifestInput(format!("input folder {} is not a directory", folder.display())));
+        return Err(Error::Input(format!("input folder {} is not a directory", folder.display())));
     }
     Ok(root)
 }
@@ -143,20 +144,20 @@ fn manifest_input_path(root: &Path, name: &str) -> Result<PathBuf> {
         match component {
             Component::Normal(_) | Component::CurDir => {}
             Component::ParentDir => {
-                return Err(Error::ManifestInput(format!("manifest entry {name:?} has a parent-directory component")));
+                return Err(Error::Input(format!("manifest entry {name:?} has a parent-directory component")));
             }
             Component::RootDir | Component::Prefix(_) => {
-                return Err(Error::ManifestInput(format!("manifest entry {name:?} is not a relative path")));
+                return Err(Error::Input(format!("manifest entry {name:?} is not a relative path")));
             }
         }
     }
     let candidate = root.join(name);
-    let resolved = fs::canonicalize(&candidate).map_err(|error| Error::ManifestInput(format!("{}: {error}", candidate.display())))?;
+    let resolved = fs::canonicalize(&candidate).map_err(|error| Error::Input(format!("{}: {error}", candidate.display())))?;
     if !resolved.starts_with(root) {
-        return Err(Error::ManifestInput(format!("manifest entry {name:?} resolves outside the input folder: {}", resolved.display())));
+        return Err(Error::Input(format!("manifest entry {name:?} resolves outside the input folder: {}", resolved.display())));
     }
     if !fs::metadata(&resolved)?.is_file() {
-        return Err(Error::ManifestInput(format!("manifest entry {name:?} is not a regular file: {}", resolved.display())));
+        return Err(Error::Input(format!("manifest entry {name:?} is not a regular file: {}", resolved.display())));
     }
     Ok(resolved)
 }

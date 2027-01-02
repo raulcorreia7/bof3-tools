@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Extracts every game asset from the Breath of Fire III disc.
 //!
 //! [`extract::run`] reads the disc through `psx-cd`, classifies each file and

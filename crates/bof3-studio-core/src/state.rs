@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Explicit finite state machines for Studio workspace presets and background jobs.
 
 use serde::{Deserialize, Serialize};
@@ -124,7 +125,7 @@ impl WorkspaceStateMachine {
 /// Explicit lifecycle FSM for background Studio jobs.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub enum JobState {
+pub enum JobStatus {
     Queued,
     Running { progress_pct: u8 },
     Succeeded,
@@ -132,7 +133,7 @@ pub enum JobState {
     Cancelled,
 }
 
-impl JobState {
+impl JobStatus {
     pub const fn is_terminal(&self) -> bool {
         matches!(self, Self::Succeeded | Self::Failed { .. } | Self::Cancelled)
     }
@@ -160,9 +161,9 @@ impl JobState {
     }
 
     /// Validates and applies a state transition; returns an error on illegal jumps.
-    pub fn transition_to(&mut self, next: Self) -> Result<Self, String> {
+    pub fn transition_to(&mut self, next: Self) -> crate::Result<Self> {
         if !self.can_transition(&next) {
-            return Err(format!("illegal job transition: {:?} -> {:?}", self, next));
+            return Err(crate::Error::Invalid(format!("illegal job transition: {:?} -> {:?}", self, next)));
         }
         *self = next.clone();
         Ok(next)
@@ -191,21 +192,21 @@ mod tests {
 
     #[test]
     fn job_state_fsm_enforces_legal_transitions() {
-        let mut state = JobState::Queued;
-        assert!(state.transition_to(JobState::Succeeded).is_err());
-        assert!(state.transition_to(JobState::Running { progress_pct: 101 }).is_err());
+        let mut state = JobStatus::Queued;
+        assert!(state.transition_to(JobStatus::Succeeded).is_err());
+        assert!(state.transition_to(JobStatus::Running { progress_pct: 101 }).is_err());
 
-        assert!(state.transition_to(JobState::Running { progress_pct: 0 }).is_ok());
-        assert!(state.transition_to(JobState::Running { progress_pct: 50 }).is_ok());
+        assert!(state.transition_to(JobStatus::Running { progress_pct: 0 }).is_ok());
+        assert!(state.transition_to(JobStatus::Running { progress_pct: 50 }).is_ok());
         assert!(!state.is_terminal());
 
-        assert!(state.transition_to(JobState::Succeeded).is_ok());
+        assert!(state.transition_to(JobStatus::Succeeded).is_ok());
         assert!(state.is_terminal());
-        assert!(state.transition_to(JobState::Running { progress_pct: 10 }).is_err());
+        assert!(state.transition_to(JobStatus::Running { progress_pct: 10 }).is_err());
 
-        let mut cancelled = JobState::Queued;
-        assert!(cancelled.transition_to(JobState::Cancelled).is_ok());
+        let mut cancelled = JobStatus::Queued;
+        assert!(cancelled.transition_to(JobStatus::Cancelled).is_ok());
         assert!(cancelled.is_terminal());
-        assert!(cancelled.transition_to(JobState::Running { progress_pct: 0 }).is_err());
+        assert!(cancelled.transition_to(JobStatus::Running { progress_pct: 0 }).is_err());
     }
 }

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The table of asset codecs: for each type, how its stored bytes become an open form (export) and
 //! come back (import).
 //!
@@ -206,7 +207,7 @@ pub static CODECS: &[Codec] = &[
     },
     Codec {
         asset_type: "character-sprites",
-        export: Some(Op::new("export character-sprites needs the decoded character sprites", "json", |job| sprites::character_sprites(job.input))),
+        export: Some(Op::new("export character-sprites needs the decoded character sprites", "json", |job| sprites::palettes(job.input))),
         import: Some(
             Op::new("import character-sprites needs a JSON file from export character-sprites", "bin", |job| import::character_sprites(job.input, companion(job)))
                 .with_companion("--payload", "import character-sprites needs --payload, the decoded sprites it was exported from"),

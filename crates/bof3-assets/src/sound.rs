@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Sound through `bof3player`: every playable item rendered to WAV, FLAC or Ogg Vorbis.
 //!
 //! The `bof3player` catalog lists every playable item of the disc's sound archives. Music, samples
@@ -15,7 +16,7 @@ use std::thread;
 use bof3player::catalog::{Item, MediaType};
 use bof3player::discover::{self, SourceType};
 use bof3player::export::Tags;
-use bof3player::{Library, MemorySource, NoNaming, export};
+use bof3player::{Library, Memory, NoNaming, export};
 
 use crate::error::{Error, Result};
 use crate::report::Failure;
@@ -220,7 +221,7 @@ const RENDER_CHUNK: usize = 4096;
 /// the archive's own sound bank, for at most `seconds`. `path` is the archive's disc path (`BIN/...`)
 /// and `archive` its bytes, so an edited archive plays as edited.
 pub fn sequence_pcm(path: &str, archive: &[u8], sequence: u32, seconds: f64) -> Result<Pcm> {
-    let mut source = MemorySource::new();
+    let mut source = Memory::new();
     source.add(path, archive);
     let library = Library::open_with(source, &NoNaming).map_err(audio)?;
     let item = library

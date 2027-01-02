@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! SoundFont 2 back to a VAB bank: a synthetic bank, and every bank of the owner's disc.
 //!
 //! The ADPCM of a sample is lossy, so the first import is not the stored bank. The gate is the second round trip:

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Area terrain as Wavefront OBJ, read from a map bundle.
 //!
 //! The bundle is `AreaMapBundle` in `decomp/include/world/area.h`, the one C
@@ -23,7 +24,7 @@
 
 use std::fmt::Write;
 
-use super::{MapBundle, SELECTORS, TileRect};
+use super::{Bundle, SELECTORS, TileRect};
 use bof3_emi::replay::Vram;
 use bof3_emi::texture::scene::resolve;
 use bof3_emi::texture::terrain_descriptor;
@@ -85,11 +86,11 @@ pub struct Mesh {
 
 /// The terrain of a map bundle payload.
 pub fn mesh_from_payload(payload: &[u8]) -> Result<Mesh> {
-    Ok(mesh_of_bundle(&MapBundle::decode(payload)?))
+    Ok(mesh_of_bundle(&Bundle::decode(payload)?))
 }
 
 /// The terrain of a decoded map bundle.
-pub fn mesh_of_bundle(bundle: &MapBundle) -> Mesh {
+pub fn mesh_of_bundle(bundle: &Bundle) -> Mesh {
     let width = usize::from(bundle.width).max(1);
     let mut mesh =
         Mesh { columns: usize::from(bundle.width), rows: usize::from(bundle.height), heights: bundle.heights.as_ref().map(|table| table.iter().map(|&byte| byte as i8).collect()), ..Mesh::default() };
@@ -137,7 +138,7 @@ pub fn of_mesh(mesh: &Mesh, mtl_name: &str) -> Terrain {
 }
 
 /// Builds the OBJ and MTL text of a decoded map bundle.
-pub fn of_bundle(bundle: &MapBundle, mtl_name: &str) -> Terrain {
+pub fn of_bundle(bundle: &Bundle, mtl_name: &str) -> Terrain {
     of_mesh(&mesh_of_bundle(bundle), mtl_name)
 }
 
@@ -153,7 +154,7 @@ pub fn glb_of_mesh(mesh: &Mesh, name: &str) -> Option<Vec<u8>> {
 /// (`func_80155560`: `(word >> 16) & 0xF8`) over 255, the byte the GPU multiplies each texel by with
 /// `0x80` as neutral; a cell with no tile is white. The importer reads the mesh alone, so the colours
 /// and the nodes do not change what it writes.
-pub fn glb_of_bundle(bundle: &MapBundle, name: &str, nodes: &[gltf::Node]) -> Option<Vec<u8>> {
+pub fn glb_of_bundle(bundle: &Bundle, name: &str, nodes: &[gltf::Node]) -> Option<Vec<u8>> {
     let colours: Vec<[f32; 4]> = (0..bundle.cells.len())
         .flat_map(|cell| {
             let grey = descriptor(bundle, cell).map_or(1.0, |word| f32::from(((word >> GREY_SHIFT) & GREY_MASK) as u8) / 255.0);
@@ -165,7 +166,7 @@ pub fn glb_of_bundle(bundle: &MapBundle, name: &str, nodes: &[gltf::Node]) -> Op
 
 /// The `cells` node of a bundle's glTF: the byte code of every cell, row by row, as
 /// `Area_GetCellCode` (`exe/slus_004_22@0x80166CB0`) reads them.
-pub fn cells_node(bundle: &MapBundle) -> gltf::Node {
+pub fn cells_node(bundle: &Bundle) -> gltf::Node {
     let cells = bundle.cells.len();
     gltf::Node {
         name: "cells".into(),
@@ -199,7 +200,7 @@ fn glb_with(mesh: &Mesh, name: &str, colours: Option<&[[f32; 4]]>, nodes: &[gltf
 /// A cell with grid value `0` is empty and has the zero tile. Otherwise the grid value indexes the
 /// descriptor words. Mode `0` names a 16x16 block from the descriptor's low byte. Otherwise bit 11
 /// picks the rectangle table (index `descriptor & 0xFF`) or the quad table (index `descriptor & 0x7FF`).
-fn tile(bundle: &MapBundle, cell: usize) -> (usize, [[u8; 2]; 4]) {
+fn tile(bundle: &Bundle, cell: usize) -> (usize, [[u8; 2]; 4]) {
     match descriptor(bundle, cell) {
         Some(descriptor) => tile_of(bundle, descriptor),
         None => (0, [[0; 2]; 4]),
@@ -208,7 +209,7 @@ fn tile(bundle: &MapBundle, cell: usize) -> (usize, [[u8; 2]; 4]) {
 
 /// The page selector and the four texture-coordinate corners of a descriptor word, in corner
 /// order (`func_80155560`).
-pub(super) fn tile_of(bundle: &MapBundle, descriptor: u32) -> (usize, [[u8; 2]; 4]) {
+pub(super) fn tile_of(bundle: &Bundle, descriptor: u32) -> (usize, [[u8; 2]; 4]) {
     let selector = ((descriptor >> SELECTOR_SHIFT) & 3) as usize;
     let mode = (descriptor >> MODE_SHIFT) & 0xf;
     let uvs = if mode == 0 {
@@ -226,7 +227,7 @@ pub(super) fn tile_of(bundle: &MapBundle, descriptor: u32) -> (usize, [[u8; 2]; 
 
 /// The tile descriptor of a cell: `None` for an empty cell (grid value `0`) or a grid value past the
 /// descriptor table.
-pub(super) fn descriptor(bundle: &MapBundle, cell: usize) -> Option<u32> {
+pub(super) fn descriptor(bundle: &Bundle, cell: usize) -> Option<u32> {
     let value = usize::from(bundle.grid.get(cell).copied().unwrap_or(0));
     bundle.records.get(value).filter(|_| value != 0).copied()
 }
@@ -291,12 +292,12 @@ impl TopDown {
     /// The view as an RGBA PNG.
     pub fn png(&self) -> Vec<u8> {
         let bytes: Vec<u8> = self.rgba().into_iter().flatten().collect();
-        png::rgba_png(self.width as u32, self.height as u32, &bytes)
+        png::rgba(self.width as u32, self.height as u32, &bytes)
     }
 }
 
 /// The bundle seen from above, its texels read from `vram`.
-pub fn top_down(bundle: &MapBundle, vram: &Vram) -> TopDown {
+pub fn top_down(bundle: &Bundle, vram: &Vram) -> TopDown {
     let (columns, rows) = (usize::from(bundle.width), usize::from(bundle.height));
     let width = columns * CELL_PIXELS;
     let mut view = TopDown { width, height: rows * CELL_PIXELS, words: vec![None; width * rows * CELL_PIXELS], textured: 0, unwritten: 0 };
@@ -340,7 +341,7 @@ fn texel_at(corners: [[u8; 2]; 4], x: usize, y: usize) -> [u8; 2] {
 /// tiles, objects or height table, so those sections come from `payload`. A corner that the mesh moves
 /// in `x` or `z` is an error.
 pub fn import(mesh: &[u8], payload: &[u8]) -> Result<Vec<u8>> {
-    let mut bundle = MapBundle::decode(payload)?;
+    let mut bundle = Bundle::decode(payload)?;
     let positions = if mesh.starts_with(b"glTF") { gltf::read_positions(mesh).map_err(Error::Import)? } else { obj_positions(mesh)? };
     let corners = 4 * bundle.cells.len();
     if positions.len() != corners {
@@ -389,14 +390,14 @@ mod top_down_tests {
     use super::*;
     use crate::map::Cell;
 
-    fn bundle(descriptor: u32) -> MapBundle {
-        MapBundle { width: 2, height: 1, cells: vec![Cell { heights: [0; 4] }; 2], codes: vec![0; 4], grid: vec![1, 0], records: vec![0, descriptor], ..MapBundle::default() }
+    fn bundle(descriptor: u32) -> Bundle {
+        Bundle { width: 2, height: 1, cells: vec![Cell { heights: [0; 4] }; 2], codes: vec![0; 4], grid: vec![1, 0], records: vec![0, descriptor], ..Bundle::default() }
     }
 
     #[test]
     fn a_coloured_glb_with_nodes_imports_back_to_the_same_bytes() {
         let payload = bundle(0x0060_0000).encode();
-        let bundle = MapBundle::decode(&payload).unwrap();
+        let bundle = Bundle::decode(&payload).unwrap();
         let actor = gltf::Node { name: "actor 0".into(), translation: Some([0.5, 0.0, 0.5]), ..gltf::Node::default() };
         let group = gltf::Node { name: "actors".into(), children: vec![actor], ..gltf::Node::default() };
         let glb = glb_of_bundle(&bundle, "map", &[cells_node(&bundle), group]).expect("a glb");

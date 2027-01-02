@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The crate's one error type.
 
 use core::fmt;
@@ -46,7 +47,7 @@ pub enum Error {
     /// entry that is missing or not a regular file, or a name whose resolved
     /// path leaves the input folder. The message names the entry and the file.
     #[cfg(feature = "std")]
-    ManifestInput(String),
+    Input(String),
     /// A game text cannot be encoded: a character or tag the encoding does not have, or an operand that does not fit.
     #[cfg(feature = "std")]
     Text(String),
@@ -83,7 +84,7 @@ impl fmt::Display for Error {
                 write!(f, "distance {distance} needs {produced} produced bytes")
             }
             #[cfg(feature = "std")]
-            Self::ManifestInput(message) => write!(f, "{message}"),
+            Self::Input(message) => write!(f, "{message}"),
             #[cfg(feature = "std")]
             Self::Text(message) => write!(f, "{message}"),
             #[cfg(feature = "std")]

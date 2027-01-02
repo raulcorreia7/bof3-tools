@@ -1,8 +1,8 @@
 # bof3-tools
 
-> Disc, archive, asset, audio player, and editor tools for the US PlayStation release of *Breath of Fire III* (`SLUS-00422`), organized as a 20-crate Cargo workspace (edition 2024, MSRV 1.100, `LicenseRef-MITNC-1.0`). Audience: developers, modders, and coding agents working in this repository.
+> Disc, archive, asset, and editor tools for the US PlayStation release of *Breath of Fire III* (`SLUS-00422`), organized as a 13-crate Cargo workspace (edition 2024, MSRV 1.100, `LicenseRef-MITNC-1.0`) consuming PlayStation format, disc, audio, and machine crates from `bof3-player`. Audience: developers, modders, and coding agents working in this repository.
 
-No game data, disc images, extracted assets, or game text are included; retail tests skip unless `BOF3_DISC_DIR` and `BOF3_DISC_IMAGE` are set (`make check-retail` fails on skips). Default `bof3` builds stay C++-free; `bof3 openbof-verify` and `bof3-openbof-ffi` live parity tests require `--features openbof-ffi` or `--features live-ffi` plus an external `libopenbof_ffi` library. `dprint.json` is not used here; Rust formatting uses `rustfmt.toml`.
+No game data, disc images, extracted assets, or game text are included; retail tests skip unless `BOF3_DISC_DIR` and `BOF3_DISC_IMAGE` are set (`make check-retail` fails on skips). Default `bof3` builds stay C++-free; `bof3 openbof-verify` and `bof3-openbof-ffi` live parity tests require `--features openbof-ffi` or `--features live-ffi` plus an external `libopenbof_ffi` library. Formatting uses `rustfmt.toml` and `dprint.json`.
 
 ## Start here
 
@@ -17,7 +17,7 @@ No game data, disc images, extracted assets, or game text are included; retail t
 - [docs/assets.md](docs/assets.md): Extracted asset tree, raw vs modern modes, `assets.jsonl`, text output, Psy-Q files, and round-trip coverage.
 - [docs/cook.md](docs/cook.md): Offline `bof3_assets::cook` library formats (`image.idx`, `image.tex`, `placement.json`, `sprite.json`); no CLI subcommand exists yet.
 - [docs/editor.md](docs/editor.md): `bof3-edit` headless Axum Studio server and CLI pipeline, game catalog rules, per-format coverage, and observed draw routes.
-- [docs/crates.md](docs/crates.md): All 20 workspace crates, the 64-symbol `bof3-ffi` C11 ABI, and `bof3-openbof-ffi`.
+- [docs/crates.md](docs/crates.md): All 13 workspace crates, the 64-symbol `bof3-ffi` C11 ABI, and `bof3-openbof-ffi`.
 - [docs/build.md](docs/build.md): Host requirements, Linux packages, build targets, optional FFI discovery, `just` recipes, and Make checks.
 - [docs/ci.md](docs/ci.md): CI runner policy, labeled PR trigger rules, and multi-platform release targets.
 
@@ -31,17 +31,14 @@ No game data, disc images, extracted assets, or game text are included; retail t
 
 ## Key source entry points
 
-- [Cargo.toml](Cargo.toml): Workspace member list (20 crates), workspace lints, and dev/test-disc profiles.
+- [Cargo.toml](Cargo.toml): Workspace member list (13 crates), workspace lints, git pins for `bof3-player`, and dev/test-disc profiles.
 - [cli/bof3/src/main.rs](cli/bof3/src/main.rs): `bof3` CLI entry point and feature-gated subcommands.
-- [cli/bof3-player/Cargo.toml](cli/bof3-player/Cargo.toml): Audio app binaries (`bof3player`, `bof3player-tui`).
 - [cli/bof3-studio/src/main.rs](cli/bof3-studio/src/main.rs): `bof3-edit` headless Axum Studio server and CLI entry point.
 - [crates/bof3-assets/src/cook/mod.rs](crates/bof3-assets/src/cook/mod.rs): Offline cooker entry points (`upload`, `indexed`, `sprites`).
 - [crates/bof3-openbof-ffi/README.md](crates/bof3-openbof-ffi/README.md): Optional external C11 ABI consumer and differential parity suite.
 
 ## Optional
 
-- [crates/psx-machine/README.md](crates/psx-machine/README.md): Headless PlayStation machine internals and `ps1-tests` rasterizer evidence.
-- [data/README.md](data/README.md): Provenance and editing rules for `data/bof3-names.json`.
 - [justfile](justfile): Daily workspace recipes (`just check`, `just dev`, `just clippy`, `just deny`, `just layers`, `just test`).
 - [Makefile](Makefile): Make front door (`make build`, `make build-ffi`, `make check`, `make check-retail`).
 - [CHANGELOG.md](CHANGELOG.md): Release notes matched against `v[0-9]*` tags by `.github/workflows/release.yml`.

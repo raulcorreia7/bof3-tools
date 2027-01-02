@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The EMI container and the game formats stored in it.
 //!
 //! The container table and the type-8 cue records come from the `emi` crate, which reads them
@@ -44,7 +45,7 @@ pub mod pack;
 pub mod record;
 #[cfg(feature = "std")]
 pub mod replay;
-#[cfg(feature = "std")]
+pub mod stored_zip;
 #[cfg(feature = "std")]
 pub mod text;
 #[cfg(feature = "std")]
@@ -57,7 +58,3 @@ pub use crate::emi::{Archive, Entry, TYPE_CUE, TYPE_LZ77, TYPE_SEP, TYPE_VAB_BOD
 pub use crate::emi::{archives_under, ensure_parent, entry_name, files_under, read_entry, type_extension, upload};
 pub use ::emi::Error as ContainerError;
 pub use error::{Error, Result};
-#[cfg(feature = "std")]
-pub use manifest::{ManifestInput, ParsedManifest, manifest_entries, parse_manifest};
-#[cfg(feature = "std")]
-pub use pack::{PackEntry, PackFolderOptions, PackReport, Payload, glob_match, guess_type, pack, pack_folder, pack_manifest, pack_manifest_from, pack_payloads};

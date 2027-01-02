@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The shared resource table (`0x8001A000`): references the text refers to
 //! (`wiki: data/text#references`).
 
@@ -34,11 +35,11 @@ pub fn offsets(payload: &[u8]) -> crate::Result<[usize; 2]> {
     Ok([first, second])
 }
 
-fn round_trip(_: &bof3_emi::Entry, payload: &[u8]) -> Result<(), String> {
-    let [first, second] = offsets(payload).map_err(|error| error.to_string())?;
+fn round_trip(_: &bof3_emi::Entry, payload: &[u8]) -> crate::error::Result<()> {
+    let [first, second] = offsets(payload).map_err(|error| crate::error::Error::RoundTrip(error.to_string()))?;
     let mut encoded = payload[..first].to_vec();
     for section in [&payload[first..second], &payload[second..]] {
-        encoded.extend(crate::text::offsets::rebuild(section, crate::text::tokens::Form::Message).map_err(|error| error.to_string())?);
+        encoded.extend(crate::text::offsets::rebuild(section, crate::text::tokens::Form::Message).map_err(|error| crate::error::Error::RoundTrip(error.to_string()))?);
     }
     crate::identity::difference(&encoded, payload)
 }

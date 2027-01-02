@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! `assets.jsonl` and the by-type summary.
 
 use std::collections::BTreeMap;
@@ -114,7 +115,7 @@ pub enum Failure {
     /// One entry of an archive.
     Entry { source: String, slot: usize, error: Error },
     /// The game tables of `ETC/GAME.EMI` entry 0.
-    GameTables { source: String, error: bof3_formats::Error },
+    Tables { source: String, error: bof3_formats::Error },
     /// The sound library did not open.
     SoundLibrary(Error),
     /// One sound item that did not render.
@@ -126,7 +127,7 @@ impl fmt::Display for Failure {
         match self {
             Self::Payload { source, error } => write!(f, "{source}: {error}"),
             Self::Entry { source, slot, error } => write!(f, "{source}#{slot}: {error}"),
-            Self::GameTables { source, error } => write!(f, "{source} entry 0 tables: {error}"),
+            Self::Tables { source, error } => write!(f, "{source} entry 0 tables: {error}"),
             Self::SoundLibrary(error) => write!(f, "sound: {error}"),
             Self::SoundItem { id, error } => write!(f, "{id}: {error}"),
         }

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! What the executable and an area's program say about the area's field, beside its own entries: the
 //! setup stream that places the actors ([`setup`]), the encounter zones and the facing steps.
 //!

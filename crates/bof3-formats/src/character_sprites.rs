@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The character sprites stored as a type-1 LZ77 blob (`wiki: formats/character#container`); the
 //! raw type-0 form is a row of the `sprite` module.
 

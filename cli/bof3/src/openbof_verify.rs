@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Differential verification subcommand backed by the live C++23 `openbof_ffi` library.
 
 use std::fmt::Display;
@@ -12,7 +12,6 @@ use bof3_openbof_ffi::{
 };
 use clap::Subcommand;
 use psx_formats::adpcm::{BLOCK_BYTES as ADPCM_BLOCK_BYTES, BLOCK_SAMPLES as ADPCM_BLOCK_SAMPLES, State as AdpcmState, decode_block as adpcm_decode_block};
-use psx_formats::gfx::clut::word_to_view;
 use psx_formats::gfx::tim::{File as TimFile, Mode as TimMode};
 use psx_formats::vab::Bank as VabBank;
 
@@ -47,7 +46,7 @@ pub(crate) enum Command {
     },
 }
 
-pub(crate) fn run(command: Command) -> Result<i32, String> {
+pub(crate) fn run(command: Command) -> crate::error::Result<i32> {
     match command {
         Command::Memcard { card } => verify_memcard(&card),
         Command::Emi { file } => verify_emi(&file),
@@ -56,8 +55,8 @@ pub(crate) fn run(command: Command) -> Result<i32, String> {
     }
 }
 
-fn read_bytes(path: &Path) -> Result<Vec<u8>, String> {
-    fs::read(path).map_err(|e| format!("{}: {e}", path.display()))
+fn read_bytes(path: &Path) -> crate::error::Result<Vec<u8>> {
+    fs::read(path).map_err(|e| crate::error::Error::Invalid(format!("{}: {e}", path.display())))
 }
 
 fn check_eq<T: PartialEq + Display>(mismatches: &mut Vec<String>, field: &str, rs: T, cpp: T) {
@@ -83,10 +82,10 @@ fn verify_abi(abi: u32, mismatches: &mut Vec<String>) {
     check_eq(mismatches, "abi_version", ABI_VERSION, abi);
 }
 
-fn verify_memcard(path: &Path) -> Result<i32, String> {
+fn verify_memcard(path: &Path) -> crate::error::Result<i32> {
     let card = read_bytes(path)?;
     let abi = abi_version();
-    let valid = memcard_validate(&card).map_err(|status| format!("{}: openbof_memcard_validate failed: {status:?}", path.display()))?;
+    let valid = memcard_validate(&card).map_err(|status| crate::error::Error::Invalid(format!("{}: openbof_memcard_validate failed: {status:?}", path.display())))?;
 
     println!("memcard: {}", path.display());
     println!("abi_version: {abi}");
@@ -102,7 +101,7 @@ fn verify_memcard(path: &Path) -> Result<i32, String> {
 
     let mut occupied = Vec::new();
     for slot in 1..=MEMCARD_SLOT_COUNT {
-        let info = memcard_read_slot(&card, slot, None).map_err(|status| format!("{}: openbof_memcard_read_slot({slot}) failed: {status:?}", path.display()))?;
+        let info = memcard_read_slot(&card, slot, None).map_err(|status| crate::error::Error::Invalid(format!("{}: openbof_memcard_read_slot({slot}) failed: {status:?}", path.display())))?;
         if info.occupied != 0 {
             occupied.push((slot, info));
         }
@@ -115,24 +114,24 @@ fn verify_memcard(path: &Path) -> Result<i32, String> {
     Ok(EXIT_OK)
 }
 
-fn verify_emi(path: &Path) -> Result<i32, String> {
+fn verify_emi(path: &Path) -> crate::error::Result<i32> {
     let bytes = read_bytes(path)?;
     let abi = abi_version();
-    let emi_rs = EmiArchive::parse(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
-    let emi_cpp = emi_inspect(&bytes).map_err(|status| format!("{}: openbof_emi_inspect failed: {status:?}", path.display()))?;
+    let emi_rs = EmiArchive::parse(&bytes).map_err(|e| crate::error::Error::Invalid(format!("{}: {e}", path.display())))?;
+    let emi_cpp = emi_inspect(&bytes).map_err(|status| crate::error::Error::Invalid(format!("{}: openbof_emi_inspect failed: {status:?}", path.display())))?;
 
     let mut mismatches = Vec::new();
     verify_abi(abi, &mut mismatches);
     check_eq(&mut mismatches, "version", emi_rs.version(), emi_cpp.version);
     check_eq(&mut mismatches, "entry_count", emi_rs.entries().len(), emi_cpp.entry_count as usize);
     check_eq(&mut mismatches, "sector_size", EMI_SECTOR_SIZE, u64::from(emi_cpp.sector_size));
-    let rs_magic = core::str::from_utf8(EMI_MAGIC).map_err(|e| format!("invalid EMI_MAGIC constant: {e}"))?;
+    let rs_magic = core::str::from_utf8(EMI_MAGIC)?;
     check_eq(&mut mismatches, "magic", rs_magic, &emi_cpp.magic_str());
 
     let shared_count = emi_rs.entries().len().min(emi_cpp.entry_count as usize);
     for (idx, e_rs) in emi_rs.entries().iter().take(shared_count).enumerate() {
-        let index_u32 = u32::try_from(idx).map_err(|_| format!("entry index overflows u32: {idx}"))?;
-        let e_cpp = emi_entry_info(&bytes, index_u32).map_err(|status| format!("{}: openbof_emi_entry_info({idx}) failed: {status:?}", path.display()))?;
+        let index_u32 = u32::try_from(idx).map_err(|_| crate::error::Error::Invalid(format!("entry index overflows u32: {idx}")))?;
+        let e_cpp = emi_entry_info(&bytes, index_u32).map_err(|status| crate::error::Error::Invalid(format!("{}: openbof_emi_entry_info({idx}) failed: {status:?}", path.display())))?;
         check_eq(&mut mismatches, &format!("entry[{idx}].offset"), e_rs.offset, e_cpp.offset);
         check_eq(&mut mismatches, &format!("entry[{idx}].size"), e_rs.size, e_cpp.size);
         check_eq(&mut mismatches, &format!("entry[{idx}].ram_ptr"), e_rs.ram_ptr, e_cpp.ram_ptr);
@@ -145,9 +144,9 @@ fn verify_emi(path: &Path) -> Result<i32, String> {
             check_eq(&mut mismatches, &format!("entry[{idx}].table_unknown"), raw_unknown, e_cpp.table_unknown);
         }
 
-        let payload_rs = emi_rs.payload(&bytes, idx).map_err(|e| format!("{}: entry {idx} payload: {e}", path.display()))?;
+        let payload_rs = emi_rs.payload(&bytes, idx).map_err(|e| crate::error::Error::Invalid(format!("{}: entry {idx} payload: {e}", path.display())))?;
         check_eq(&mut mismatches, &format!("entry[{idx}].payload_len"), payload_rs.len(), e_cpp.size as usize);
-        let payload_cpp = emi_extract_entry(&bytes, index_u32).map_err(|status| format!("{}: openbof_emi_extract_entry({idx}) failed: {status:?}", path.display()))?;
+        let payload_cpp = emi_extract_entry(&bytes, index_u32).map_err(|status| crate::error::Error::Invalid(format!("{}: openbof_emi_extract_entry({idx}) failed: {status:?}", path.display())))?;
         check_eq(&mut mismatches, &format!("entry[{idx}].payload_cpp_len"), payload_rs.len(), payload_cpp.len());
         if payload_rs != payload_cpp.as_slice() {
             let first_diff = payload_rs.iter().zip(payload_cpp.iter()).position(|(a, b)| a != b).unwrap_or_else(|| payload_rs.len().min(payload_cpp.len()));
@@ -164,11 +163,11 @@ fn verify_emi(path: &Path) -> Result<i32, String> {
     Ok(finish_check(&mismatches))
 }
 
-fn verify_tim(path: &Path) -> Result<i32, String> {
+fn verify_tim(path: &Path) -> crate::error::Result<i32> {
     let bytes = read_bytes(path)?;
     let abi = abi_version();
-    let tim_rs = TimFile::read(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
-    let tim_cpp = tim_inspect(&bytes).map_err(|status| format!("{}: openbof_tim_inspect failed: {status:?}", path.display()))?;
+    let tim_rs = TimFile::read(&bytes).map_err(|e| crate::error::Error::Invalid(format!("{}: {e}", path.display())))?;
+    let tim_cpp = tim_inspect(&bytes).map_err(|status| crate::error::Error::Invalid(format!("{}: openbof_tim_inspect failed: {status:?}", path.display())))?;
 
     let mut mismatches = Vec::new();
     verify_abi(abi, &mut mismatches);
@@ -201,8 +200,8 @@ fn verify_tim(path: &Path) -> Result<i32, String> {
     check_eq(&mut mismatches, "pixel_width", rs_pixel_width, tim_cpp.pixel_width);
     check_eq(&mut mismatches, "pixel_height", u32::from(tim_rs.image.height), tim_cpp.pixel_height);
 
-    let (cpp_w, cpp_h, cpp_rgba) = tim_decode_rgba8(&bytes, 0).map_err(|status| format!("{}: openbof_tim_decode_rgba8 failed: {status:?}", path.display()))?;
-    let (rs_w, rs_h, rs_rgba) = decode_tim_rgba8_rust(&tim_rs, 0);
+    let (cpp_w, cpp_h, cpp_rgba) = tim_decode_rgba8(&bytes, 0).map_err(|status| crate::error::Error::Invalid(format!("{}: openbof_tim_decode_rgba8 failed: {status:?}", path.display())))?;
+    let (rs_w, rs_h, rs_rgba) = tim_rs.decode_rgba8(0);
     check_eq(&mut mismatches, "decoded_width", rs_w, cpp_w);
     check_eq(&mut mismatches, "decoded_height", rs_h, cpp_h);
     if rs_rgba != cpp_rgba {
@@ -217,37 +216,6 @@ fn verify_tim(path: &Path) -> Result<i32, String> {
     println!("pixels: {}x{}", tim_cpp.pixel_width, tim_cpp.pixel_height);
     println!("rgba_bytes: {}", cpp_rgba.len());
     Ok(finish_check(&mismatches))
-}
-
-fn decode_tim_rgba8_rust(tim: &TimFile, clut_row: usize) -> (u32, u32, Vec<u8>) {
-    let height = u32::from(tim.image.height);
-    let (width, rgba) = match tim.mode {
-        TimMode::Four | TimMode::Eight => {
-            let bits = if tim.mode == TimMode::Four { 4 } else { 8 };
-            let pixels_per_word = 16 / bits;
-            let mask = (1u16 << bits) - 1;
-            let clut = tim.clut.as_ref().expect("indexed TIM has CLUT");
-            let row_start = clut_row * usize::from(clut.width);
-            let width = u32::from(tim.image.width) * pixels_per_word as u32;
-            let mut out = Vec::with_capacity((width * height * 4) as usize);
-            for &word in &tim.image.words {
-                for lane in 0..pixels_per_word {
-                    let idx = usize::from((word >> (lane * bits)) & mask);
-                    out.extend_from_slice(&word_to_view(clut.words[row_start + idx]));
-                }
-            }
-            (width, out)
-        }
-        TimMode::Fifteen => {
-            let width = u32::from(tim.image.width);
-            let mut out = Vec::with_capacity((width * height * 4) as usize);
-            for &word in &tim.image.words {
-                out.extend_from_slice(&word_to_view(word));
-            }
-            (width, out)
-        }
-    };
-    (width, height, rgba)
 }
 
 fn decode_vab_sample_pcm16_rust(vb: &[u8], offset: u64, size: u32) -> Vec<i16> {
@@ -266,12 +234,12 @@ fn decode_vab_sample_pcm16_rust(vb: &[u8], offset: u64, size: u32) -> Vec<i16> {
     pcm
 }
 
-fn verify_vab(vh_path: &Path, vb_path: &Path) -> Result<i32, String> {
+fn verify_vab(vh_path: &Path, vb_path: &Path) -> crate::error::Result<i32> {
     let vh_bytes = read_bytes(vh_path)?;
     let vb_bytes = read_bytes(vb_path)?;
     let abi = abi_version();
-    let bank_rs = VabBank::parse(&vh_bytes, &vb_bytes).map_err(|e| format!("{}, {}: {e}", vh_path.display(), vb_path.display()))?;
-    let vab_cpp = vab_inspect(&vh_bytes, &vb_bytes).map_err(|status| format!("{}, {}: openbof_vab_inspect failed: {status:?}", vh_path.display(), vb_path.display()))?;
+    let bank_rs = VabBank::parse(&vh_bytes, &vb_bytes).map_err(|e| crate::error::Error::Invalid(format!("{}, {}: {e}", vh_path.display(), vb_path.display())))?;
+    let vab_cpp = vab_inspect(&vh_bytes, &vb_bytes).map_err(|status| crate::error::Error::Invalid(format!("{}, {}: openbof_vab_inspect failed: {status:?}", vh_path.display(), vb_path.display())))?;
 
     let mut mismatches = Vec::new();
     verify_abi(abi, &mut mismatches);
@@ -293,12 +261,12 @@ fn verify_vab(vh_path: &Path, vb_path: &Path) -> Result<i32, String> {
     for sample_index in 1..=shared_samples {
         let vag = &bank_rs.vags[sample_index as usize];
         let (cpp_offset, cpp_size) = vab_sample_info(&vh_bytes, &vb_bytes, sample_index)
-            .map_err(|status| format!("{}, {}: openbof_vab_sample_info({sample_index}) failed: {status:?}", vh_path.display(), vb_path.display()))?;
+            .map_err(|status| crate::error::Error::Invalid(format!("{}, {}: openbof_vab_sample_info({sample_index}) failed: {status:?}", vh_path.display(), vb_path.display())))?;
         check_eq(&mut mismatches, &format!("sample[{sample_index}].offset"), u64::from(vag.offset), cpp_offset);
         check_eq(&mut mismatches, &format!("sample[{sample_index}].size"), vag.size, cpp_size);
 
         let cpp_pcm = vab_decode_sample_pcm16(&vh_bytes, &vb_bytes, sample_index)
-            .map_err(|status| format!("{}, {}: openbof_vab_decode_sample_pcm16({sample_index}) failed: {status:?}", vh_path.display(), vb_path.display()))?;
+            .map_err(|status| crate::error::Error::Invalid(format!("{}, {}: openbof_vab_decode_sample_pcm16({sample_index}) failed: {status:?}", vh_path.display(), vb_path.display())))?;
         let rs_pcm = decode_vab_sample_pcm16_rust(&vb_bytes, u64::from(vag.offset), vag.size);
         total_pcm_samples += cpp_pcm.len();
         check_eq(&mut mismatches, &format!("sample[{sample_index}].pcm_len"), rs_pcm.len(), cpp_pcm.len());

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! A message as the message window lays it out: pages, glyph positions, colours, the runtime text a code
 //! reads, the choice panel and the events the step machine runs.
 //!

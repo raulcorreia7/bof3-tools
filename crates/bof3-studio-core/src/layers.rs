@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Non-destructive USD-style layered composition over a content-addressed SHA-256 `Workspace`.
 //!
 //! The imported retail disc index in `Workspace` remains read-only; all edits live inside named
@@ -14,7 +15,7 @@ use crate::workspace::{AssetRecord, WORKSPACE_SCHEMA, Workspace};
 
 /// Immutable metadata pointing to a content-addressed blob in `Workspace`.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-pub struct LayerAsset {
+pub struct Asset {
     pub path: String,
     pub kind: String,
     pub sha256: String,
@@ -23,7 +24,7 @@ pub struct LayerAsset {
     pub meta: BTreeMap<String, String>,
 }
 
-impl From<&AssetRecord> for LayerAsset {
+impl From<&AssetRecord> for Asset {
     fn from(rec: &AssetRecord) -> Self {
         Self { path: rec.path.clone(), kind: rec.kind.clone(), sha256: rec.sha256.clone(), bytes: rec.bytes, meta: rec.meta.clone() }
     }
@@ -32,8 +33,8 @@ impl From<&AssetRecord> for LayerAsset {
 /// One non-destructive operation recorded inside an overlay layer.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
-pub enum LayerOp {
-    Upsert(LayerAsset),
+pub enum Op {
+    Upsert(Asset),
     Delete,
 }
 
@@ -44,7 +45,7 @@ pub struct OverlayLayer {
     pub name: String,
     pub enabled: bool,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub ops: BTreeMap<String, LayerOp>,
+    pub ops: BTreeMap<String, Op>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub structured_docs: BTreeMap<String, String>,
 }
@@ -59,13 +60,13 @@ impl OverlayLayer {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ResolvedAsset {
     pub source_layer: String,
-    pub asset: LayerAsset,
+    pub asset: Asset,
 }
 
 /// Classification of an effective override compared against the read-only base.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub enum LayerDiffKind {
+pub enum DiffKind {
     Added,
     Modified,
     Deleted,
@@ -73,9 +74,9 @@ pub enum LayerDiffKind {
 
 /// One entry in a layer-stack diff against the read-only retail base.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-pub struct LayerDiffEntry {
+pub struct DiffEntry {
     pub path: String,
-    pub kind: LayerDiffKind,
+    pub kind: DiffKind,
     pub source_layer: String,
     pub base_sha256: Option<String>,
     pub new_sha256: Option<String>,
@@ -83,19 +84,19 @@ pub struct LayerDiffEntry {
 
 /// Ordered stack of non-destructive overlay layers persisted at `<workspace>/layers.json`.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-pub struct LayerStack {
+pub struct Stack {
     pub schema: u32,
     pub base_label: String,
     pub layers: Vec<OverlayLayer>,
 }
 
-impl Default for LayerStack {
+impl Default for Stack {
     fn default() -> Self {
         Self { schema: WORKSPACE_SCHEMA, base_label: "retail-disc-base".to_string(), layers: vec![OverlayLayer::new("user", "User Overrides")] }
     }
 }
 
-impl LayerStack {
+impl Stack {
     pub fn new(base_label: impl Into<String>) -> Self {
         Self { schema: WORKSPACE_SCHEMA, base_label: base_label.into(), layers: Vec::new() }
     }
@@ -108,13 +109,13 @@ impl LayerStack {
         self.layers.iter_mut().find(|l| l.id == id)
     }
 
-    pub fn add_layer(&mut self, id: impl Into<String>, name: impl Into<String>) -> Result<(), String> {
+    pub fn add_layer(&mut self, id: impl Into<String>, name: impl Into<String>) -> crate::Result<()> {
         let id = id.into();
         if id.is_empty() || id == "base" {
-            return Err(format!("invalid layer id: {id:?}"));
+            return Err(crate::Error::Invalid(format!("invalid layer id: {id:?}")));
         }
         if self.layer(&id).is_some() {
-            return Err(format!("layer already exists: {id}"));
+            return Err(crate::Error::Invalid(format!("layer already exists: {id}")));
         }
         self.layers.push(OverlayLayer::new(id, name));
         Ok(())
@@ -126,16 +127,16 @@ impl LayerStack {
         self.layers.len() != before
     }
 
-    pub fn set_layer_enabled(&mut self, id: &str, enabled: bool) -> Result<bool, String> {
-        let layer = self.layer_mut(id).ok_or_else(|| format!("unknown layer: {id}"))?;
+    pub fn set_layer_enabled(&mut self, id: &str, enabled: bool) -> crate::Result<bool> {
+        let layer = self.layer_mut(id).ok_or_else(|| crate::Error::NotFound(format!("layer: {id}")))?;
         let previous = layer.enabled;
         layer.enabled = enabled;
         Ok(previous)
     }
 
-    pub fn move_layer(&mut self, from_index: usize, to_index: usize) -> Result<(), String> {
+    pub fn move_layer(&mut self, from_index: usize, to_index: usize) -> crate::Result<()> {
         if from_index >= self.layers.len() || to_index >= self.layers.len() {
-            return Err("layer index out of range".to_string());
+            return Err(crate::Error::Invalid("layer index out of range".to_string()));
         }
         if from_index != to_index {
             let item = self.layers.remove(from_index);
@@ -144,38 +145,38 @@ impl LayerStack {
         Ok(())
     }
 
-    /// Writes bytes once into the SHA-256 blob store and returns a `LayerAsset` handle
-    /// without mutating `layer.ops`. Callers using `CommandHistory` should stage blobs with
+    /// Writes bytes once into the SHA-256 blob store and returns a `Asset` handle
+    /// without mutating `layer.ops`. Callers using `History` should stage blobs with
     /// this method and then commit the layer mutation through `StudioCommand::UpsertAsset`
     /// so Undo accurately captures the pre-mutation layer entry.
-    pub fn stage_blob(&self, ws: &Workspace, layer_id: &str, logical_path: &str, kind: &str, bytes: &[u8], meta: BTreeMap<String, String>) -> Result<LayerAsset, String> {
+    pub fn stage_blob(&self, ws: &Workspace, layer_id: &str, logical_path: &str, kind: &str, bytes: &[u8], meta: BTreeMap<String, String>) -> crate::Result<Asset> {
         if self.layer(layer_id).is_none() {
-            return Err(format!("unknown layer: {layer_id}"));
+            return Err(crate::Error::NotFound(format!("layer: {layer_id}")));
         }
         let digest = crate::workspace::sha256_hex(bytes);
         let blob = crate::workspace::blob_path(&ws.root, &digest);
         if !blob.exists() {
             if let Some(parent) = blob.parent() {
-                fs::create_dir_all(parent).map_err(|e| format!("create blob shard: {e}"))?;
+                fs::create_dir_all(parent)?;
             }
-            fs::write(&blob, bytes).map_err(|e| format!("write blob {}: {e}", blob.display()))?;
+            fs::write(&blob, bytes)?;
         }
-        Ok(LayerAsset { path: logical_path.to_string(), kind: kind.to_string(), sha256: digest, bytes: bytes.len() as u64, meta })
+        Ok(Asset { path: logical_path.to_string(), kind: kind.to_string(), sha256: digest, bytes: bytes.len() as u64, meta })
     }
 
     /// Writes bytes once into the SHA-256 blob store and records an upsert in `layer_id` without
     /// modifying the read-only base index.
-    pub fn put_in_layer(&mut self, ws: &Workspace, layer_id: &str, logical_path: &str, kind: &str, bytes: &[u8], meta: BTreeMap<String, String>) -> Result<LayerAsset, String> {
+    pub fn put_in_layer(&mut self, ws: &Workspace, layer_id: &str, logical_path: &str, kind: &str, bytes: &[u8], meta: BTreeMap<String, String>) -> crate::Result<Asset> {
         let asset = self.stage_blob(ws, layer_id, logical_path, kind, bytes, meta)?;
-        let layer = self.layer_mut(layer_id).ok_or_else(|| format!("unknown layer: {layer_id}"))?;
-        layer.ops.insert(logical_path.to_string(), LayerOp::Upsert(asset.clone()));
+        let layer = self.layer_mut(layer_id).ok_or_else(|| crate::Error::NotFound(format!("layer: {layer_id}")))?;
+        layer.ops.insert(logical_path.to_string(), Op::Upsert(asset.clone()));
         Ok(asset)
     }
 
     /// Masks an asset from lower layers or the read-only base using a tombstone in `layer_id`.
-    pub fn delete_in_layer(&mut self, layer_id: &str, logical_path: &str) -> Result<(), String> {
-        let layer = self.layer_mut(layer_id).ok_or_else(|| format!("unknown layer: {layer_id}"))?;
-        layer.ops.insert(logical_path.to_string(), LayerOp::Delete);
+    pub fn delete_in_layer(&mut self, layer_id: &str, logical_path: &str) -> crate::Result<()> {
+        let layer = self.layer_mut(layer_id).ok_or_else(|| crate::Error::NotFound(format!("layer: {layer_id}")))?;
+        layer.ops.insert(logical_path.to_string(), Op::Delete);
         Ok(())
     }
 
@@ -187,27 +188,27 @@ impl LayerStack {
             }
             if let Some(op) = layer.ops.get(logical_path) {
                 return match op {
-                    LayerOp::Upsert(asset) => Some(ResolvedAsset { source_layer: layer.id.clone(), asset: asset.clone() }),
-                    LayerOp::Delete => None,
+                    Op::Upsert(asset) => Some(ResolvedAsset { source_layer: layer.id.clone(), asset: asset.clone() }),
+                    Op::Delete => None,
                 };
             }
         }
-        ws.index.assets.get(logical_path).map(|rec| ResolvedAsset { source_layer: "base".to_string(), asset: LayerAsset::from(rec) })
+        ws.index.assets.get(logical_path).map(|rec| ResolvedAsset { source_layer: "base".to_string(), asset: Asset::from(rec) })
     }
 
     /// Returns all currently visible assets after applying enabled overlay layers over base.
     pub fn effective_assets(&self, ws: &Workspace) -> BTreeMap<String, ResolvedAsset> {
-        let mut out: BTreeMap<String, ResolvedAsset> = ws.index.assets.iter().map(|(k, rec)| (k.clone(), ResolvedAsset { source_layer: "base".to_string(), asset: LayerAsset::from(rec) })).collect();
+        let mut out: BTreeMap<String, ResolvedAsset> = ws.index.assets.iter().map(|(k, rec)| (k.clone(), ResolvedAsset { source_layer: "base".to_string(), asset: Asset::from(rec) })).collect();
         for layer in &self.layers {
             if !layer.enabled {
                 continue;
             }
             for (path, op) in &layer.ops {
                 match op {
-                    LayerOp::Upsert(asset) => {
+                    Op::Upsert(asset) => {
                         out.insert(path.clone(), ResolvedAsset { source_layer: layer.id.clone(), asset: asset.clone() });
                     }
-                    LayerOp::Delete => {
+                    Op::Delete => {
                         out.remove(path);
                     }
                 }
@@ -231,7 +232,7 @@ impl LayerStack {
     }
 
     /// Computes every effective addition, modification, and deletion relative to the base index.
-    pub fn diff_against_base(&self, ws: &Workspace) -> Vec<LayerDiffEntry> {
+    pub fn diff_against_base(&self, ws: &Workspace) -> Vec<DiffEntry> {
         let mut touched = BTreeSet::new();
         for layer in &self.layers {
             if layer.enabled {
@@ -244,15 +245,11 @@ impl LayerStack {
             let winning = self.layers.iter().rev().filter(|l| l.enabled).find_map(|l| l.ops.get(&path).map(|op| (l.id.as_str(), op)));
             let Some((layer_id, op)) = winning else { continue };
             match (base, op) {
-                (None, LayerOp::Upsert(asset)) => {
-                    diffs.push(LayerDiffEntry { path, kind: LayerDiffKind::Added, source_layer: layer_id.to_string(), base_sha256: None, new_sha256: Some(asset.sha256.clone()) })
+                (None, Op::Upsert(asset)) => diffs.push(DiffEntry { path, kind: DiffKind::Added, source_layer: layer_id.to_string(), base_sha256: None, new_sha256: Some(asset.sha256.clone()) }),
+                (Some(b), Op::Upsert(asset)) if b.sha256 != asset.sha256 || b.meta != asset.meta => {
+                    diffs.push(DiffEntry { path, kind: DiffKind::Modified, source_layer: layer_id.to_string(), base_sha256: Some(b.sha256.clone()), new_sha256: Some(asset.sha256.clone()) });
                 }
-                (Some(b), LayerOp::Upsert(asset)) if b.sha256 != asset.sha256 || b.meta != asset.meta => {
-                    diffs.push(LayerDiffEntry { path, kind: LayerDiffKind::Modified, source_layer: layer_id.to_string(), base_sha256: Some(b.sha256.clone()), new_sha256: Some(asset.sha256.clone()) });
-                }
-                (Some(b), LayerOp::Delete) => {
-                    diffs.push(LayerDiffEntry { path, kind: LayerDiffKind::Deleted, source_layer: layer_id.to_string(), base_sha256: Some(b.sha256.clone()), new_sha256: None })
-                }
+                (Some(b), Op::Delete) => diffs.push(DiffEntry { path, kind: DiffKind::Deleted, source_layer: layer_id.to_string(), base_sha256: Some(b.sha256.clone()), new_sha256: None }),
                 _ => {}
             }
         }
@@ -268,36 +265,32 @@ impl LayerStack {
     }
 
     /// Serializes the effective layer diff against base as JSON.
-    pub fn diff_json(&self, ws: &Workspace) -> Result<String, String> {
-        serde_json::to_string_pretty(&self.diff_against_base(ws)).map_err(|e| format!("serialize layer diff: {e}"))
+    pub fn diff_json(&self, ws: &Workspace) -> crate::Result<String> {
+        Ok(serde_json::to_string_pretty(&self.diff_against_base(ws))?)
     }
 
     /// Reads the winning blob bytes for `logical_path` from the content-addressed store.
-    pub fn read_effective_bytes(&self, ws: &Workspace, logical_path: &str) -> Result<Vec<u8>, String> {
-        let resolved = self.resolve_asset(ws, logical_path).ok_or_else(|| format!("asset not found in active layers: {logical_path}"))?;
+    pub fn read_effective_bytes(&self, ws: &Workspace, logical_path: &str) -> crate::Result<Vec<u8>> {
+        let resolved = self.resolve_asset(ws, logical_path).ok_or_else(|| crate::Error::NotFound(format!("asset in active layers: {logical_path}")))?;
         let blob = crate::workspace::blob_path(&ws.root, &resolved.asset.sha256);
-        fs::read(&blob).map_err(|e| format!("read blob {}: {e}", blob.display()))
+        Ok(fs::read(&blob)?)
     }
 
     /// Persists the layer stack atomically to `<workspace>/layers.json`.
-    pub fn save_to_workspace(&self, ws: &Workspace) -> Result<(), String> {
-        let target = layers_path(&ws.root);
-        let tmp = ws.root.join("layers.json.tmp");
-        let text = serde_json::to_string_pretty(self).map_err(|e| format!("serialize layers.json: {e}"))?;
-        fs::write(&tmp, text).map_err(|e| format!("write layers.json.tmp: {e}"))?;
-        fs::rename(&tmp, &target).map_err(|e| format!("replace layers.json: {e}"))
+    pub fn save_to_workspace(&self, ws: &Workspace) -> crate::Result<()> {
+        crate::workspace::write_json_atomic(&ws.root, "layers.json", self)
     }
 
     /// Loads `<workspace>/layers.json`, or returns a default stack when absent.
-    pub fn load_from_workspace(ws: &Workspace) -> Result<Self, String> {
+    pub fn load_from_workspace(ws: &Workspace) -> crate::Result<Self> {
         let path = layers_path(&ws.root);
         if !path.exists() {
             return Ok(Self::default());
         }
-        let raw = fs::read_to_string(&path).map_err(|e| format!("read layers.json: {e}"))?;
-        let stack: Self = serde_json::from_str(&raw).map_err(|e| format!("parse layers.json: {e}"))?;
+        let raw = fs::read_to_string(&path)?;
+        let stack: Self = serde_json::from_str(&raw)?;
         if stack.schema != WORKSPACE_SCHEMA {
-            return Err(format!("unsupported layers schema {}; expected {WORKSPACE_SCHEMA}", stack.schema));
+            return Err(crate::Error::Invalid(format!("unsupported layers schema {}; expected {WORKSPACE_SCHEMA}", stack.schema)));
         }
         Ok(stack)
     }
@@ -324,7 +317,7 @@ mod tests {
         ws.put_asset("textures/b.png", "texture", b"base-b", None, None, BTreeMap::new()).expect("base b");
         let base_snapshot = ws.index.assets.clone();
 
-        let mut stack = LayerStack::new("retail-disc");
+        let mut stack = Stack::new("retail-disc");
         stack.add_layer("hd", "HD Upscale").expect("add hd");
         stack.add_layer("patch", "Artist Patch").expect("add patch");
 
@@ -348,12 +341,12 @@ mod tests {
         stack.set_layer_enabled("patch", true).expect("enable patch");
         let diffs = stack.diff_against_base(&ws);
         assert_eq!(diffs.len(), 3);
-        assert_eq!(diffs[0].kind, LayerDiffKind::Modified);
-        assert_eq!(diffs[1].kind, LayerDiffKind::Deleted);
-        assert_eq!(diffs[2].kind, LayerDiffKind::Added);
+        assert_eq!(diffs[0].kind, DiffKind::Modified);
+        assert_eq!(diffs[1].kind, DiffKind::Deleted);
+        assert_eq!(diffs[2].kind, DiffKind::Added);
 
         stack.save_to_workspace(&ws).expect("save stack");
-        let reloaded = LayerStack::load_from_workspace(&ws).expect("load stack");
+        let reloaded = Stack::load_from_workspace(&ws).expect("load stack");
         assert_eq!(reloaded, stack);
         let _ = fs::remove_dir_all(&ws.root);
     }

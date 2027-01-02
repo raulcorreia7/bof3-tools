@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Coverage of each stored entry, keyed by disc path and slot.
 
 use std::collections::BTreeMap;
@@ -6,6 +7,8 @@ use bof3_emi::Archive;
 use bof3_formats::{Format, State, classify};
 use psx_cd::checksum::sha256_hex;
 use serde::Serialize;
+
+use crate::error::{Error, Result};
 
 /// Versioned coverage of a disc, with one row per archive entry.
 #[derive(Serialize)]
@@ -50,9 +53,9 @@ impl Default for Ledger {
 
 impl Ledger {
     /// Counts each placement once, even when several share a payload.
-    pub fn record(&mut self, path: &str, archive: &Archive, bytes: &[u8], raw_round_trip: bool, decoded: impl Fn(usize, Format, &[u8]) -> bool) -> Result<(), String> {
+    pub fn record(&mut self, path: &str, archive: &Archive, bytes: &[u8], raw_round_trip: bool, decoded: impl Fn(usize, Format, &[u8]) -> bool) -> Result<()> {
         for (index, entry) in archive.entries().iter().enumerate() {
-            let payload = archive.payload(bytes, index).map_err(|error| format!("{path}#{index}: {error}"))?;
+            let payload = archive.payload(bytes, index).map_err(|source| Error::Entry { archive: path.into(), index, source: source.into() })?;
             let format = classify(entry, payload);
             let family = format.describe().asset_type;
             let typed_decoded = decoded(index, format, payload);
@@ -87,7 +90,7 @@ fn has_import(format: Format) -> bool {
     matches!(
         format,
         Format::VramUpload
-            | Format::ClutBlock
+            | Format::Block
             | Format::VabHeader
             | Format::VabBody
             | Format::SepPackage

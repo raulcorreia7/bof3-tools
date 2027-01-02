@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Whole-archive map gate: every decodable map bundle re-encodes byte-exactly and
 //! reports the exact encoded length.
 //!
@@ -9,7 +10,7 @@ mod support;
 
 use std::fs;
 
-use bof3_formats::map::MapBundle;
+use bof3_formats::map::Bundle;
 
 use support::{collect_archives, retail_root};
 
@@ -37,7 +38,7 @@ fn map_bundles_reencode_exactly_and_report_their_size() {
             let Some(payload) = bytes.get(start..end) else {
                 continue;
             };
-            let Ok(bundle) = MapBundle::decode(payload) else {
+            let Ok(bundle) = Bundle::decode(payload) else {
                 continue;
             };
             let encoded = bundle.encode();

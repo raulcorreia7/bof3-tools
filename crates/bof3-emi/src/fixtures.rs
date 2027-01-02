@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! A tiny archive builder for the tests of the crates built on this one.
 //!
 //! Enabled by the `fixtures` feature; this crate's own tests always have it.

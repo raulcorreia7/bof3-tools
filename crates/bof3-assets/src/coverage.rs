@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Round-trip coverage: how much of the disc's EMI content exports and imports to its own bytes.
 //!
 //! For each type, the line counts the entries of that type on the disc and the bytes they hold, and the part of them
@@ -107,9 +108,7 @@ pub fn ledger(source: &dyn Source) -> Result<Ledger> {
         let mut container = Container::default();
         let archive = container.check(&label, &bytes).ok_or_else(|| crate::Error::Job(container.failures.remove(0)))?;
         let banks = check_banks(&archive, &bytes);
-        ledger
-            .record(&label, &archive, &bytes, container.failures.is_empty(), |index, format, payload| format_round_trips(format, &archive.entries()[index], payload, index, &banks))
-            .map_err(crate::Error::Job)?;
+        ledger.record(&label, &archive, &bytes, container.failures.is_empty(), |index, format, payload| format_round_trips(format, &archive.entries()[index], payload, index, &banks))?;
     }
     Ok(ledger)
 }
@@ -235,7 +234,7 @@ fn game_tables(report: &mut Report, payload: &[u8]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bof3_emi::pack::{Payload, pack_payloads};
+    use bof3_emi::pack::{self, Payload};
 
     #[test]
     fn ledger_rejects_duplicate_source_names() {
@@ -247,7 +246,7 @@ mod tests {
             }
 
             fn read(&self, _: &str) -> Result<Vec<u8>> {
-                Ok(pack_payloads(0, &[Payload { file_type: 8, ram_ptr: 0, bytes: &[1, 2, 3, 4] }])?)
+                Ok(pack::payloads(0, &[Payload { file_type: 8, ram_ptr: 0, bytes: &[1, 2, 3, 4] }])?)
             }
         }
 
@@ -288,7 +287,7 @@ mod tests {
         let clut = vec![0x1Fu8; 32];
         let cue = vec![0x01u8, 0x02, 0x03, 0x04];
         let entries = [Payload { file_type: 0, ram_ptr: 0x8003_3800, bytes: &clut }, Payload { file_type: 8, ram_ptr: 0, bytes: &cue }];
-        let container = pack_payloads(0, &entries).expect("pack synthetic archive");
+        let container = pack::payloads(0, &entries).expect("pack synthetic archive");
         let mut report = Report::default();
         check_archive(&mut report, "BIN/TEST.EMI", &container).expect("synthetic archive");
 

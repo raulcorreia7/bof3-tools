@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Disc-relative paths and bytes for coverage checks.
 
 use std::fs;

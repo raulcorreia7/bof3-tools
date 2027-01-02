@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Records the psx-machine revision or workspace version from `Cargo.lock`, so a cached
 //! observation made by another revision of the machine is rebuilt.
 

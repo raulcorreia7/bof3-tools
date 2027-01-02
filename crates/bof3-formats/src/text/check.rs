@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! What a laid-out message does that the window cannot show as the author meant: text past the window's edge,
 //! lines below its bottom, glyphs the font has no picture for, and text only the running game holds.
 //!

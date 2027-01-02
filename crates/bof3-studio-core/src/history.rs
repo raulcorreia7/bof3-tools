@@ -1,14 +1,15 @@
-//! Transactional Undo/Redo command history over `LayerStack`.
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
+//! Transactional Undo/Redo command history over `Stack`.
 
-use crate::layers::{LayerAsset, LayerOp, LayerStack};
+use crate::layers::{Asset, Op, Stack};
 
 /// Default maximum undo entries kept in memory.
 pub const DEFAULT_MAX_HISTORY_DEPTH: usize = 256;
 
-/// Reversible domain command targeting a `LayerStack`.
+/// Reversible domain command targeting a `Stack`.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum StudioCommand {
-    UpsertAsset { layer_id: String, path: String, new_asset: LayerAsset },
+    UpsertAsset { layer_id: String, path: String, new_asset: Asset },
     DeleteAsset { layer_id: String, path: String },
     SetLayerEnabled { layer_id: String, enabled: bool },
     ReorderLayer { from_index: usize, to_index: usize },
@@ -18,7 +19,7 @@ pub enum StudioCommand {
 
 #[derive(Clone, Debug)]
 enum InverseOp {
-    RestoreOp { layer_id: String, path: String, previous: Option<LayerOp> },
+    RestoreOp { layer_id: String, path: String, previous: Option<Op> },
     SetLayerEnabled { layer_id: String, enabled: bool },
     ReorderLayer { from_index: usize, to_index: usize },
     RestoreDoc { layer_id: String, path: String, previous: Option<String> },
@@ -36,7 +37,7 @@ struct HistoryEntry {
 
 /// Transactional undo/redo stack with dirty-epoch tracking and grouped rollback support.
 #[derive(Clone, Debug)]
-pub struct CommandHistory {
+pub struct History {
     max_depth: usize,
     undo_stack: Vec<HistoryEntry>,
     redo_stack: Vec<HistoryEntry>,
@@ -46,13 +47,13 @@ pub struct CommandHistory {
     next_epoch_id: u64,
 }
 
-impl Default for CommandHistory {
+impl Default for History {
     fn default() -> Self {
         Self::new(DEFAULT_MAX_HISTORY_DEPTH)
     }
 }
 
-impl CommandHistory {
+impl History {
     pub fn new(max_depth: usize) -> Self {
         Self { max_depth: max_depth.max(1), undo_stack: Vec::new(), redo_stack: Vec::new(), active_tx: None, saved_epoch: 0, current_epoch: 0, next_epoch_id: 1 }
     }
@@ -96,7 +97,7 @@ impl CommandHistory {
     }
 
     /// Executes `cmd` immediately and records its inverse (inside the active transaction if open).
-    pub fn execute(&mut self, stack: &mut LayerStack, cmd: StudioCommand) -> Result<(), String> {
+    pub fn execute(&mut self, stack: &mut Stack, cmd: StudioCommand) -> crate::Result<()> {
         let inverse = apply_command(stack, &cmd)?;
         if let Some((_, steps)) = &mut self.active_tx {
             steps.push((cmd, inverse));
@@ -107,16 +108,16 @@ impl CommandHistory {
         Ok(())
     }
 
-    pub fn begin_transaction(&mut self, label: impl Into<String>) -> Result<(), String> {
+    pub fn begin_transaction(&mut self, label: impl Into<String>) -> crate::Result<()> {
         if self.active_tx.is_some() {
-            return Err("a transaction is already active".to_string());
+            return Err(crate::Error::Invalid("a transaction is already active".to_string()));
         }
         self.active_tx = Some((label.into(), Vec::new()));
         Ok(())
     }
 
-    pub fn commit_transaction(&mut self) -> Result<bool, String> {
-        let (label, steps) = self.active_tx.take().ok_or_else(|| "no active transaction".to_string())?;
+    pub fn commit_transaction(&mut self) -> crate::Result<bool> {
+        let (label, steps) = self.active_tx.take().ok_or_else(|| crate::Error::Invalid("no active transaction".to_string()))?;
         if steps.is_empty() {
             return Ok(false);
         }
@@ -126,17 +127,17 @@ impl CommandHistory {
     }
 
     /// Reverts every command applied during the active transaction in reverse order.
-    pub fn rollback_transaction(&mut self, stack: &mut LayerStack) -> Result<(), String> {
-        let (_, steps) = self.active_tx.take().ok_or_else(|| "no active transaction".to_string())?;
+    pub fn rollback_transaction(&mut self, stack: &mut Stack) -> crate::Result<()> {
+        let (_, steps) = self.active_tx.take().ok_or_else(|| crate::Error::Invalid("no active transaction".to_string()))?;
         for (_, inverse) in steps.into_iter().rev() {
             apply_inverse(stack, &inverse)?;
         }
         Ok(())
     }
 
-    pub fn undo(&mut self, stack: &mut LayerStack) -> Result<Option<String>, String> {
+    pub fn undo(&mut self, stack: &mut Stack) -> crate::Result<Option<String>> {
         if self.active_tx.is_some() {
-            return Err("cannot undo while a transaction is active".to_string());
+            return Err(crate::Error::Invalid("cannot undo while a transaction is active".to_string()));
         }
         let Some(entry) = self.undo_stack.pop() else {
             return Ok(None);
@@ -148,9 +149,9 @@ impl CommandHistory {
         Ok(Some(label))
     }
 
-    pub fn redo(&mut self, stack: &mut LayerStack) -> Result<Option<String>, String> {
+    pub fn redo(&mut self, stack: &mut Stack) -> crate::Result<Option<String>> {
         if self.active_tx.is_some() {
-            return Err("cannot redo while a transaction is active".to_string());
+            return Err(crate::Error::Invalid("cannot redo while a transaction is active".to_string()));
         }
         let Some(entry) = self.redo_stack.pop() else {
             return Ok(None);
@@ -194,16 +195,16 @@ fn command_label(cmd: &StudioCommand) -> String {
     }
 }
 
-fn apply_command(stack: &mut LayerStack, cmd: &StudioCommand) -> Result<InverseOp, String> {
+fn apply_command(stack: &mut Stack, cmd: &StudioCommand) -> crate::Result<InverseOp> {
     match cmd {
         StudioCommand::UpsertAsset { layer_id, path, new_asset } => {
-            let layer = stack.layer_mut(layer_id).ok_or_else(|| format!("unknown layer: {layer_id}"))?;
-            let previous = layer.ops.insert(path.clone(), LayerOp::Upsert(new_asset.clone()));
+            let layer = stack.layer_mut(layer_id).ok_or_else(|| crate::Error::NotFound(format!("layer: {layer_id}")))?;
+            let previous = layer.ops.insert(path.clone(), Op::Upsert(new_asset.clone()));
             Ok(InverseOp::RestoreOp { layer_id: layer_id.clone(), path: path.clone(), previous })
         }
         StudioCommand::DeleteAsset { layer_id, path } => {
-            let layer = stack.layer_mut(layer_id).ok_or_else(|| format!("unknown layer: {layer_id}"))?;
-            let previous = layer.ops.insert(path.clone(), LayerOp::Delete);
+            let layer = stack.layer_mut(layer_id).ok_or_else(|| crate::Error::NotFound(format!("layer: {layer_id}")))?;
+            let previous = layer.ops.insert(path.clone(), Op::Delete);
             Ok(InverseOp::RestoreOp { layer_id: layer_id.clone(), path: path.clone(), previous })
         }
         StudioCommand::SetLayerEnabled { layer_id, enabled } => {
@@ -215,7 +216,7 @@ fn apply_command(stack: &mut LayerStack, cmd: &StudioCommand) -> Result<InverseO
             Ok(InverseOp::ReorderLayer { from_index: *to_index, to_index: *from_index })
         }
         StudioCommand::SetStructuredDoc { layer_id, path, content } => {
-            let layer = stack.layer_mut(layer_id).ok_or_else(|| format!("unknown layer: {layer_id}"))?;
+            let layer = stack.layer_mut(layer_id).ok_or_else(|| crate::Error::NotFound(format!("layer: {layer_id}")))?;
             let previous = match content {
                 Some(text) => layer.structured_docs.insert(path.clone(), text.clone()),
                 None => layer.structured_docs.remove(path),
@@ -240,10 +241,10 @@ fn apply_command(stack: &mut LayerStack, cmd: &StudioCommand) -> Result<InverseO
     }
 }
 
-fn apply_inverse(stack: &mut LayerStack, inv: &InverseOp) -> Result<(), String> {
+fn apply_inverse(stack: &mut Stack, inv: &InverseOp) -> crate::Result<()> {
     match inv {
         InverseOp::RestoreOp { layer_id, path, previous } => {
-            let layer = stack.layer_mut(layer_id).ok_or_else(|| format!("unknown layer: {layer_id}"))?;
+            let layer = stack.layer_mut(layer_id).ok_or_else(|| crate::Error::NotFound(format!("layer: {layer_id}")))?;
             match previous {
                 Some(op) => {
                     layer.ops.insert(path.clone(), op.clone());
@@ -260,7 +261,7 @@ fn apply_inverse(stack: &mut LayerStack, inv: &InverseOp) -> Result<(), String> 
         }
         InverseOp::ReorderLayer { from_index, to_index } => stack.move_layer(*from_index, *to_index),
         InverseOp::RestoreDoc { layer_id, path, previous } => {
-            let layer = stack.layer_mut(layer_id).ok_or_else(|| format!("unknown layer: {layer_id}"))?;
+            let layer = stack.layer_mut(layer_id).ok_or_else(|| crate::Error::NotFound(format!("layer: {layer_id}")))?;
             match previous {
                 Some(text) => {
                     layer.structured_docs.insert(path.clone(), text.clone());
@@ -285,14 +286,14 @@ mod tests {
     use super::*;
     use std::collections::BTreeMap;
 
-    fn sample_asset(path: &str, sha: &str) -> LayerAsset {
-        LayerAsset { path: path.to_string(), kind: "texture".to_string(), sha256: sha.to_string(), bytes: 16, meta: BTreeMap::new() }
+    fn sample_asset(path: &str, sha: &str) -> Asset {
+        Asset { path: path.to_string(), kind: "texture".to_string(), sha256: sha.to_string(), bytes: 16, meta: BTreeMap::new() }
     }
 
     #[test]
     fn undo_redo_transactions_and_dirty_epoch_work() {
-        let mut stack = LayerStack::default();
-        let mut history = CommandHistory::new(8);
+        let mut stack = Stack::default();
+        let mut history = History::new(8);
         assert!(!history.is_dirty());
 
         history.execute(&mut stack, StudioCommand::UpsertAsset { layer_id: "user".into(), path: "a.png".into(), new_asset: sample_asset("a.png", "111") }).expect("exec");
@@ -325,7 +326,7 @@ mod tests {
         history.begin_transaction("abort").expect("begin abort");
         history.execute(&mut stack, StudioCommand::DeleteAsset { layer_id: "user".into(), path: "a.png".into() }).expect("del");
         history.rollback_transaction(&mut stack).expect("rollback");
-        assert!(matches!(stack.layer("user").expect("user").ops.get("a.png"), Some(LayerOp::Upsert(_))));
+        assert!(matches!(stack.layer("user").expect("user").ops.get("a.png"), Some(Op::Upsert(_))));
         assert!(history.can_redo());
     }
 }

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Pure-Rust port of `/api/game-data` (`project/game_data.py`): validates game table recipes,
 //! emits deterministic Luau patch scripts (`scripts/data.luau`, `scripts/control.luau`), and
 //! packages a `.pk4` mod archive directly in WASM or native Rust.
@@ -6,20 +7,20 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
 
-use crate::zip_io::write_pk4_bytes;
+use crate::zip_io::{Error, write_pk4_bytes};
 
 const MAX_GLOBAL_WRITES: usize = 1024;
 const SPELL_COUNT: i64 = 228;
 
 #[derive(Clone, Debug, Deserialize)]
-pub struct GameDataRecipe {
+pub struct Recipe {
     pub id: String,
     pub name: String,
-    pub changes: Vec<GameDataChange>,
+    pub changes: Vec<Change>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
-pub struct GameDataChange {
+pub struct Change {
     pub table: String,
     pub id: i64,
     #[serde(default)]
@@ -69,12 +70,12 @@ fn field_max(table: &str, field: &str) -> Option<i64> {
     }
 }
 
-fn validate_mod_id(id: &str) -> Result<(), String> {
+fn validate_mod_id(id: &str) -> Result<(), Error> {
     if id.is_empty() || id.len() > 64 || !id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_' | b'.')) {
-        return Err(format!("invalid mod id {id:?}: use lowercase ASCII letters, digits, '.', '-', or '_'"));
+        return Err(Error::Invalid(format!("invalid mod id {id:?}: use lowercase ASCII letters, digits, '.', '-', or '_'")));
     }
     if id.starts_with('.') || id.ends_with('.') || id.contains("..") {
-        return Err(format!("invalid mod id {id:?}"));
+        return Err(Error::Invalid(format!("invalid mod id {id:?}")));
     }
     Ok(())
 }
@@ -85,14 +86,14 @@ fn script_line(table: &str, index: i64, fields: &BTreeMap<String, i64>) -> Strin
 }
 
 /// Validates a `/api/game-data` JSON recipe and builds a deterministic `.pk4` mod archive.
-pub fn cook_game_data_pk4(recipe: &GameDataRecipe) -> Result<Vec<u8>, String> {
+pub fn cook_game_data_pk4(recipe: &Recipe) -> Result<Vec<u8>, Error> {
     validate_mod_id(&recipe.id)?;
     let trimmed_name = recipe.name.trim();
     if trimmed_name.is_empty() || trimmed_name.len() > 120 {
-        return Err("mod name must be 1..=120 characters".into());
+        return Err(Error::Invalid("mod name must be 1..=120 characters".into()));
     }
     if recipe.changes.is_empty() {
-        return Err("at least one game data change is required".into());
+        return Err(Error::Invalid("at least one game data change is required".into()));
     }
 
     let mut seen: BTreeSet<(String, Option<i64>, i64)> = BTreeSet::new();
@@ -101,38 +102,38 @@ pub fn cook_game_data_pk4(recipe: &GameDataRecipe) -> Result<Vec<u8>, String> {
     let mut areas: BTreeMap<i64, Vec<(String, i64, String)>> = BTreeMap::new();
 
     for change in &recipe.changes {
-        let (is_local, count) = table_spec(&change.table).ok_or_else(|| format!("unknown game data table: {}", change.table))?;
+        let (is_local, count) = table_spec(&change.table).ok_or_else(|| Error::Invalid(format!("unknown game data table: {}", change.table)))?;
         let area = if is_local {
-            let a = change.area.ok_or_else(|| format!("local table {} requires area (0..=199)", change.table))?;
+            let a = change.area.ok_or_else(|| Error::Invalid(format!("local table {} requires area (0..=199)", change.table)))?;
             if !(0..=199).contains(&a) {
-                return Err(format!("area {a} out of range 0..=199"));
+                return Err(Error::Invalid(format!("area {a} out of range 0..=199")));
             }
             Some(a)
         } else {
             if change.area.is_some() {
-                return Err(format!("global table {} must not specify area", change.table));
+                return Err(Error::Invalid(format!("global table {} must not specify area", change.table)));
             }
             None
         };
         if change.id < 0 || change.id >= count {
-            return Err(format!("{} id {} out of range 0..{}", change.table, change.id, count));
+            return Err(Error::Invalid(format!("{} id {} out of range 0..{}", change.table, change.id, count)));
         }
         if change.fields.is_empty() {
-            return Err(format!("empty fields patch for {} row {}", change.table, change.id));
+            return Err(Error::Invalid(format!("empty fields patch for {} row {}", change.table, change.id)));
         }
         if !seen.insert((change.table.clone(), area, change.id)) {
-            return Err(format!("duplicate {} row {} (area {:?})", change.table, change.id, area));
+            return Err(Error::Invalid(format!("duplicate {} row {} (area {:?})", change.table, change.id, area)));
         }
         for (field, &val) in &change.fields {
-            let max = field_max(&change.table, field).ok_or_else(|| format!("unknown field {field} for table {}", change.table))?;
+            let max = field_max(&change.table, field).ok_or_else(|| Error::Invalid(format!("unknown field {field} for table {}", change.table)))?;
             if val < 0 || val > max {
-                return Err(format!("{}.{field} value {val} out of range 0..={max}", change.table));
+                return Err(Error::Invalid(format!("{}.{field} value {val} out of range 0..={max}", change.table)));
             }
         }
         if !is_local {
             global_budget += change.fields.len();
             if global_budget > MAX_GLOBAL_WRITES {
-                return Err(format!("exceeded {MAX_GLOBAL_WRITES} global writes per pack"));
+                return Err(Error::Invalid(format!("exceeded {MAX_GLOBAL_WRITES} global writes per pack")));
             }
             startup.push((change.table.clone(), change.id, script_line(&change.table, change.id, &change.fields)));
         } else {
@@ -142,7 +143,7 @@ pub fn cook_game_data_pk4(recipe: &GameDataRecipe) -> Result<Vec<u8>, String> {
 
     startup.sort();
     let mut entries = BTreeMap::new();
-    let escaped_name = serde_json::to_string(trimmed_name).map_err(|e| format!("encode name: {e}"))?;
+    let escaped_name = serde_json::to_string(trimmed_name)?;
     let mut manifest = vec!["api_version = 1".to_owned(), "api = 1".to_owned(), format!("id = \"{}\"", recipe.id), format!("name = {escaped_name}")];
 
     if !startup.is_empty() {
@@ -169,7 +170,7 @@ pub fn cook_game_data_pk4(recipe: &GameDataRecipe) -> Result<Vec<u8>, String> {
         entries.insert("scripts/control.luau".into(), control.into_bytes());
     }
     entries.insert("mod.toml".into(), format!("{}\n", manifest.join("\n")).into_bytes());
-    write_pk4_bytes(&entries)
+    write_pk4_bytes(&entries).map_err(Error::from)
 }
 
 #[cfg(test)]
@@ -179,12 +180,12 @@ mod tests {
 
     #[test]
     fn cooks_global_and_area_game_data_pk4_and_enforces_bounds() {
-        let recipe = GameDataRecipe {
+        let recipe = Recipe {
             id: "bof3.balance_test".into(),
             name: "Balance Test".into(),
             changes: vec![
-                GameDataChange { table: "items".into(), id: 0, area: None, fields: BTreeMap::from([("price".into(), 25)]) },
-                GameDataChange { table: "enemies".into(), id: 1, area: Some(4), fields: BTreeMap::from([("hp".into(), 320), ("exp".into(), 150)]) },
+                Change { table: "items".into(), id: 0, area: None, fields: BTreeMap::from([("price".into(), 25)]) },
+                Change { table: "enemies".into(), id: 1, area: Some(4), fields: BTreeMap::from([("hp".into(), 320), ("exp".into(), 150)]) },
             ],
         };
         let pk4 = cook_game_data_pk4(&recipe).expect("cook pk4");
@@ -198,8 +199,7 @@ mod tests {
         assert!(control_luau.contains("if area==4 then\ndata.patch(\"enemies\",1,{exp=150,hp=320})\nend\n"));
 
         // Rejects out-of-range field value.
-        let bad =
-            GameDataRecipe { id: "bof3.bad".into(), name: "Bad".into(), changes: vec![GameDataChange { table: "growth".into(), id: 0, area: None, fields: BTreeMap::from([("power".into(), 99)]) }] };
+        let bad = Recipe { id: "bof3.bad".into(), name: "Bad".into(), changes: vec![Change { table: "growth".into(), id: 0, area: None, fields: BTreeMap::from([("power".into(), 99)]) }] };
         assert!(cook_game_data_pk4(&bad).is_err());
     }
 }

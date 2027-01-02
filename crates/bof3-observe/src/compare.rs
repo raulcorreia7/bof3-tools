@@ -1,8 +1,9 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Observed joins against the draw rules: where a rule and the game's own draws both name a
 //! texture's depth and CLUT row, do they agree?
 //!
 //! The rules are the archive rule (`bof3_formats::joins::joined_rows`) and the scene rule
-//! (`bof3_emi::texture::scene::scene_joins` in the archive's home scene). Neither side is
+//! (`bof3_emi::texture::scene::joins` in the archive's home scene). Neither side is
 //! preferred here: a disagreement is reported with both readings.
 
 use std::collections::{BTreeMap, HashMap};
@@ -11,7 +12,7 @@ use std::path::Path;
 use bof3_emi::replay::scenes;
 use bof3_emi::replay::{self, Vram};
 use bof3_emi::texture::Code;
-use bof3_emi::texture::scene::{ActorSheet, scene_joins};
+use bof3_emi::texture::scene::{self, ActorSheet};
 use bof3_emi::{Archive, Entry};
 use bof3_formats::joins::{joined_rows, scene_rules};
 use bof3_formats::{Format, classify};
@@ -65,7 +66,7 @@ pub fn against_rules(observation: &Observation, image: &Path) -> Result<Vec<Comp
         }
         if let Some(scene) = scenes::home(archive) {
             let (vram, descriptors, actors) = disc.replay(&scene);
-            for join in scene_joins(&scene, &vram, &descriptors, &actors, &disc.code(&scene)) {
+            for join in scene::joins(&scene, &vram, &descriptors, &actors, &disc.code(&scene)) {
                 if let Some((owner, slot)) = join.texture.as_entry()
                     && owner == archive
                 {
@@ -96,6 +97,13 @@ pub fn against_rules(observation: &Observation, image: &Path) -> Result<Vec<Comp
     Ok(comparisons)
 }
 
+/// Outcome of attempting to join a type-3 upload to its depth and palette row.
+#[derive(Clone, Debug, PartialEq)]
+pub enum JoinOutcome {
+    Joined(String),
+    Unjoined(String),
+}
+
 /// How one type-3 upload of the disc is joined to its depth and palette row.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Coverage {
@@ -104,7 +112,7 @@ pub struct Coverage {
     /// The upload's slot.
     pub slot: usize,
     /// What joins it, or why nothing does.
-    pub join: Result<String, String>,
+    pub join: JoinOutcome,
 }
 
 /// Every type-3 upload on the disc image with what joins it, in disc order: a draw on one of
@@ -130,7 +138,7 @@ pub fn coverage(observations: &[Observation], image: &Path) -> Result<Vec<Covera
         let scene = scenes::home(&archive);
         let scene_joins = scene.as_ref().map(|scene| {
             let (vram, descriptors, actors) = disc.replay(scene);
-            scene_joins(scene, &vram, &descriptors, &actors, &disc.code(scene))
+            scene::joins(scene, &vram, &descriptors, &actors, &disc.code(scene))
                 .into_iter()
                 .filter_map(|join| join.texture.as_entry().filter(|(owner, _)| *owner == archive).map(|(_, slot)| (slot, join.rule.evidence())))
                 .collect::<Vec<_>>()
@@ -139,12 +147,16 @@ pub fn coverage(observations: &[Observation], image: &Path) -> Result<Vec<Covera
         for slot in uploads {
             let drawn = observations.iter().find_map(|observation| observation.of(&archive, slot).next().map(|used| used.evidence(&observation.route)));
             let join = if let Some(drawn) = drawn {
-                Ok(drawn)
+                JoinOutcome::Joined(drawn)
             } else if let Some(joins) = &scene_joins {
                 let scene = scene.as_ref().map_or("", |scene| scene.name.as_str());
-                joins.iter().find(|(owner, _)| *owner == slot).map(|(_, rule)| format!("{rule}; scene {scene}")).ok_or_else(|| unjoined(&read_by, &format!("no rule of scene {scene} names it")))
+                joins
+                    .iter()
+                    .find(|(owner, _)| *owner == slot)
+                    .map(|(_, rule)| JoinOutcome::Joined(format!("{rule}; scene {scene}")))
+                    .unwrap_or_else(|| JoinOutcome::Unjoined(unjoined(&read_by, &format!("no rule of scene {scene} names it"))))
             } else {
-                archive_rule.get(&slot).cloned().ok_or_else(|| unjoined(&read_by, "no scene loads its archive and no archive rule names it"))
+                archive_rule.get(&slot).cloned().map(JoinOutcome::Joined).unwrap_or_else(|| JoinOutcome::Unjoined(unjoined(&read_by, "no scene loads its archive and no archive rule names it")))
             };
             found.push(Coverage { archive: archive.clone(), slot, join });
         }

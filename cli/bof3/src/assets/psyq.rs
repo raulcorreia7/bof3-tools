@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The verbs for the files a 1990s PlayStation studio exchanged: TIM, VAB (VH and VB) and SEQ. The
 //! conversions are in `bof3_formats`; this file reads the arguments and writes the files.
 

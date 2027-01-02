@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Deterministic offline software host for tests, previews, and standalone editing.
 
 use std::collections::{BTreeMap, VecDeque};
@@ -5,11 +6,12 @@ use std::collections::{BTreeMap, VecDeque};
 use serde_json::{Map, Value, json};
 
 use crate::editors::validate_strict_luau;
+use crate::{Error, Result};
 
 use super::abi::{ENGINE_STATE_DOMAINS, EngineHost, HostInputState, HostMetrics, LiveEditCapabilities, LogEntry, LogLevel, PlayMode, RuntimeControlCapabilities};
 
 /// Deterministic offline software host for tests, previews, and standalone editing without a C++ runtime.
-pub struct MockEngineHost {
+pub struct Mock {
     mode: PlayMode,
     time_scale: f64,
     active_scene: String,
@@ -34,7 +36,7 @@ struct MockSubsystem {
     available: Vec<&'static str>,
 }
 
-impl Default for MockEngineHost {
+impl Default for Mock {
     fn default() -> Self {
         Self::new()
     }
@@ -193,7 +195,7 @@ fn deep_merge(dst: &mut Value, patch: &Value) {
     }
 }
 
-impl MockEngineHost {
+impl Mock {
     pub fn new() -> Self {
         let mut entities = BTreeMap::new();
         entities.insert(1, json!({ "id": 1, "name": "Camera", "kind": "camera", "x": 0.0, "y": 0.0, "z": 10.0, "active": true }));
@@ -271,12 +273,12 @@ impl MockEngineHost {
     }
 }
 
-impl EngineHost for MockEngineHost {
+impl EngineHost for Mock {
     fn mode(&self) -> PlayMode {
         self.mode
     }
 
-    fn set_mode(&mut self, mode: PlayMode) -> Result<PlayMode, String> {
+    fn set_mode(&mut self, mode: PlayMode) -> Result<PlayMode> {
         let prev = self.mode;
         let next = self.mode.transition_to(mode)?;
         if prev != next {
@@ -290,14 +292,14 @@ impl EngineHost for MockEngineHost {
         Ok(next)
     }
 
-    fn tick(&mut self, dt_seconds: f64) -> Result<(), String> {
+    fn tick(&mut self, dt_seconds: f64) -> Result<()> {
         if self.mode == PlayMode::Playing {
             self.advance(dt_seconds);
         }
         Ok(())
     }
 
-    fn step_frame(&mut self) -> Result<(), String> {
+    fn step_frame(&mut self) -> Result<()> {
         if self.mode == PlayMode::Playing {
             self.mode.transition_to(PlayMode::Paused)?;
         }
@@ -306,16 +308,16 @@ impl EngineHost for MockEngineHost {
         Ok(())
     }
 
-    fn hot_reload(&mut self) -> Result<(), String> {
+    fn hot_reload(&mut self) -> Result<()> {
         self.metrics.hot_reload_count = self.metrics.hot_reload_count.saturating_add(1);
         self.push_log(LogLevel::Info, format!("hot reload #{} complete", self.metrics.hot_reload_count));
         Ok(())
     }
 
-    fn render_rgba(&mut self, width: u32, height: u32, out_rgba: &mut [u8]) -> Result<(), String> {
-        let needed = (width as usize).checked_mul(height as usize).and_then(|n| n.checked_mul(4)).ok_or_else(|| "viewport dimensions overflow".to_string())?;
+    fn render_rgba(&mut self, width: u32, height: u32, out_rgba: &mut [u8]) -> Result<()> {
+        let needed = (width as usize).checked_mul(height as usize).and_then(|n| n.checked_mul(4)).ok_or_else(|| Error::Invalid("viewport dimensions overflow".to_string()))?;
         if out_rgba.len() < needed {
-            return Err(format!("viewport buffer too small: {} < {needed}", out_rgba.len()));
+            return Err(Error::Invalid(format!("viewport buffer too small: {} < {needed}", out_rgba.len())));
         }
         let cx = (self.cursor_x * width as f32) as i32;
         let cy = (self.cursor_y * height as f32) as i32;
@@ -401,7 +403,7 @@ impl EngineHost for MockEngineHost {
         self.input = input;
     }
 
-    fn exec_command(&mut self, command: &str) -> Result<String, String> {
+    fn exec_command(&mut self, command: &str) -> Result<String> {
         let trimmed = command.trim();
         self.push_log(LogLevel::Command, format!("> {trimmed}"));
         let mut parts = trimmed.split_whitespace();
@@ -428,7 +430,7 @@ impl EngineHost for MockEngineHost {
                 format!("spawned entity {id} ({name})")
             }
             Some("destroy") => {
-                let id: u64 = parts.next().ok_or_else(|| "usage: destroy <id>".to_string())?.parse().map_err(|_| "invalid entity id".to_string())?;
+                let id: u64 = parts.next().ok_or_else(|| Error::Invalid("usage: destroy <id>".to_string()))?.parse().map_err(|_| Error::Invalid("invalid entity id".to_string()))?;
                 self.destroy_entity(id)?;
                 format!("destroyed entity {id}")
             }
@@ -444,7 +446,7 @@ impl EngineHost for MockEngineHost {
             Some(other) => {
                 let err = format!("unknown command: {other}");
                 self.push_log(LogLevel::Error, err.clone());
-                return Err(err);
+                return Err(Error::EngineHost(err));
             }
         };
         if !reply.is_empty() {
@@ -453,21 +455,21 @@ impl EngineHost for MockEngineHost {
         Ok(reply)
     }
 
-    fn list_entities_json(&self) -> Result<String, String> {
+    fn list_entities_json(&self) -> Result<String> {
         let list: Vec<&Value> = self.entities.values().collect();
-        serde_json::to_string(&list).map_err(|e| format!("encode entities JSON: {e}"))
+        Ok(serde_json::to_string(&list)?)
     }
 
-    fn get_entity_json(&self, entity_id: u64) -> Result<String, String> {
-        let val = self.entities.get(&entity_id).ok_or_else(|| format!("unknown entity id: {entity_id}"))?;
-        serde_json::to_string_pretty(val).map_err(|e| format!("encode entity JSON: {e}"))
+    fn get_entity_json(&self, entity_id: u64) -> Result<String> {
+        let val = self.entities.get(&entity_id).ok_or_else(|| Error::NotFound(format!("entity id: {entity_id}")))?;
+        Ok(serde_json::to_string_pretty(val)?)
     }
 
-    fn set_entity_json(&mut self, entity_id: u64, json: &str) -> Result<(), String> {
+    fn set_entity_json(&mut self, entity_id: u64, json: &str) -> Result<()> {
         if !self.entities.contains_key(&entity_id) {
-            return Err(format!("unknown entity id: {entity_id}"));
+            return Err(Error::NotFound(format!("entity id: {entity_id}")));
         }
-        let parsed: Value = serde_json::from_str(json).map_err(|e| format!("invalid entity JSON: {e}"))?;
+        let parsed: Value = serde_json::from_str(json)?;
         self.entities.insert(entity_id, parsed);
         self.push_log(LogLevel::Info, format!("updated entity {entity_id}"));
         Ok(())
@@ -481,28 +483,28 @@ impl EngineHost for MockEngineHost {
         out.extend(self.logs.drain(..));
     }
 
-    fn set_component_json(&mut self, entity_id: u64, component_name: &str, component_json: &str) -> Result<(), String> {
+    fn set_component_json(&mut self, entity_id: u64, component_name: &str, component_json: &str) -> Result<()> {
         if component_name.trim().is_empty() {
-            return Err("component name cannot be empty".to_string());
+            return Err(Error::Invalid("component name cannot be empty".to_string()));
         }
-        let patch: Value = serde_json::from_str(component_json).map_err(|e| format!("invalid component JSON: {e}"))?;
+        let patch: Value = serde_json::from_str(component_json)?;
         if !patch.is_object() {
-            return Err("component JSON payload must be an object".to_string());
+            return Err(Error::Invalid("component JSON payload must be an object".to_string()));
         }
-        let entity = self.entities.get_mut(&entity_id).ok_or_else(|| format!("unknown entity id: {entity_id}"))?;
-        let obj = entity.as_object_mut().ok_or_else(|| format!("entity {entity_id} is not an object"))?;
+        let entity = self.entities.get_mut(&entity_id).ok_or_else(|| Error::NotFound(format!("entity id: {entity_id}")))?;
+        let obj = entity.as_object_mut().ok_or_else(|| Error::Invalid(format!("entity {entity_id} is not an object")))?;
         let components = obj.entry("components".to_string()).or_insert_with(|| json!({}));
-        let comp_map = components.as_object_mut().ok_or_else(|| "entity components field is not an object".to_string())?;
+        let comp_map = components.as_object_mut().ok_or_else(|| Error::Invalid("entity components field is not an object".to_string()))?;
         comp_map.insert(component_name.to_string(), patch);
         self.push_log(LogLevel::Info, format!("patched component {component_name} on entity {entity_id}"));
         Ok(())
     }
 
-    fn reload_asset(&mut self, logical_path: &str) -> Result<(), String> {
+    fn reload_asset(&mut self, logical_path: &str) -> Result<()> {
         let trimmed = logical_path.trim();
         let valid = trimmed == "*" || (!trimmed.is_empty() && !trimmed.starts_with('/') && !trimmed.contains('\\') && !trimmed.split('/').any(|seg| seg == ".."));
         if !valid {
-            return Err(format!("invalid logical asset path: {logical_path}"));
+            return Err(Error::Invalid(format!("invalid logical asset path: {logical_path}")));
         }
         self.metrics.hot_reload_count = self.metrics.hot_reload_count.saturating_add(1);
         self.last_reloaded_asset = Some(trimmed.to_string());
@@ -510,35 +512,35 @@ impl EngineHost for MockEngineHost {
         Ok(())
     }
 
-    fn trigger_feedback_cue(&mut self, cue_name: &str, intensity: f32, duration_ms: u32) -> Result<(), String> {
+    fn trigger_feedback_cue(&mut self, cue_name: &str, intensity: f32, duration_ms: u32) -> Result<()> {
         let trimmed = cue_name.trim();
         if trimmed.is_empty() {
-            return Err("feedback cue name cannot be empty".to_string());
+            return Err(Error::Invalid("feedback cue name cannot be empty".to_string()));
         }
         if !intensity.is_finite() || !(0.0..=1.0).contains(&intensity) {
-            return Err(format!("feedback cue intensity must be within [0.0, 1.0]: {intensity}"));
+            return Err(Error::Invalid(format!("feedback cue intensity must be within [0.0, 1.0]: {intensity}")));
         }
         self.feedback_cues.push((trimmed.to_string(), intensity, duration_ms));
         self.push_log(LogLevel::Info, format!("feedback cue: {trimmed} intensity={intensity:.2} duration={duration_ms}ms"));
         Ok(())
     }
 
-    fn list_subsystems_json(&self) -> Result<String, String> {
+    fn list_subsystems_json(&self) -> Result<String> {
         let list: Vec<Value> = self.subsystems.iter().map(|s| json!({ "kind": s.kind, "active": s.active, "available": s.available })).collect();
-        serde_json::to_string(&list).map_err(|e| format!("encode subsystems JSON: {e}"))
+        Ok(serde_json::to_string(&list)?)
     }
 
-    fn select_subsystem(&mut self, kind: &str, backend_name: &str) -> Result<(), String> {
-        let slot = self.subsystems.iter_mut().find(|s| s.kind == kind).ok_or_else(|| format!("unknown subsystem kind: {kind}"))?;
+    fn select_subsystem(&mut self, kind: &str, backend_name: &str) -> Result<()> {
+        let slot = self.subsystems.iter_mut().find(|s| s.kind == kind).ok_or_else(|| Error::NotFound(format!("subsystem kind: {kind}")))?;
         if !slot.available.contains(&backend_name) {
-            return Err(format!("unsupported backend '{backend_name}' for subsystem '{kind}'"));
+            return Err(Error::Invalid(format!("unsupported backend '{backend_name}' for subsystem '{kind}'")));
         }
         slot.active = backend_name.to_string();
         self.push_log(LogLevel::Info, format!("subsystem {kind} -> {backend_name}"));
         Ok(())
     }
 
-    fn exec_script(&mut self, luau_source: &str) -> Result<String, String> {
+    fn exec_script(&mut self, luau_source: &str) -> Result<String> {
         let warnings = validate_strict_luau(luau_source)?;
         let mut printed = Vec::new();
         let mut returned = None;
@@ -553,20 +555,19 @@ impl EngineHost for MockEngineHost {
             }
         }
         self.push_log(LogLevel::Info, format!("[luau] executed {} line(s) ({} warning(s))", luau_source.lines().count(), warnings.len()));
-        serde_json::to_string(&json!({
+        Ok(serde_json::to_string(&json!({
             "ok": true,
             "valid": true,
             "warnings": warnings,
             "output": printed,
             "return": returned,
             "backend": "mock"
-        }))
-        .map_err(|e| format!("encode script output JSON: {e}"))
+        }))?)
     }
 
-    fn spawn_entity(&mut self, prefab_json: &str) -> Result<u64, String> {
-        let mut parsed: Value = if prefab_json.trim().is_empty() { json!({}) } else { serde_json::from_str(prefab_json).map_err(|e| format!("invalid prefab JSON: {e}"))? };
-        let obj = parsed.as_object_mut().ok_or_else(|| "prefab JSON must be an object".to_string())?;
+    fn spawn_entity(&mut self, prefab_json: &str) -> Result<u64> {
+        let mut parsed: Value = if prefab_json.trim().is_empty() { json!({}) } else { serde_json::from_str(prefab_json)? };
+        let obj = parsed.as_object_mut().ok_or_else(|| Error::Invalid("prefab JSON must be an object".to_string()))?;
         let id = self.next_entity_id;
         self.next_entity_id = self.next_entity_id.saturating_add(1);
         obj.insert("id".into(), json!(id));
@@ -583,21 +584,21 @@ impl EngineHost for MockEngineHost {
         Ok(id)
     }
 
-    fn destroy_entity(&mut self, entity_id: u64) -> Result<(), String> {
+    fn destroy_entity(&mut self, entity_id: u64) -> Result<()> {
         if self.entities.remove(&entity_id).is_none() {
-            return Err(format!("unknown entity id: {entity_id}"));
+            return Err(Error::NotFound(format!("entity id: {entity_id}")));
         }
         self.metrics.entity_count = self.entities.len() as u32;
         self.push_log(LogLevel::Info, format!("destroyed entity {entity_id}"));
         Ok(())
     }
 
-    fn load_scene(&mut self, scene_spec_json: &str) -> Result<(), String> {
-        let spec: Value = serde_json::from_str(scene_spec_json).map_err(|e| format!("invalid scene spec JSON: {e}"))?;
+    fn load_scene(&mut self, scene_spec_json: &str) -> Result<()> {
+        let spec: Value = serde_json::from_str(scene_spec_json)?;
         let mode_name = spec.get("mode").and_then(Value::as_str).unwrap_or("field");
         let allowed = ["field", "battle", "camp", "shop", "dialogue", "title", "world_map"];
         if !allowed.contains(&mode_name) {
-            return Err(format!("unknown scene mode: {mode_name}"));
+            return Err(Error::Invalid(format!("unknown scene mode: {mode_name}")));
         }
         let scene_name = spec.get("scene").and_then(Value::as_str).unwrap_or(mode_name);
         self.active_mode_name = mode_name.to_string();
@@ -624,7 +625,7 @@ impl EngineHost for MockEngineHost {
         Ok(())
     }
 
-    fn get_state_json(&self, domain: &str) -> Result<String, String> {
+    fn get_state_json(&self, domain: &str) -> Result<String> {
         let trimmed = domain.trim();
         if trimmed == "*" || trimmed == "all" {
             let mut root = Map::new();
@@ -634,27 +635,27 @@ impl EngineHost for MockEngineHost {
             for (k, v) in &self.domains {
                 root.insert(k.clone(), v.clone());
             }
-            return serde_json::to_string_pretty(&Value::Object(root)).map_err(|e| format!("encode state JSON: {e}"));
+            return Ok(serde_json::to_string_pretty(&Value::Object(root))?);
         }
-        let val = self.domains.get(trimmed).ok_or_else(|| format!("unknown state domain: {trimmed} (expected one of {})", ENGINE_STATE_DOMAINS.join(", ")))?;
-        serde_json::to_string_pretty(val).map_err(|e| format!("encode domain JSON: {e}"))
+        let val = self.domains.get(trimmed).ok_or_else(|| Error::NotFound(format!("state domain: {trimmed} (expected one of {})", ENGINE_STATE_DOMAINS.join(", "))))?;
+        Ok(serde_json::to_string_pretty(val)?)
     }
 
-    fn set_state_json(&mut self, domain: &str, patch_json: &str) -> Result<(), String> {
+    fn set_state_json(&mut self, domain: &str, patch_json: &str) -> Result<()> {
         let trimmed = domain.trim();
-        let slot = self.domains.get_mut(trimmed).ok_or_else(|| format!("unknown state domain: {trimmed}"))?;
-        let patch: Value = serde_json::from_str(patch_json).map_err(|e| format!("invalid patch JSON for {trimmed}: {e}"))?;
+        let slot = self.domains.get_mut(trimmed).ok_or_else(|| Error::NotFound(format!("state domain: {trimmed}")))?;
+        let patch: Value = serde_json::from_str(patch_json)?;
         if !patch.is_object() {
-            return Err(format!("patch JSON for {trimmed} must be an object"));
+            return Err(Error::Invalid(format!("patch JSON for {trimmed} must be an object")));
         }
         deep_merge(slot, &patch);
         self.push_log(LogLevel::Info, format!("patched state domain '{trimmed}'"));
         Ok(())
     }
 
-    fn set_time_scale(&mut self, time_scale: f64) -> Result<(), String> {
+    fn set_time_scale(&mut self, time_scale: f64) -> Result<()> {
         if !time_scale.is_finite() || !(0.25..=4.0).contains(&time_scale) {
-            return Err(format!("time_scale ({time_scale}) must be within [0.25, 4.0]"));
+            return Err(Error::Invalid(format!("time_scale ({time_scale}) must be within [0.25, 4.0]")));
         }
         self.time_scale = time_scale;
         self.push_log(LogLevel::Info, format!("time_scale -> {time_scale:.2}x"));

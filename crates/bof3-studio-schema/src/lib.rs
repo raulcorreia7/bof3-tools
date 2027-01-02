@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Canonical shared DTO schemas for BOF3 Studio HTTP/WebSocket APIs, with `ts-rs`
 //! TypeScript generation so Rust backends and TypeScript frontends never drift.
 

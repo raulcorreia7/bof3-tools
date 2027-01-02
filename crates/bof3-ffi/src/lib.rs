@@ -1,9 +1,13 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! C11 ABI bindings for the Breath of Fire III disc, EMI, format, catalog and asset decoders.
 //!
 //! External tools (Python, Blender, C/C++) link against `libbof3_ffi` (`cdylib` or `staticlib`)
 //! with `include/bof3_tools.h`. Every exported entry point wraps its work in `catch_unwind`,
 //! reports explicit status codes plus a thread-local error message, and returns caller-freed
 //! byte buffers released through [`bof3_free_bytes`].
+
+// Pure C11 ABI edge symbols intentionally retain `bof3_` / `Bof3` prefixes for linker safety.
+#![allow(clippy::module_name_repetitions)]
 
 use std::ffi::{CStr, c_char};
 

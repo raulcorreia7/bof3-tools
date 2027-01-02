@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The encounter block of an area: eight encounters and eight enemy records (`0x800E4000`).
 //!
 //! The block is 1,160 bytes. Eight encounters of 9 bytes come first: the enemy indexes of the encounter
@@ -117,12 +118,12 @@ pub struct Enemy {
 
 /// One encounter block: the encounters of an area and the enemies they draw.
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Eq, PartialEq)]
-pub struct EncounterBlock {
+pub struct Block {
     pub encounters: Vec<Encounter>,
     pub enemies: Vec<Enemy>,
 }
 
-impl EncounterBlock {
+impl Block {
     /// Reads an encounter block from an area's encounter payload.
     pub fn parse(payload: &[u8]) -> Result<Self> {
         if payload.len() < BLOCK_BYTES {
@@ -183,14 +184,13 @@ fn put_u16(record: &mut [u8], at: usize, value: u16) {
 }
 
 /// Writes one encounter's enemy indexes and appearance rate into its 9-byte record.
-pub fn put_encounter(record: &mut [u8], encounter: &Encounter) -> std::result::Result<(), String> {
+pub fn put(record: &mut [u8], encounter: &Encounter) {
     record[..ENCOUNTER_ENEMIES].copy_from_slice(&encounter.enemies);
     record[ENCOUNTER_ENEMIES] = encounter.appearance_rate;
-    Ok(())
 }
 
 /// Writes one enemy's named bytes into its 0x88-byte record. Bytes no field names keep their stored values.
-pub fn put_enemy(record: &mut [u8], enemy: &Enemy) -> std::result::Result<(), String> {
+pub fn put_enemy(record: &mut [u8], enemy: &Enemy) {
     put_name(record, &enemy.name);
     put_u16(record, 0x08, enemy.enemy_id);
     record[0x0a] = enemy.choice_ai;
@@ -217,7 +217,6 @@ pub fn put_enemy(record: &mut [u8], enemy: &Enemy) -> std::result::Result<(), St
         record[at + 8..at + 16].copy_from_slice(&block.skills);
     }
     record[0x78..0x81].copy_from_slice(&enemy.resistances);
-    Ok(())
 }
 
 #[cfg(test)]
@@ -238,6 +237,6 @@ mod tests {
 
     #[test]
     fn a_short_block_is_an_error() {
-        assert!(matches!(EncounterBlock::parse(&block()[..100]), Err(Error::EncounterBlockShort { bytes: 100 })));
+        assert!(matches!(Block::parse(&block()[..100]), Err(Error::EncounterBlockShort { bytes: 100 })));
     }
 }

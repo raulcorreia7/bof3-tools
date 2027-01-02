@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Central transport-agnostic route dispatcher for all BOF3 Studio API endpoints.
 
 use std::borrow::Cow;
@@ -5,7 +6,7 @@ use std::borrow::Cow;
 use bof3_studio_schema::CapabilitiesResponse;
 use serde_json::json;
 
-use super::{ApiRequest, ApiResponse, StudioState, assets, editors, engine, media, substitutions, update};
+use super::{Request, Response, StudioState, assets, editors, engine, media, substitutions, update};
 
 pub const WORKSPACES: [&str; 13] = ["engine", "party", "tables", "events", "lighting", "script", "l10n", "catalog", "sprite", "area", "media", "save", "modern"];
 
@@ -37,10 +38,10 @@ pub fn capabilities_payload(state: &StudioState) -> CapabilitiesResponse {
 }
 
 /// Dispatches any Studio API request (whether prefixed with `/api/v1/studio/`, `/api/`, or bare route).
-pub fn dispatch(state: &StudioState, req: &ApiRequest) -> ApiResponse {
+pub fn dispatch(state: &StudioState, req: &Request) -> Response {
     if req.method == "GET" && (req.path == "/api/v1/health" || req.path == "/health") {
         let layout = state.data_layout.as_ref();
-        return ApiResponse::ok_json(&json!({
+        return Response::ok_json(&json!({
             "ok": true,
             "studio": true,
             "data_dir": layout.is_some(),
@@ -53,7 +54,7 @@ pub fn dispatch(state: &StudioState, req: &ApiRequest) -> ApiResponse {
         }));
     }
     if req.method == "GET" && (req.path == "/api/v1/capabilities" || req.path == "/capabilities") {
-        return ApiResponse::ok_json(&capabilities_payload(state));
+        return Response::ok_json(&capabilities_payload(state));
     }
 
     let normalized = normalize_studio_path(&req.path);
@@ -147,6 +148,6 @@ pub fn dispatch(state: &StudioState, req: &ApiRequest) -> ApiResponse {
         ("GET", "/api/luau/modern-template") => substitutions::luau_modern_template_route(&req.query),
         ("GET", "/api/placeholder/texture") => substitutions::placeholder_texture_route(&req.query),
 
-        _ => ApiResponse::error(404, &format!("no route for {} {}", req.method, req.path)),
+        _ => Response::error(404, &format!("no route for {} {}", req.method, req.path)),
     }
 }

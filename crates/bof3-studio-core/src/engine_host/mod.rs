@@ -1,13 +1,14 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Narrow `EngineHost` seam enabling integrated player and editor execution.
 //!
 //! Provides:
 //! 1. The exact C11 `editor_host` ABI v1 contract and optional dynamic loader behind
 //!    `--features editor-ffi` (zero mandatory C++ dependency).
-//! 2. `ExternalDevProcessHost` for launching and hot-reload syncing an external Dev-Mode process.
-//! 3. `MockEngineHost` for deterministic offline unit tests, live RGBA viewport preview,
+//! 2. `DevProcess` for launching and hot-reload syncing an external Dev-Mode process.
+//! 3. `Mock` for deterministic offline unit tests, live RGBA viewport preview,
 //!    input injection, JSON hierarchy/inspector round-trips, and DevConsole command streaming.
-//! 4. `EngineHostFactory::auto_connect()` probing `OPENBOF_EDITOR_HOST` -> external dev process
-//!    -> `MockEngineHost`.
+//! 4. `Factory::auto_connect()` probing `OPENBOF_EDITOR_HOST` -> external dev process
+//!    -> `Mock`.
 
 pub mod abi;
 pub mod dynamic;
@@ -16,25 +17,25 @@ pub mod mock;
 
 use std::path::PathBuf;
 
-use crate::pack::PackOptions;
+use crate::pack::Options;
 
 pub use abi::{
     EDITOR_HOST_ABI_VERSION, EDITOR_HOST_SYMBOLS, ENGINE_STATE_DOMAINS, EditorHostConfigC, EngineHost, HostInputState, HostMetrics, LiveEditCapabilities, LogEntry, LogLevel, PlayMode,
     RuntimeControlCapabilities,
 };
-pub use dynamic::DynamicEditorHost;
-pub use external::ExternalDevProcessHost;
-pub use mock::MockEngineHost;
+pub use dynamic::Dynamic;
+pub use external::DevProcess;
+pub use mock::Mock;
 
-/// Selected backend descriptor returned by [`EngineHostFactory::auto_connect`].
+/// Selected backend descriptor returned by [`Factory::auto_connect`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum EngineHostKind {
+pub enum Kind {
     DynamicFfi,
     ExternalProcess,
     Mock,
 }
 
-impl EngineHostKind {
+impl Kind {
     pub const fn label(self) -> &'static str {
         match self {
             Self::DynamicFfi => "dynamic_ffi",
@@ -44,23 +45,23 @@ impl EngineHostKind {
     }
 }
 
-/// Automatic connection resolver: `OPENBOF_EDITOR_HOST` -> `ExternalDevProcessHost` -> `MockEngineHost`.
-pub struct EngineHostFactory;
+/// Automatic connection resolver: `OPENBOF_EDITOR_HOST` -> `DevProcess` -> `Mock`.
+pub struct Factory;
 
-impl EngineHostFactory {
+impl Factory {
     /// Connects to the richest available host backend using environment discovery.
     ///
     /// Order:
     /// 1. `OPENBOF_EDITOR_HOST` shared library (when built with `--features editor-ffi` on Unix).
     /// 2. `BOF3_DEV_HOST_EXE` external process pointing at an existing file (syncing to `mods_root`).
-    /// 3. Deterministic offline `MockEngineHost`.
-    pub fn auto_connect(workspace_root: Option<PathBuf>, mods_root: Option<PathBuf>) -> (EngineHostKind, Box<dyn EngineHost + Send>) {
+    /// 3. Deterministic offline `Mock`.
+    pub fn auto_connect(workspace_root: Option<PathBuf>, mods_root: Option<PathBuf>) -> (Kind, Box<dyn EngineHost + Send>) {
         #[cfg(all(feature = "editor-ffi", unix))]
         if let Ok(lib_path) = std::env::var("OPENBOF_EDITOR_HOST")
             && !lib_path.trim().is_empty()
-            && let Ok(host) = DynamicEditorHost::load(std::path::Path::new(&lib_path))
+            && let Ok(host) = Dynamic::load(std::path::Path::new(&lib_path))
         {
-            return (EngineHostKind::DynamicFfi, Box::new(host));
+            return (Kind::DynamicFfi, Box::new(host));
         }
 
         if let Ok(exe_str) = std::env::var("BOF3_DEV_HOST_EXE") {
@@ -68,19 +69,19 @@ impl EngineHostFactory {
             if exe.is_file() {
                 let ws_root = workspace_root.unwrap_or_else(|| PathBuf::from("bof3-studio-workspace"));
                 let m_root = mods_root.unwrap_or_else(|| ws_root.join("mods"));
-                let opts = PackOptions::assets_default("studio.live", "Studio Live Sync", "0.1.0");
-                return (EngineHostKind::ExternalProcess, Box::new(ExternalDevProcessHost::new(exe, Vec::new(), ws_root, m_root, opts)));
+                let opts = Options::assets_default("studio.live", "Studio Live Sync", "0.1.0");
+                return (Kind::ExternalProcess, Box::new(DevProcess::new(exe, Vec::new(), ws_root, m_root, opts)));
             }
         }
 
-        (EngineHostKind::Mock, Box::new(MockEngineHost::new()))
+        (Kind::Mock, Box::new(Mock::new()))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::layers::LayerStack;
+    use crate::layers::Stack;
     use crate::workspace::Workspace;
     use serde_json::{Value, json};
     use std::collections::BTreeMap;
@@ -120,7 +121,7 @@ mod tests {
         let Ok(lib_path) = std::env::var("ENGINE_EDITOR_FFI_LIB") else {
             return;
         };
-        let mut host = DynamicEditorHost::load(Path::new(&lib_path)).expect("load live libengine_editor_ffi");
+        let mut host = Dynamic::load(Path::new(&lib_path)).expect("load live libengine_editor_ffi");
         assert_eq!(EngineHost::mode(&host), PlayMode::Stopped);
         host.set_mode(PlayMode::Playing).expect("enter playing");
         host.tick(1.0 / 60.0).expect("tick");
@@ -138,8 +139,8 @@ mod tests {
 
     #[test]
     fn auto_connect_falls_back_to_mock_host() {
-        let (kind, mut host) = EngineHostFactory::auto_connect(None, None);
-        if kind == EngineHostKind::Mock {
+        let (kind, mut host) = Factory::auto_connect(None, None);
+        if kind == Kind::Mock {
             assert_eq!(host.mode(), PlayMode::Stopped);
             assert!(host.exec_command("help").is_ok());
         }
@@ -147,7 +148,7 @@ mod tests {
 
     #[test]
     fn mock_host_lifecycle_viewport_input_entities_and_console_round_trip() {
-        let mut host = MockEngineHost::new();
+        let mut host = Mock::new();
         assert_eq!(host.mode(), PlayMode::Stopped);
         host.set_mode(PlayMode::Playing).expect("play");
         host.set_input(HostInputState { buttons_mask: 1, left_x: 1.0, left_y: -0.5, right_x: 0.0, right_y: 0.0 });
@@ -183,7 +184,7 @@ mod tests {
 
     #[test]
     fn mock_host_live_edit_controls_round_trip() {
-        let mut host = MockEngineHost::new();
+        let mut host = Mock::new();
 
         host.set_component_json(2, "Transform", r#"{"position":[7,8,9]}"#).expect("patch transform");
         assert!(host.get_entity_json(2).expect("hero").contains("Transform"));
@@ -217,7 +218,7 @@ mod tests {
     #[test]
     fn mock_host_runtime_control_domains_scene_and_scripts_round_trip() {
         assert_eq!(ENGINE_STATE_DOMAINS.len(), 12);
-        let mut host = MockEngineHost::new();
+        let mut host = Mock::new();
 
         // All 12 state domains are readable and patchable.
         for domain in ENGINE_STATE_DOMAINS {
@@ -257,11 +258,11 @@ mod tests {
         let ws_dir = base.join("ws");
         let mods_dir = base.join("mods");
         let ws = Workspace::open_or_create(&ws_dir).expect("ws");
-        let mut stack = LayerStack::default();
+        let mut stack = Stack::default();
         stack.put_in_layer(&ws, "user", "textures/test.png", "texture", b"PNG", BTreeMap::new()).expect("put");
         stack.save_to_workspace(&ws).expect("save stack");
 
-        let mut ext = ExternalDevProcessHost::new(PathBuf::from("nonexistent-dev-bin"), Vec::new(), ws_dir, mods_dir.clone(), PackOptions::assets_default("demo.ext", "Demo Ext", "1.0.0"));
+        let mut ext = DevProcess::new(PathBuf::from("nonexistent-dev-bin"), Vec::new(), ws_dir, mods_dir.clone(), Options::assets_default("demo.ext", "Demo Ext", "1.0.0"));
         ext.hot_reload().expect("hot reload sync");
         assert_eq!(ext.poll_metrics().hot_reload_count, 1);
         assert!(mods_dir.join("demo.ext/textures/test.png").is_file());

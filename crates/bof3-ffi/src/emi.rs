@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Opaque EMI archive handle, packer, LZ77/LZSS codecs and text codec (`bof3-emi`).
 
 use std::ffi::c_char;
@@ -5,8 +6,9 @@ use std::fs;
 use std::ptr;
 use std::slice;
 
+use bof3_emi::pack::{self, Payload};
 use bof3_emi::text::codec::{self as text_codec, Encoding};
-use bof3_emi::{Archive, Payload, lz77, lzss, pack_payloads};
+use bof3_emi::{Archive, lz77, lzss};
 use bof3_formats::{Format, classify, registry};
 
 use crate::bytes::{Bof3Bytes, clear_out_bytes, write_out_bytes};
@@ -269,7 +271,7 @@ pub unsafe extern "C" fn bof3_emi_pack(archive_version: u32, entries: *const Bof
             let bytes = unsafe { read_slice(item.data, item.len, &format!("entries[{index}].data")) }?;
             payloads.push(Payload { bytes, file_type: item.file_type, ram_ptr: item.ram_ptr });
         }
-        let archive = pack_payloads(archive_version, &payloads).map_err(|error| (BOF3_ERR_ENCODE, format!("pack EMI archive: {error}")))?;
+        let archive = pack::payloads(archive_version, &payloads).map_err(|error| (BOF3_ERR_ENCODE, format!("pack EMI archive: {error}")))?;
         // SAFETY: Caller guarantees `out_archive` is writable if non-null.
         unsafe { write_out_bytes(out_archive, archive, "out_archive") }
     })

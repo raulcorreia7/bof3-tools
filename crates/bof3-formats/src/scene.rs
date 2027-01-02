@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Area scene table codec (`0x800E3800`).
 //!
 //! One WORLD* archive's scene/step table: a `u32` count then 8-byte records.
@@ -42,8 +43,8 @@ pub static ACTOR_DEFS: Description = Description {
 };
 
 /// Decodes the table and encodes it again; `Err` names the first difference.
-fn round_trip(_entry: &Entry, payload: &[u8]) -> Result<(), String> {
-    let table = SceneTable::decode(payload).map_err(|error| error.to_string())?;
+fn round_trip(_entry: &Entry, payload: &[u8]) -> crate::error::Result<()> {
+    let table = Table::decode(payload).map_err(|error| crate::error::Error::RoundTrip(error.to_string()))?;
     difference(&table.encode(), payload)
 }
 
@@ -57,7 +58,7 @@ pub const MAX_RECORDS: u32 = 0xff;
 
 /// One scene record, with the work field its byte reaches in parentheses.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
-pub struct SceneRecord {
+pub struct Record {
     /// Match key (`@0x8014DD3C`, `@0x80167E00`) and the id getter
     /// `emi/etc/game/00@0x801ACE9C` reads.
     pub id: u16,
@@ -73,7 +74,7 @@ pub struct SceneRecord {
     pub script_section: u8,
 }
 
-impl SceneRecord {
+impl Record {
     fn read(record: &[u8]) -> Self {
         Self { id: u16_le(record, 0), clut_select: u16_le(record, 2), texture_page: record[4], texture_v: record[5], texture_mode: record[6], script_section: record[7] }
     }
@@ -90,11 +91,11 @@ impl SceneRecord {
 
 /// One archive's scene records, in table order.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct SceneTable {
-    records: Vec<SceneRecord>,
+pub struct Table {
+    records: Vec<Record>,
 }
 
-impl SceneTable {
+impl Table {
     /// Reads a `0x800E3800` payload.
     pub fn decode(bytes: &[u8]) -> Result<Self, Error> {
         let count = if bytes.len() >= COUNT_BYTES { u32_le(bytes, 0) } else { 0 };
@@ -104,19 +105,19 @@ impl SceneTable {
         let records = (0..count as usize)
             .map(|index| {
                 let at = COUNT_BYTES + index * RECORD_BYTES;
-                SceneRecord::read(&bytes[at..at + RECORD_BYTES])
+                Record::read(&bytes[at..at + RECORD_BYTES])
             })
             .collect();
         Ok(Self { records })
     }
 
     /// The records, in table order.
-    pub fn records(&self) -> &[SceneRecord] {
+    pub fn records(&self) -> &[Record] {
         &self.records
     }
 
     /// The record at `index`, if the table holds one.
-    pub fn record(&self, index: usize) -> Option<&SceneRecord> {
+    pub fn record(&self, index: usize) -> Option<&Record> {
         self.records.get(index)
     }
 
@@ -144,6 +145,6 @@ impl SceneTable {
 /// The scene records as JSON. The record is `AreaActorDef` in `decomp/include/world/area.h`, the
 /// one C definition of a scene record; its format is `wiki: formats/area#0x800e3800-scenestep-table`.
 fn derive(_load_arg: u32, payload: &[u8]) -> Result<Vec<Derived>> {
-    let data = SceneTable::decode(payload)?.json().into_bytes();
+    let data = Table::decode(payload)?.json().into_bytes();
     Ok(vec![Derived { role: "json", extension: "json", data }])
 }

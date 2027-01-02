@@ -1,8 +1,9 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The type-8 cue table: one record per sound cue of a bank
 //! (`wiki: formats/audio#emi-type-8-cue-records`). The records are read by the `emi` crate, which
 //! the audio library also uses; this module binds them to the registry.
 
-use bof3_emi::cue::CueTable;
+use bof3_emi::cue::Table;
 use bof3_emi::{Entry, TYPE_CUE};
 
 use crate::error::Result;
@@ -26,14 +27,14 @@ pub static TABLE: Description = Description {
 };
 
 /// Decodes the table and encodes it again; `Err` names the first difference.
-fn round_trip(_entry: &Entry, payload: &[u8]) -> Result<(), String> {
-    let table = CueTable::decode(payload).map_err(|error| error.to_string())?;
+fn round_trip(_entry: &Entry, payload: &[u8]) -> crate::error::Result<()> {
+    let table = Table::decode(payload).map_err(|error| crate::error::Error::RoundTrip(error.to_string()))?;
     difference(&table.encode(), payload)
 }
 
 /// The cue records as JSON. The record is `EmiCue` in `decomp/include/audio/cue.h`, the one C
 /// definition of a cue record; its format is `wiki: formats/audio#emi-type-8-cue-records`.
 fn derive(_load_arg: u32, payload: &[u8]) -> Result<Vec<Derived>> {
-    let data = CueTable::decode(payload).map_err(bof3_emi::Error::from)?.json().into_bytes();
+    let data = Table::decode(payload).map_err(bof3_emi::Error::from)?.json().into_bytes();
     Ok(vec![Derived { role: "json", extension: "json", data }])
 }

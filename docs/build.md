@@ -1,28 +1,28 @@
 # Build and test
 
-How to build and check the unified 20-crate Rust workspace (`bof3`, `bof3-player`,
-`bof3-studio-core`, `bof3-studio-schema`, `bof3-studio-wasm`, `bof3-edit`, `bof3-ffi`,
-and `bof3-openbof-ffi`). For a ready-made binary, use a
-[release archive](https://github.com/raulcorreia7/bof3-tools/releases) instead.
+How to build and check the unified 13-crate Rust workspace (`bof3`, `bof3-studio-core`,
+`bof3-studio-schema`, `bof3-studio-wasm`, `bof3-edit`, `bof3-ffi`, and `bof3-openbof-ffi`). For a
+ready-made binary, use a [release archive](https://github.com/raulcorreia7/bof3-tools/releases)
+instead. PlayStation format, disc, audio, and machine crates (`psx-formats`, `psx-cd`, `psx-audio`,
+`psx-machine`, `emi`, `bof3player`) are pulled from
+[`bof3-player`](https://github.com/raulcorreia7/bof3-player).
 
 ## Requirements
 
-| Need | Version | Get it |
-| --- | --- | --- |
-| Rust (`rustup`, `cargo`) | 1.100 or later | [rustup.rs](https://rustup.rs); `rust-toolchain.toml` selects stable, and `rustup update stable` updates it |
-| `just` | any recent | runs the recipes in [`justfile`](../justfile) |
-| `blaze` | any recent | fast workspace check (`blaze check` / `just dev`) |
-| `cargo-nextest` | any recent | runs workspace tests (`cargo nextest run --workspace` / `just test`) |
-| `cargo-deny` | any | `cargo install cargo-deny --locked` (policy check: 4/4 OK) |
-| Git, GNU make, a C compiler, `pkg-config`, `python3` | any recent | your distribution's packages |
-| `wasm32-unknown-unknown` target | optional | `rustup target add wasm32-unknown-unknown` for `bof3-studio-wasm` |
-| The disc | US release, serial SLUS-00422 | your own dump: a Redump-verified CUE sheet and its two BIN tracks in one folder |
+| Need                                                 | Version                       | Get it                                                                                                      |
+| ---------------------------------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Rust (`rustup`, `cargo`)                             | 1.100 or later                | [rustup.rs](https://rustup.rs); `rust-toolchain.toml` selects stable, and `rustup update stable` updates it |
+| `just`                                               | any recent                    | runs the recipes in [`justfile`](../justfile)                                                               |
+| `blaze`                                              | any recent                    | fast workspace check (`blaze check` / `just dev`)                                                           |
+| `cargo-nextest`                                      | any recent                    | runs workspace tests (`cargo nextest run --workspace` / `just test`)                                        |
+| `cargo-deny`                                         | any                           | `cargo install cargo-deny --locked` (policy check: 4/4 OK)                                                  |
+| Git, GNU make, a C compiler, `pkg-config`, `python3` | any recent                    | your distribution's packages                                                                                |
+| `wasm32-unknown-unknown` target                      | optional                      | `rustup target add wasm32-unknown-unknown` for `bof3-studio-wasm`                                           |
+| The disc                                             | US release, serial SLUS-00422 | your own dump: a Redump-verified CUE sheet and its two BIN tracks in one folder                             |
 
-All binaries (`bof3`, `bof3-edit`, `bof3player`, `bof3player-tui`) build headless with zero GPU,
-Vulkan, or display-server dependencies. On Linux, `bof3player` only needs ALSA headers
-(`libasound2-dev` on Debian/Ubuntu, `alsa-lib` on Arch) when compiling audio playback. Run
-`make doctor` to check which host tools the Makefile targets need, or `make setup` to fetch locked
-dependencies and install `cargo-deny`.
+All binaries (`bof3`, `bof3-edit`) build headless with zero GPU, Vulkan, ALSA, or display-server
+dependencies. Run `make doctor` to check which host tools the Makefile targets need, or `make setup`
+to fetch locked dependencies and install `cargo-deny`.
 
 Keep your disc dump outside Git.
 
@@ -40,7 +40,6 @@ command-line tool or the C11 FFI library:
 ```sh
 cargo build --release --locked -p bof3
 make build-ffi   # or: cargo build --release --locked -p bof3-ffi
-cargo build --release --locked -p bof3player-app
 ```
 
 Building `bof3-ffi` produces the shared and static libraries (`libbof3_ffi.so` and `libbof3_ffi.a`
@@ -73,15 +72,15 @@ Run the full workspace gate with [`just`](../justfile):
 just check
 ```
 
-| Recipe | Command | What it verifies |
-| --- | --- | --- |
-| `just dev` | `blaze check` | Fast type and borrow check across all 20 crates |
-| `just clippy` | `cargo clippy --workspace --all-targets -- -D warnings` | Lint check with warnings denied |
-| `just deny` | `cargo deny --locked check` | Advisories, bans, licenses and sources (4/4 OK; `[licenses.private] ignore = true` skips first-party `LicenseRef-MITNC-1.0` crates) |
-| `just layers` | `python3 tools/check-layers.py` | Crate layering boundaries (`layers ok`) |
-| `just test` | `cargo nextest run --workspace` | Workspace test suite (retail cases skip without a disc) |
-| `just ffi-parity` | `OPENBOF_FFI_DIR=... BOF3_GOLDEN_DIR=... cargo test -p bof3-openbof-ffi --features live-ffi` | Differential parity against live C++23 `libopenbof_ffi.so` |
-| `just cli-ffi-verify` | `OPENBOF_FFI_DIR=... BOF3_GOLDEN_DIR=... cargo test -p bof3 --features openbof-ffi` | CLI `openbof-verify` integration tests against live `libopenbof_ffi.so` |
+| Recipe                | Command                                                                                      | What it verifies                                                                                                                    |
+| --------------------- | -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `just dev`            | `blaze check`                                                                                | Fast type and borrow check across all 13 crates                                                                                     |
+| `just clippy`         | `cargo clippy --workspace --all-targets -- -D warnings`                                      | Lint check with warnings denied                                                                                                     |
+| `just deny`           | `cargo deny --locked check`                                                                  | Advisories, bans, licenses and sources (4/4 OK; `[licenses.private] ignore = true` skips first-party `LicenseRef-MITNC-1.0` crates) |
+| `just layers`         | `python3 tools/check-layers.py`                                                              | Crate layering boundaries (`layers ok`)                                                                                             |
+| `just test`           | `cargo nextest run --workspace`                                                              | Workspace test suite (retail cases skip without a disc)                                                                             |
+| `just ffi-parity`     | `OPENBOF_FFI_DIR=... BOF3_GOLDEN_DIR=... cargo test -p bof3-openbof-ffi --features live-ffi` | Differential parity against live C++23 `libopenbof_ffi.so`                                                                          |
+| `just cli-ffi-verify` | `OPENBOF_FFI_DIR=... BOF3_GOLDEN_DIR=... cargo test -p bof3 --features openbof-ffi`          | CLI `openbof-verify` integration tests against live `libopenbof_ffi.so`                                                             |
 
 `just ffi-parity` and `just cli-ffi-verify` take positional `<ffi_dir> <golden_dir>` arguments
 pointing at the directory containing `libopenbof_ffi.so` and the golden fixtures directory. See

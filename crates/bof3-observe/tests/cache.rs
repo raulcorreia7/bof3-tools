@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! A cache file is read only when the route, the machine and the layout that made it are the
 //! current ones.
 

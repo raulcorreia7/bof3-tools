@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! A section as a PNG sprite sheet and an Aseprite JSON file.
 //!
 //! The sheet is an 8-bit indexed PNG with one row per animation a record plays and one cell per frame
@@ -22,7 +23,7 @@ use psx_formats::gfx::clut::{view_to_word, word_to_view};
 use psx_formats::gfx::png::{self, Picture};
 use serde::{Deserialize, Serialize};
 
-use super::{Animation, Bounds, COLOURS, CharacterSprites, Placement, Section, SpriteSizes, Stage, animation_bounds, compose};
+use super::{Animation, Bounds, COLOURS, CharacterSprites, Placement, Section, Sizes, Stage, animation_bounds, compose};
 use crate::animation::{TICK_MICROS, WRAPPED_TICKS, duration_ms};
 use crate::error::{Error, Result};
 use bof3_emi::replay::Vram;
@@ -203,14 +204,14 @@ fn placed(section: &Section) -> Vec<(usize, usize)> {
 
 /// The PNG and JSON of section `section` of `sprites` drawn with palette `palette`. `image` is the PNG's
 /// file name, which the JSON names.
-pub fn export(sprites: &CharacterSprites, section: usize, palette: usize, sizes: &SpriteSizes, image: &str) -> Result<Sheet> {
+pub fn export(sprites: &CharacterSprites, section: usize, palette: usize, sizes: &Sizes, image: &str) -> Result<Sheet> {
     let part = sprites.sections.get(section).ok_or_else(|| missing("section", section))?;
     export_section(part, section, palette, sizes, image)
 }
 
 /// `sprites` with the colours, texels and step durations of a sheet [`export`] wrote, in the section the
 /// sheet names.
-pub fn import(sprites: &CharacterSprites, sizes: &SpriteSizes, json: &[u8], png: &[u8]) -> Result<CharacterSprites> {
+pub fn import(sprites: &CharacterSprites, sizes: &Sizes, json: &[u8], png: &[u8]) -> Result<CharacterSprites> {
     let section = read_json(json)?.meta.bof3.section;
     let part = sprites.sections.get(section).ok_or_else(|| missing("section", section))?;
     let mut out = sprites.clone();
@@ -219,7 +220,7 @@ pub fn import(sprites: &CharacterSprites, sizes: &SpriteSizes, json: &[u8], png:
 }
 
 /// The sheet of one section; `number` is the section's place in its sprites, which the JSON records.
-pub fn export_section(section: &Section, number: usize, palette: usize, sizes: &SpriteSizes, image: &str) -> Result<Sheet> {
+pub fn export_section(section: &Section, number: usize, palette: usize, sizes: &Sizes, image: &str) -> Result<Sheet> {
     let mut stages = Stages::new(section, palette)?;
     let placed = placed(section);
     let bounds = placed
@@ -301,13 +302,13 @@ pub fn export_section(section: &Section, number: usize, palette: usize, sizes: &
         },
     };
 
-    let png = png::indexed_png(width as u32, height as u32, PNG_BITS, &png_colours(&section.palettes[palette]), &indices);
+    let png = png::indexed(width as u32, height as u32, PNG_BITS, &png_colours(&section.palettes[palette]), &indices);
     let json = serde_json::to_vec_pretty(&json).expect("a sheet serializes");
     Ok(Sheet { png, json })
 }
 
 /// `section` with the colours, texels and step durations of a sheet [`export_section`] wrote.
-pub fn import_section(section: &Section, sizes: &SpriteSizes, json: &[u8], png: &[u8]) -> Result<Section> {
+pub fn import_section(section: &Section, sizes: &Sizes, json: &[u8], png: &[u8]) -> Result<Section> {
     let json = read_json(json)?;
     let picture = match png::read(png)? {
         Picture::Indexed(picture) if picture.bits == PNG_BITS => picture,
@@ -360,7 +361,7 @@ fn recolour(palette: &mut super::Palette, picked: &[[u8; 4]]) -> Result<()> {
 }
 
 /// The sheet texels the PNG repaints, as `(sheet, u, v) -> (index, place)`; two poses must agree on a shared texel.
-fn collect_texel_changes(section: &Section, stages: &mut Stages, sizes: &SpriteSizes, poses: &[Pose], bounds: Bounds, picture: &png::Indexed) -> Result<TexelChanges> {
+fn collect_texel_changes(section: &Section, stages: &mut Stages, sizes: &Sizes, poses: &[Pose], bounds: Bounds, picture: &png::Indexed) -> Result<TexelChanges> {
     let width = picture.width as usize;
     let mut changes = TexelChanges::new();
     for pose in poses {
@@ -467,7 +468,7 @@ mod tests {
         let pose = &json["meta"]["bof3"]["poses"][pose];
         let (x, y) = (pose["x"].as_u64().unwrap() as usize + dot.0, pose["y"].as_u64().unwrap() as usize + dot.1);
         picture.indices[y * picture.width as usize + x] = index;
-        png::indexed_png(picture.width, picture.height, PNG_BITS, &picture.colors, &picture.indices)
+        png::indexed(picture.width, picture.height, PNG_BITS, &picture.colors, &picture.indices)
     }
 
     #[test]

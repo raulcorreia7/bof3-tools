@@ -1,12 +1,14 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 mod support;
 
 use std::fs;
 
+use bof3_emi::Archive;
 use bof3_emi::emi::{HEADER_SIZE, SECTOR_SIZE, TOC_ENTRY_SIZE};
 use bof3_emi::fixtures::archive_at;
 use bof3_emi::pack::rebuild_placed;
+use bof3_emi::pack::{self, Entry as PackEntry};
 use bof3_emi::verify::first_difference;
-use bof3_emi::{Archive, PackEntry, pack, pack_payloads};
 
 fn uneven_padding_archive() -> Vec<u8> {
     let payloads = [b"abc".as_slice(), b"defgh".as_slice(), b"ijk".as_slice()];
@@ -87,7 +89,7 @@ fn packs_and_roundtrips_entries_byte_exactly() {
     fs::write(&first, b"ABCDx").unwrap();
     fs::write(&second, b"yz").unwrap();
     let output = root.join("roundtrip.emi");
-    pack(&output, &[PackEntry { path: first, file_type: 6, ram_ptr: 0x8010_0000 }, PackEntry { path: second, file_type: 0, ram_ptr: 0 }], 1).unwrap();
+    pack::pack(&output, &[PackEntry { path: first, file_type: 6, ram_ptr: 0x8010_0000 }, PackEntry { path: second, file_type: 0, ram_ptr: 0 }], 1).unwrap();
 
     assert_eq!(fs::read(&output).unwrap(), support::fixture());
     let archive = Archive::open(output).unwrap();
@@ -108,7 +110,7 @@ fn packs_empty_aligned_and_cross_sector_payloads() {
         })
         .collect();
     let output = root.join("edges.EMI");
-    pack(&output, &entries, 3).unwrap();
+    pack::pack(&output, &entries, 3).unwrap();
     let archive = Archive::open(&output).unwrap();
     assert_eq!(archive.version(), 3);
     assert_eq!(archive.entries().iter().map(|entry| entry.size).collect::<Vec<_>>(), [0, 0x800, 0x801]);
@@ -122,7 +124,7 @@ fn packs_empty_aligned_and_cross_sector_payloads() {
 #[test]
 fn rejects_zero_entries_when_packing_or_rebuilding() {
     let empty = archive_at(&[]);
-    let error = pack_payloads(7, &[]).unwrap_err();
+    let error = pack::payloads(7, &[]).unwrap_err();
     assert!(error.to_string().contains("pack requires 1 through 255 entries"));
     let rebuilt = rebuild_placed(&empty, &[], &[]).unwrap_err();
     assert_eq!(rebuilt.to_string(), error.to_string());

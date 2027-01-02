@@ -1,5 +1,7 @@
-// SPDX-License-Identifier: MIT
-use bof3_emi::{Archive, PackEntry, PackFolderOptions, ensure_parent, entry_name, guess_type, manifest_entries, pack, pack_folder};
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
+use bof3_emi::manifest;
+use bof3_emi::pack::{self, Entry, FolderOptions, guess_type, pack};
+use bof3_emi::{Archive, ensure_parent, entry_name};
 use bof3_emi::{TYPE_VRAM, upload};
 use bof3_formats::coverage;
 use clap::{CommandFactory, Parser, Subcommand};
@@ -44,7 +46,7 @@ enum EmiCommand {
     Shorthand(Vec<OsString>),
 }
 
-pub(crate) fn run(cli: EmiCli) -> Result<i32, String> {
+pub(crate) fn run(cli: EmiCli) -> crate::error::Result<i32> {
     let Some(command) = cli.command else {
         let _ = EmiCli::command().print_help();
         println!();
@@ -62,10 +64,10 @@ pub(crate) fn run(cli: EmiCli) -> Result<i32, String> {
         EmiCommand::Shorthand(args) => {
             let first = args.first().and_then(|value| value.to_str()).unwrap_or_default();
             if first.starts_with('-') || Path::new(first).exists() || first.to_ascii_lowercase().ends_with(".emi") {
-                let parsed = ExtractArgs::try_parse_from(std::iter::once(OsString::from("extract")).chain(args)).map_err(|error| error.to_string())?;
+                let parsed = ExtractArgs::try_parse_from(std::iter::once(OsString::from("extract")).chain(args)).map_err(|error| crate::error::Error::Invalid(error.to_string()))?;
                 run_extract(parsed)
             } else {
-                Err(format!("unknown command {first:?}; run `bof3 emi --help` for the commands, or name an .EMI archive to extract it"))
+                Err(crate::error::Error::Invalid(format!("unknown command {first:?}; run `bof3 emi --help` for the commands, or name an .EMI archive to extract it")))
             }
         }
     }
@@ -103,38 +105,42 @@ struct ExtractArgs {
 }
 
 /// The one archive a command takes, from `-i` or the only positional.
-fn archive_of(command: &str, input: Option<PathBuf>, mut positionals: Vec<PathBuf>) -> Result<PathBuf, String> {
+fn archive_of(command: &str, input: Option<PathBuf>, mut positionals: Vec<PathBuf>) -> crate::error::Result<PathBuf> {
     if input.is_some() && !positionals.is_empty() || positionals.len() > 1 {
-        return Err(format!("{command} takes one archive: drop the extra -i or positional; run `bof3 emi {command} --help`."));
+        return Err(crate::error::Error::Invalid(format!("{command} takes one archive: drop the extra -i or positional; run `bof3 emi {command} --help`.")));
     }
-    input.or(positionals.pop()).ok_or_else(|| format!("{command} needs an archive: pass it with -i ARCHIVE or as the only positional; run `bof3 emi {command} --help`."))
+    input.or(positionals.pop()).ok_or_else(|| crate::error::Error::Invalid(format!("{command} needs an archive: pass it with -i ARCHIVE or as the only positional; run `bof3 emi {command} --help`.")))
 }
 
 /// The archive and the entry index of `clut`, `vab` and `sep`: `-i ARCHIVE INDEX` or `ARCHIVE INDEX`.
-fn archive_and_index(command: &str, input: Option<PathBuf>, positionals: &[OsString]) -> Result<(PathBuf, usize), String> {
+fn archive_and_index(command: &str, input: Option<PathBuf>, positionals: &[OsString]) -> crate::error::Result<(PathBuf, usize)> {
     let (archive, index) = match (input, positionals) {
         (Some(input), [index]) => (input, index),
         (None, [archive, index]) => (PathBuf::from(archive), index),
-        (Some(_), _) => return Err(format!("{command} takes one index: pass it as INDEX; run `bof3 emi {command} --help`.")),
-        (None, _) => return Err(format!("{command} needs an archive and an index: use `-i ARCHIVE INDEX` or `ARCHIVE INDEX`; run `bof3 emi {command} --help`.")),
+        (Some(_), _) => return Err(crate::error::Error::Invalid(format!("{command} takes one index: pass it as INDEX; run `bof3 emi {command} --help`."))),
+        (None, _) => return Err(crate::error::Error::Invalid(format!("{command} needs an archive and an index: use `-i ARCHIVE INDEX` or `ARCHIVE INDEX`; run `bof3 emi {command} --help`."))),
     };
     Ok((archive, parse_num(index, &format!("{command} entry index"))?))
 }
 
-fn run_extract(options: ExtractArgs) -> Result<i32, String> {
+fn run_extract(options: ExtractArgs) -> crate::error::Result<i32> {
     let positional_index = match (&options.input, options.positionals.len()) {
         (Some(_), 0) => None,
         (Some(_), 1) => Some(parse_num(&options.positionals[0], "extract index")?),
         (Some(_), _) => {
-            return Err("extract takes one archive and one index: pass the index as INDEX or -n INDEX, \
-                        and drop the extra argument; run `bof3 emi extract --help`."
-                .into());
+            return Err(crate::error::Error::Invalid(
+                "extract takes one archive and one index: pass the index as INDEX or -n INDEX, \
+                 and drop the extra argument; run `bof3 emi extract --help`."
+                    .into(),
+            ));
         }
         (None, 1 | 2) => options.positionals.get(1).map(|value| parse_num(value, "extract index")).transpose()?,
         (None, _) => {
-            return Err("extract needs an archive: pass it with -i ARCHIVE or as the only positional; \
-                        run `bof3 emi extract --help`."
-                .into());
+            return Err(crate::error::Error::Invalid(
+                "extract needs an archive: pass it with -i ARCHIVE or as the only positional; \
+                 run `bof3 emi extract --help`."
+                    .into(),
+            ));
         }
     };
     let source = match options.input {
@@ -142,33 +148,35 @@ fn run_extract(options: ExtractArgs) -> Result<i32, String> {
         None => PathBuf::from(&options.positionals[0]),
     };
     if options.explicit_index.is_some() && positional_index.is_some() {
-        return Err("extract index was provided twice: pass it once, as INDEX or -n INDEX.".into());
+        return Err(crate::error::Error::Invalid("extract index was provided twice: pass it once, as INDEX or -n INDEX.".into()));
     }
     let entry_index = options.explicit_index.or(positional_index);
     if entry_index.is_some() && (options.manifest.is_some() || options.print_manifest) {
-        return Err("manifest output needs every entry: drop -J or the index.".into());
+        return Err(crate::error::Error::Invalid("manifest output needs every entry: drop -J or the index.".into()));
     }
-    let archive = Archive::open(&source).map_err(|error| format!("cannot read {}: {error}; check the path, or run `bof3 emi list {}` first", source.display(), source.display()))?;
+    let archive = Archive::open(&source)
+        .map_err(|error| crate::error::Error::Invalid(format!("cannot read {}: {error}; check the path, or run `bof3 emi list {}` first", source.display(), source.display())))?;
     let default_output = source.with_extension("");
     if let Some(entry_index) = entry_index {
-        let entry = archive.entries().get(entry_index).ok_or_else(|| format!("entry index {entry_index} is out of range (archive has {} entries)", archive.entries().len()))?;
+        let entry =
+            archive.entries().get(entry_index).ok_or_else(|| crate::error::Error::Invalid(format!("entry index {entry_index} is out of range (archive has {} entries)", archive.entries().len())))?;
         let output = match options.output {
             Some(path) if path.is_dir() => path.join(entry_name(entry_index, entry.file_type, options.typed)),
             Some(path) => path,
             None => default_output.join(entry_name(entry_index, entry.file_type, options.typed)),
         };
         if !options.dry_run {
-            archive.extract_entry(entry_index, output).map_err(|error| error.to_string())?;
+            archive.extract_entry(entry_index, output)?;
         }
         return Ok(EXIT_OK);
     }
 
     let output = options.output.unwrap_or(default_output);
     if !options.dry_run {
-        archive.extract_all(&output, options.typed).map_err(|error| error.to_string())?;
+        archive.extract_all(&output, options.typed)?;
     }
     let manifest = if options.print_manifest || options.manifest.is_some() {
-        let container = fs::read(&source).map_err(|error| error.to_string())?;
+        let container = fs::read(&source)?;
         Some(bof3_formats::registry::manifest_json(&archive, &container, options.typed))
     } else {
         None
@@ -182,8 +190,8 @@ fn run_extract(options: ExtractArgs) -> Result<i32, String> {
             path.push("emi.json");
         }
         if !options.dry_run {
-            ensure_parent(&path).map_err(|error| error.to_string())?;
-            fs::write(path, manifest.unwrap()).map_err(|error| error.to_string())?;
+            ensure_parent(&path)?;
+            fs::write(path, manifest.unwrap())?;
         }
     }
     if !options.quiet && !options.dry_run {
@@ -230,7 +238,7 @@ struct PackArgs {
 }
 
 /// What `pack` does, as the arguments name it.
-struct PackOptions {
+struct Options {
     output: Option<PathBuf>,
     dry_run: bool,
     keep: bool,
@@ -239,15 +247,15 @@ struct PackOptions {
     exclude: Vec<String>,
     manifest: Option<Option<PathBuf>>,
     folder: Option<PathBuf>,
-    inputs: Vec<PackEntry>,
+    inputs: Vec<Entry>,
 }
 
-fn parse_pack_args(args: PackArgs) -> Result<PackOptions, String> {
+fn parse_pack_args(args: PackArgs) -> crate::error::Result<Options> {
     if args.folder.len() > 1 || (!args.folder.is_empty() && !args.inputs.is_empty()) {
-        return Err(format!("unexpected positional in pack mode: {}", args.folder[args.folder.len() - 1].display()));
+        return Err(crate::error::Error::Invalid(format!("unexpected positional in pack mode: {}", args.folder[args.folder.len() - 1].display())));
     }
-    let inputs = args.inputs.into_iter().map(|path| PackEntry { file_type: guess_type(&path).or(args.default_type).unwrap_or(255), path, ram_ptr: 0 }).collect();
-    Ok(PackOptions {
+    let inputs = args.inputs.into_iter().map(|path| Entry { file_type: guess_type(&path).or(args.default_type).unwrap_or(255), path, ram_ptr: 0 }).collect();
+    Ok(Options {
         output: args.output,
         dry_run: args.dry_run,
         keep: !args.no_keep,
@@ -260,14 +268,14 @@ fn parse_pack_args(args: PackArgs) -> Result<PackOptions, String> {
     })
 }
 
-fn run_pack(args: PackArgs) -> Result<i32, String> {
+fn run_pack(args: PackArgs) -> crate::error::Result<i32> {
     let options = parse_pack_args(args)?;
-    let output = options.output.clone().ok_or("pack requires -o <archive.EMI>")?;
+    let output = options.output.clone().ok_or_else(|| crate::error::Error::Invalid("pack requires -o <archive.EMI>".into()))?;
     if options.folder.is_some() && !options.inputs.is_empty() {
-        return Err("pack accepts either a folder or -i inputs, not both".into());
+        return Err(crate::error::Error::Invalid("pack accepts either a folder or -i inputs, not both".into()));
     }
     if options.manifest.is_some() && options.folder.is_none() {
-        return Err("manifest input is only supported when packing a folder".into());
+        return Err(crate::error::Error::Invalid("manifest input is only supported when packing a folder".into()));
     }
 
     // The containment root the folder modes validated their inputs against; the
@@ -277,9 +285,9 @@ fn run_pack(args: PackArgs) -> Result<i32, String> {
     let (packed_paths, cleanup_root) = match options.folder.clone() {
         Some(folder) => {
             if !folder.is_dir() {
-                return Err(format!("input folder does not exist: {}", folder.display()));
+                return Err(crate::error::Error::Invalid(format!("input folder does not exist: {}", folder.display())));
             }
-            let root = fs::canonicalize(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
+            let root = fs::canonicalize(&folder).map_err(|error| crate::error::Error::Invalid(format!("{}: {error}", folder.display())))?;
             (pack_from_folder(&output, &folder, options)?, Some(root))
         }
         None => (pack_from_inputs(&output, &options)?, None),
@@ -291,14 +299,15 @@ fn run_pack(args: PackArgs) -> Result<i32, String> {
 }
 
 /// Packs a folder, by its manifest or by its selected files; returns the packed paths.
-fn pack_from_folder(output: &Path, folder: &Path, options: PackOptions) -> Result<Vec<PathBuf>, String> {
+fn pack_from_folder(output: &Path, folder: &Path, options: Options) -> crate::error::Result<Vec<PathBuf>> {
     if let Some(requested) = options.manifest {
         let manifest = requested.unwrap_or_else(|| folder.join("emi.json"));
         // The manifest loads and validates once; these entries serve the
         // pack, the dry run and the cleanup, which never rereads it.
-        let (entries, archive_version) = manifest_entries(folder, &manifest).map_err(|error| format!("cannot read the manifest {}: {error}; pass -J FILE or drop -J", manifest.display()))?;
+        let (entries, archive_version) =
+            manifest::entries(folder, &manifest).map_err(|error| crate::error::Error::Invalid(format!("cannot read the manifest {}: {error}; pass -J FILE or drop -J", manifest.display())))?;
         if !options.dry_run {
-            pack(output, &entries, archive_version).map_err(|error| error.to_string())?;
+            pack(output, &entries, archive_version)?;
         }
         return Ok(entries.into_iter().map(|entry| entry.path).collect());
     }
@@ -306,50 +315,50 @@ fn pack_from_folder(output: &Path, folder: &Path, options: PackOptions) -> Resul
     if !exclude.iter().any(|pattern| pattern == "emi.json") {
         exclude.push("emi.json".into());
     }
-    let folder_options = PackFolderOptions { default_type: options.default_type, include_patterns: options.include, exclude_patterns: exclude };
+    let folder_options = FolderOptions { default_type: options.default_type, include_patterns: options.include, exclude_patterns: exclude };
     let paths = enumerate_paths(folder, &folder_options)?;
     if !options.dry_run {
-        pack_folder(output, folder, &folder_options).map_err(|error| error.to_string())?;
+        pack::folder(output, folder, &folder_options)?;
     }
     Ok(paths)
 }
 
 /// Packs the files named with `-i`; returns their paths.
-fn pack_from_inputs(output: &Path, options: &PackOptions) -> Result<Vec<PathBuf>, String> {
+fn pack_from_inputs(output: &Path, options: &Options) -> crate::error::Result<Vec<PathBuf>> {
     if options.inputs.is_empty() {
-        return Err("no input files or folder provided".into());
+        return Err(crate::error::Error::Invalid("no input files or folder provided".into()));
     }
     for input in &options.inputs {
-        let metadata = fs::metadata(&input.path).map_err(|error| format!("{}: {error}", input.path.display()))?;
+        let metadata = fs::metadata(&input.path).map_err(|error| crate::error::Error::Invalid(format!("{}: {error}", input.path.display())))?;
         if !metadata.is_file() {
-            return Err(format!("{} is not a regular file", input.path.display()));
+            return Err(crate::error::Error::Invalid(format!("{} is not a regular file", input.path.display())));
         }
     }
     if !options.dry_run {
-        pack(output, &options.inputs, 0).map_err(|error| error.to_string())?;
+        pack(output, &options.inputs, 0)?;
     }
     Ok(options.inputs.iter().map(|entry| entry.path.clone()).collect())
 }
 
-fn enumerate_paths(folder: &Path, options: &PackFolderOptions) -> Result<Vec<PathBuf>, String> {
+fn enumerate_paths(folder: &Path, options: &FolderOptions) -> crate::error::Result<Vec<PathBuf>> {
     let mut paths = Vec::new();
-    for entry in fs::read_dir(folder).map_err(|error| error.to_string())? {
-        let entry = entry.map_err(|error| error.to_string())?;
-        if !entry.file_type().map_err(|error| error.to_string())?.is_file() {
+    for entry in fs::read_dir(folder)? {
+        let entry = entry?;
+        if !entry.file_type()?.is_file() {
             continue;
         }
         let name = entry.file_name().to_string_lossy().into_owned();
-        let included = options.include_patterns.is_empty() || options.include_patterns.iter().any(|pattern| bof3_emi::glob_match(pattern, &name));
-        let excluded = options.exclude_patterns.iter().any(|pattern| bof3_emi::glob_match(pattern, &name));
+        let included = options.include_patterns.is_empty() || options.include_patterns.iter().any(|pattern| bof3_emi::pack::glob_match(pattern, &name));
+        let excluded = options.exclude_patterns.iter().any(|pattern| bof3_emi::pack::glob_match(pattern, &name));
         if included && !excluded {
             // Entries are recorded resolved, so the cleanup step can compare a
             // path against the identity that was validated and packed.
-            paths.push(fs::canonicalize(entry.path()).map_err(|error| format!("{}: {error}", entry.path().display()))?);
+            paths.push(fs::canonicalize(entry.path()).map_err(|error| crate::error::Error::Invalid(format!("{}: {error}", entry.path().display())))?);
         }
     }
     paths.sort();
     if paths.is_empty() {
-        return Err("folder contains no selected regular files".into());
+        return Err(crate::error::Error::Invalid("folder contains no selected regular files".into()));
     }
     Ok(paths)
 }
@@ -363,18 +372,18 @@ fn enumerate_paths(folder: &Path, options: &PackFolderOptions) -> Result<Vec<Pat
 /// archive was written. Such a path is refused by name and nothing is deleted,
 /// which leaves the completed archive in place. `-i` inputs pass no folder: the
 /// caller named them, and only their own identity is rechecked.
-fn cleanup_inputs(owned: Vec<PathBuf>, folder: Option<&Path>) -> Result<(), String> {
+fn cleanup_inputs(owned: Vec<PathBuf>, folder: Option<&Path>) -> crate::error::Result<()> {
     let mut resolved_paths: Vec<PathBuf> = Vec::with_capacity(owned.len());
     let mut pending: Vec<PathBuf> = Vec::with_capacity(owned.len());
     for path in owned {
-        let resolved = fs::canonicalize(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+        let resolved = fs::canonicalize(&path).map_err(|error| crate::error::Error::Invalid(format!("{}: {error}", path.display())))?;
         if !resolved.is_file() {
-            return Err(format!("{} is not a regular file", path.display()));
+            return Err(crate::error::Error::Invalid(format!("{} is not a regular file", path.display())));
         }
         if let Some(root) = folder
             && (resolved != path || !resolved.starts_with(root))
         {
-            return Err(format!("{} no longer resolves inside {}", path.display(), root.display()));
+            return Err(crate::error::Error::Invalid(format!("{} no longer resolves inside {}", path.display(), root.display())));
         }
         if resolved_paths.contains(&resolved) {
             continue;
@@ -383,13 +392,13 @@ fn cleanup_inputs(owned: Vec<PathBuf>, folder: Option<&Path>) -> Result<(), Stri
         pending.push(path);
     }
     for path in pending {
-        fs::remove_file(&path).map_err(|error| format!("cannot remove {}: {error}", path.display()))?;
+        fs::remove_file(&path).map_err(|error| crate::error::Error::Invalid(format!("cannot remove {}: {error}", path.display())))?;
     }
     Ok(())
 }
 
-fn parse_num<T: FromStr>(value: &OsStr, label: &str) -> Result<T, String> {
-    value.to_str().ok_or_else(|| format!("{label} must be valid UTF-8"))?.parse().map_err(|_| format!("invalid {label}"))
+fn parse_num<T: FromStr>(value: &OsStr, label: &str) -> crate::error::Result<T> {
+    value.to_str().ok_or_else(|| crate::error::Error::Invalid(format!("{label} must be valid UTF-8")))?.parse().map_err(|_| crate::error::Error::Invalid(format!("invalid {label}")))
 }
 
 /// Show an archive's entry table.
@@ -405,9 +414,9 @@ struct ListArgs {
     archive: Vec<PathBuf>,
 }
 
-fn run_list(ListArgs { input, json, archive }: ListArgs) -> Result<i32, String> {
+fn run_list(ListArgs { input, json, archive }: ListArgs) -> crate::error::Result<i32> {
     let source = archive_of("list", input, archive)?;
-    let archive = Archive::open(&source).map_err(|error| format!("cannot read {}: {error}; check the path, or run `bof3 emi list --help`", source.display()))?;
+    let archive = Archive::open(&source).map_err(|error| crate::error::Error::Invalid(format!("cannot read {}: {error}; check the path, or run `bof3 emi list --help`", source.display())))?;
     if json {
         let entries: Vec<serde_json::Value> = archive
             .entries()
@@ -424,7 +433,7 @@ fn run_list(ListArgs { input, json, archive }: ListArgs) -> Result<i32, String> 
                 })
             })
             .collect();
-        println!("{}", serde_json::to_string_pretty(&entries).map_err(|error| error.to_string())?);
+        println!("{}", serde_json::to_string_pretty(&entries)?);
     } else {
         println!("{:<5} {:<10} {:<12} {:<10} {:<6} FIRST4", "IDX", "OFFSET", "RAM_PTR", "SIZE", "TYPE");
         for (index, entry) in archive.entries().iter().enumerate() {
@@ -448,15 +457,16 @@ struct VramArgs {
 }
 
 /// Decodes an archive's type-3 uploads into one page set, optionally as PNG.
-fn run_vram(VramArgs { input, output, archive }: VramArgs) -> Result<i32, String> {
+fn run_vram(VramArgs { input, output, archive }: VramArgs) -> crate::error::Result<i32> {
     let source = archive_of("vram", input, archive)?;
-    let archive = Archive::open(&source).map_err(|error| format!("cannot read {}: {error}; check the path, or run `bof3 emi list {}`", source.display(), source.display()))?;
-    let retail = fs::read(&source).map_err(|error| format!("cannot read {}: {error}; check the path and its permissions", source.display()))?;
+    let archive =
+        Archive::open(&source).map_err(|error| crate::error::Error::Invalid(format!("cannot read {}: {error}; check the path, or run `bof3 emi list {}`", source.display(), source.display())))?;
+    let retail = fs::read(&source).map_err(|error| crate::error::Error::Invalid(format!("cannot read {}: {error}; check the path and its permissions", source.display())))?;
     let mut page_set = Plane::new();
     print_uploads(&archive, &retail, &mut page_set, &source)?;
     if let Some(output) = output {
-        ensure_parent(&output).map_err(|error| error.to_string())?;
-        page_set.write_png(&output).map_err(|error| format!("{}: {error}", output.display()))?;
+        ensure_parent(&output)?;
+        page_set.write_png(&output).map_err(|error| crate::error::Error::Invalid(format!("{}: {error}", output.display())))?;
         eprintln!("wrote {}", output.display());
     }
 
@@ -465,7 +475,7 @@ fn run_vram(VramArgs { input, output, archive }: VramArgs) -> Result<i32, String
 
 /// Places every type-3 entry of the archive into `page_set`, printing one row
 /// per upload and the totals.
-fn print_uploads(archive: &Archive, retail: &[u8], page_set: &mut Plane, source: &Path) -> Result<(), String> {
+fn print_uploads(archive: &Archive, retail: &[u8], page_set: &mut Plane, source: &Path) -> crate::error::Result<()> {
     let mut uploads = 0;
     let mut rectangles = 0;
     let mut dropped = 0;
@@ -477,14 +487,14 @@ fn print_uploads(archive: &Archive, retail: &[u8], page_set: &mut Plane, source:
         uploads += 1;
         let payload = &retail[entry.offset as usize..(entry.offset + entry.size as u64) as usize];
         let descriptor = upload::descriptor(entry.ram_ptr);
-        let decoded = decode(payload, descriptor).map_err(|error| format!("{}#{index}: {error}", source.display()))?;
+        let decoded = decode(payload, descriptor).map_err(|error| crate::error::Error::Invalid(format!("{}#{index}: {error}", source.display())))?;
         let skipped = page_set.blit(&decoded);
         rectangles += decoded.len();
         dropped += skipped;
         println!("{:<5} {:<22} {:<12} {:>8} {:>8}", index, format!("col={} row={} per_row={}", descriptor.column, descriptor.row, descriptor.chunks_per_row), decoded.len(), entry.size, skipped,);
     }
     if uploads == 0 {
-        return Err(format!("{}: no type-3 entry", source.display()));
+        return Err(crate::error::Error::Invalid(format!("{}: no type-3 entry", source.display())));
     }
     eprintln!("{uploads} uploads, {rectangles} rectangles, {dropped} outside the frame buffer");
     Ok(())
@@ -506,17 +516,17 @@ struct ClutArgs {
     positionals: Vec<OsString>,
 }
 
-fn run_clut(ClutArgs { input, json, png, positionals }: ClutArgs) -> Result<i32, String> {
+fn run_clut(ClutArgs { input, json, png, positionals }: ClutArgs) -> crate::error::Result<i32> {
     let (source, entry_index) = archive_and_index("clut", input, &positionals)?;
     let palette = bof3_emi::entry::palette(&source, entry_index)
-        .map_err(|error| format!("cannot read {}#{entry_index}: {error}; run `bof3 emi list {}` to see the entry table", source.display(), source.display()))?;
+        .map_err(|error| crate::error::Error::Invalid(format!("cannot read {}#{entry_index}: {error}; run `bof3 emi list {}` to see the entry table", source.display(), source.display())))?;
     if let Some(path) = json {
-        ensure_parent(&path).map_err(|error| error.to_string())?;
-        fs::write(&path, palette.json()).map_err(|error| error.to_string())?;
+        ensure_parent(&path)?;
+        fs::write(&path, palette.json())?;
     }
     if let Some(path) = png {
-        ensure_parent(&path).map_err(|error| error.to_string())?;
-        fs::write(&path, palette.png_strip()).map_err(|error| error.to_string())?;
+        ensure_parent(&path)?;
+        fs::write(&path, palette.png_strip())?;
     }
     println!(
         "{entry_index}: {} color words, {} rows of {}{}",
@@ -545,14 +555,14 @@ struct AudioArgs {
 }
 
 /// The archive, the entry index and `--dump` of an audio verb.
-fn audio_args(AudioArgs { input, dump, positionals }: AudioArgs, command: &str) -> Result<(bool, PathBuf, usize), String> {
+fn audio_args(AudioArgs { input, dump, positionals }: AudioArgs, command: &str) -> crate::error::Result<(bool, PathBuf, usize)> {
     let (archive, index) = archive_and_index(command, input, &positionals)?;
     Ok((dump, archive, index))
 }
 
-fn run_vab(args: AudioArgs) -> Result<i32, String> {
+fn run_vab(args: AudioArgs) -> crate::error::Result<i32> {
     let (dump, source, index) = audio_args(args, "vab")?;
-    let bank = bof3_emi::entry::vab(&source, index).map_err(|error| format!("{}: {error}", source.display()))?;
+    let bank = bof3_emi::entry::vab(&source, index).map_err(|error| crate::error::Error::Invalid(format!("{}: {error}", source.display())))?;
     if dump {
         print!("{}", bank.dump());
     } else {
@@ -574,9 +584,9 @@ fn run_vab(args: AudioArgs) -> Result<i32, String> {
     Ok(report_problems(bank.problems().into_iter().map(|problem| problem.to_string())))
 }
 
-fn run_sep(args: AudioArgs) -> Result<i32, String> {
+fn run_sep(args: AudioArgs) -> crate::error::Result<i32> {
     let (dump, source, index) = audio_args(args, "sep")?;
-    let package = bof3_emi::entry::sep(&source, index).map_err(|error| format!("{}: {error}", source.display()))?;
+    let package = bof3_emi::entry::sep(&source, index).map_err(|error| crate::error::Error::Invalid(format!("{}: {error}", source.display())))?;
     if dump {
         print!("{}", package.dump());
     } else {
@@ -627,20 +637,20 @@ struct CoverageArgs {
 
 /// Prints the format coverage scoreboard over the retail archives and, with
 /// `--jsonl`, writes it as the coverage table.
-fn run_coverage(CoverageArgs { corpus, jsonl, json, positional }: CoverageArgs) -> Result<i32, String> {
+fn run_coverage(CoverageArgs { corpus, jsonl, json, positional }: CoverageArgs) -> crate::error::Result<i32> {
     if !positional.is_empty() {
-        return Err("coverage takes no positional: pass the archive folder with -i DIR; run `bof3 emi coverage --help`.".into());
+        return Err(crate::error::Error::Invalid("coverage takes no positional: pass the archive folder with -i DIR; run `bof3 emi coverage --help`.".into()));
     }
     let corpus = corpus.unwrap_or_else(|| PathBuf::from(COVERAGE_CORPUS));
-    let report = coverage::check(&corpus).map_err(|error| format!("cannot read the archives under {}: {error}; pass the folder with -i DIR", corpus.display()))?;
+    let report = coverage::check(&corpus).map_err(|error| crate::error::Error::Invalid(format!("cannot read the archives under {}: {error}; pass the folder with -i DIR", corpus.display())))?;
     if json {
         print!("{}", report.jsonl());
     } else {
         print!("{}", report.table());
     }
     if let Some(path) = jsonl {
-        ensure_parent(&path).map_err(|error| error.to_string())?;
-        fs::write(&path, report.jsonl()).map_err(|error| format!("cannot write {}: {error}; check the folder exists and is writable", path.display()))?;
+        ensure_parent(&path)?;
+        fs::write(&path, report.jsonl()).map_err(|error| crate::error::Error::Invalid(format!("cannot write {}: {error}; check the folder exists and is writable", path.display())))?;
         eprintln!("wrote {}", path.display());
     }
     Ok(report_problems(report.all_failures().into_iter()))

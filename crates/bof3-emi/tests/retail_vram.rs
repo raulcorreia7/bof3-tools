@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Whole-archive type-3 gate: decode, re-encode and place every VRAM upload.
 //!
 //! The test skips when it cannot find the retail archives. Point `BOF3_DISC_DIR`
@@ -84,10 +85,10 @@ fn check_archive(path: &Path, report: &mut Report, page_set: &mut Plane) {
 }
 
 /// Decodes one payload, checks it against the format, and places it.
-fn check_upload(payload: &[u8], descriptor: Descriptor, page_set: &mut Plane, report: &mut Report) -> Result<(), String> {
-    let rectangles = decode(payload, descriptor).map_err(|error| error.to_string())?;
+fn check_upload(payload: &[u8], descriptor: Descriptor, page_set: &mut Plane, report: &mut Report) -> bof3_emi::Result<()> {
+    let rectangles = decode(payload, descriptor)?;
     if let Some(offset) = first_mismatch(&encode(&rectangles), payload) {
-        return Err(format!("re-encoded payload differs at 0x{offset:X}"));
+        return Err(bof3_emi::Error::Input(format!("re-encoded payload differs at 0x{offset:X}")));
     }
     report.entries += 1;
     report.rectangles += rectangles.len();
@@ -95,7 +96,7 @@ fn check_upload(payload: &[u8], descriptor: Descriptor, page_set: &mut Plane, re
     let dropped = check_destinations(&rectangles, descriptor, report)?;
     let skipped = page_set.blit(&rectangles);
     if skipped != dropped {
-        return Err(format!("blit skipped {skipped} rectangles, placement says {dropped}"));
+        return Err(bof3_emi::Error::Input(format!("blit skipped {skipped} rectangles, placement says {dropped}")));
     }
 
     check_placed_words(&rectangles, payload, page_set)
@@ -103,7 +104,7 @@ fn check_upload(payload: &[u8], descriptor: Descriptor, page_set: &mut Plane, re
 
 /// Checks each rectangle against the format's destination arithmetic and books
 /// the rectangles the frame buffer cannot hold. Returns the dropped count.
-fn check_destinations(rectangles: &[Rectangle], descriptor: Descriptor, report: &mut Report) -> Result<usize, String> {
+fn check_destinations(rectangles: &[Rectangle], descriptor: Descriptor, report: &mut Report) -> bof3_emi::Result<usize> {
     let column = descriptor.column as usize;
     let row = descriptor.row as usize;
     let per_row = descriptor.chunks_per_row as usize;
@@ -111,7 +112,7 @@ fn check_destinations(rectangles: &[Rectangle], descriptor: Descriptor, report: 
     for (index, rectangle) in rectangles.iter().enumerate() {
         let (x, y) = destination(column, row, per_row, index);
         if (rectangle.x, rectangle.y) != (x, y) {
-            return Err(format!("rectangle {index} decodes to ({}, {}), not ({x}, {y})", rectangle.x, rectangle.y));
+            return Err(bof3_emi::Error::Input(format!("rectangle {index} decodes to ({}, {}), not ({x}, {y})", rectangle.x, rectangle.y)));
         }
         if x + RECTANGLE_SIDE <= VRAM_WIDTH && y + RECTANGLE_SIDE <= VRAM_HEIGHT {
             continue;
@@ -134,7 +135,7 @@ fn destination(column: usize, row: usize, per_row: usize, index: usize) -> (usiz
 
 /// Checks that every rectangle the frame buffer holds reads back the payload's
 /// words at its destination.
-fn check_placed_words(rectangles: &[Rectangle], payload: &[u8], page_set: &Plane) -> Result<(), String> {
+fn check_placed_words(rectangles: &[Rectangle], payload: &[u8], page_set: &Plane) -> bof3_emi::Result<()> {
     for (index, rectangle) in rectangles.iter().enumerate() {
         if rectangle.x + RECTANGLE_SIDE > VRAM_WIDTH || rectangle.y + RECTANGLE_SIDE > VRAM_HEIGHT {
             continue;
@@ -145,10 +146,10 @@ fn check_placed_words(rectangles: &[Rectangle], payload: &[u8], page_set: &Plane
                 let expected = u16::from_le_bytes([payload[offset], payload[offset + 1]]);
                 let actual = page_set.word(rectangle.x + word, rectangle.y + row);
                 if actual != expected {
-                    return Err(format!(
+                    return Err(bof3_emi::Error::Input(format!(
                         "rectangle {index} word ({word}, {row}) is {actual:#06x} in the frame \
                          buffer, {expected:#06x} in the payload"
-                    ));
+                    )));
                 }
             }
         }

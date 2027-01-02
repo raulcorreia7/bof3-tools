@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The game catalog: every entry of every archive, filed the way the game's developers keep their
 //! source assets (characters, enemies, areas, battle, interface, audio, text, data tables).
 
@@ -7,7 +8,7 @@ use bof3_emi::Archive;
 use bof3_formats::characters;
 use bof3_formats::{Format, classify};
 
-use crate::archive::ArchivePath;
+use crate::archive::Path;
 use crate::schema::{self, Place};
 
 /// A top-level group of the catalog, in display order.
@@ -238,7 +239,7 @@ pub struct Placed {
 /// An archive's entries that one section holds.
 #[derive(Clone, Debug)]
 pub struct Unit {
-    pub archive: ArchivePath,
+    pub archive: Path,
     pub title: String,
     pub entries: Vec<Placed>,
 }
@@ -289,12 +290,12 @@ pub struct ScannedEntry {
 /// What the scan read of one archive: the formats of its entries.
 #[derive(Clone, Debug)]
 pub struct Scanned {
-    pub path: ArchivePath,
+    pub path: Path,
     pub entries: Vec<ScannedEntry>,
 }
 
 /// What the scan reads of one archive: its entries' formats and fixed-table notes.
-pub fn scan_archive(path: &ArchivePath, bytes: &[u8]) -> Result<Scanned, bof3_emi::Error> {
+pub fn scan_archive(path: &Path, bytes: &[u8]) -> Result<Scanned, bof3_emi::Error> {
     let archive = Archive::parse(bytes)?;
     let sheets: Vec<_> = schema::sheets().into_iter().filter(|sheet| matches!(sheet.place, Place::Entry { .. })).collect();
     let entries = (0..archive.entries().len())
@@ -370,7 +371,7 @@ impl Catalog {
     }
 
     /// Every entry of the catalog, as `(archive, index)`, in display order.
-    pub fn placements(&self) -> impl Iterator<Item = (&ArchivePath, usize)> {
+    pub fn placements(&self) -> impl Iterator<Item = (&Path, usize)> {
         self.groups.iter().flat_map(|group| group.sections.iter().flat_map(|section| section.units.iter().flat_map(|unit| unit.entries.iter().map(move |entry| (&unit.archive, entry.index)))))
     }
 
@@ -396,7 +397,7 @@ struct UnitKey {
 }
 
 impl UnitKey {
-    fn new(row: usize, stem: &str, path: &ArchivePath) -> Self {
+    fn new(row: usize, stem: &str, path: &Path) -> Self {
         let (number, suffix) = RULES
             .get(row)
             .and_then(|row| match row.pick {
@@ -481,7 +482,7 @@ pub struct Line {
     /// Whether a line with children is open; `None` for an entry.
     pub open: Option<bool>,
     /// What a click opens: the archive, and the entry when the line is one.
-    pub archive: Option<ArchivePath>,
+    pub archive: Option<Path>,
     pub entry: Option<usize>,
     pub format: Option<Format>,
     /// The line's source or note, for the tooltip.

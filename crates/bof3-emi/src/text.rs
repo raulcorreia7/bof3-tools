@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The game's text codec: the byte encodings of the message engine and the name fields.
 //!
 //! [`codec`] reads and writes the encodings. The name fields of the game tables and the enemy records use the

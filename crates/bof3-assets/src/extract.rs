@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Walks the disc image, classifies every file and every EMI slot, and writes
 //! the asset tree.
 //!
@@ -15,7 +16,7 @@ use std::sync::mpsc::{Receiver, sync_channel};
 use std::thread;
 
 use bof3_emi::Archive;
-use bof3_emi::texture::{ClutBlock, ResidentClutBlock};
+use bof3_emi::texture::{Block, ResidentClutBlock};
 use bof3_formats::{self as classify, Format, classify};
 use psx_cd::checksum::sha256_hex;
 use psx_cd::{Entry, Image, cue};
@@ -180,7 +181,7 @@ fn resident_blocks(image: &mut Image, entries: &[Entry], selection: &Selection) 
             continue;
         };
         for (slot, slot_entry) in archive.entries().iter().enumerate() {
-            if ClutBlock::new(slot, slot_entry.ram_ptr, slot_entry.size as usize).is_none() {
+            if Block::new(slot, slot_entry.ram_ptr, slot_entry.size as usize).is_none() {
                 continue;
             }
             let Ok(payload) = archive.read_payload(&mut reader, slot) else {
@@ -373,7 +374,7 @@ fn plan_game_tables<'a>(job: &Job, entry: &bof3_emi::Entry, payload: &'a [u8], o
     let (files, stored) = match tables {
         Ok(tables) => tables,
         Err(error) => {
-            report.failures.push(Failure::GameTables { source: job.source.clone(), error });
+            report.failures.push(Failure::Tables { source: job.source.clone(), error });
             return Vec::new();
         }
     };
@@ -482,14 +483,19 @@ fn sound_rows(image: &Path, options: &Options, report: &mut Report) -> Result<()
     Ok(())
 }
 
+struct CddaForms {
+    raw: bool,
+    converted: bool,
+}
+
 /// Writes the wanted forms of every audio track; returns the files written and the scratch directory to remove.
-fn write_cdda_tracks(sheet: &cue::Sheet, directory: &Path, audio: AudioFormat, raw: bool, converted: bool) -> Result<(Vec<PathBuf>, Option<PathBuf>)> {
+fn write_cdda_tracks(sheet: &cue::Sheet, directory: &Path, audio: AudioFormat, forms: CddaForms) -> Result<(Vec<PathBuf>, Option<PathBuf>)> {
     let mut written = Vec::new();
     let mut temporary = None;
-    if raw {
+    if forms.raw {
         written.extend(cue::extract_raw_audio_tracks(sheet, directory)?);
     }
-    if converted {
+    if forms.converted {
         if audio == AudioFormat::Wav {
             written.extend(cue::extract_audio_tracks(sheet, directory)?);
         } else {
@@ -536,7 +542,7 @@ fn cdda_rows(sheet: &cue::Sheet, options: &Options, report: &mut Report) -> Resu
     let audio = options.selection.audio();
     let audio_extension = audio.extension();
     let forms = [("raw", "pcm"), (audio_extension, audio_extension)].map(|(role, extension)| (role, extension, mode.writes(role, true)));
-    let (written, temporary) = if options.write { write_cdda_tracks(sheet, &directory, audio, forms[0].2, forms[1].2)? } else { (Vec::new(), None) };
+    let (written, temporary) = if options.write { write_cdda_tracks(sheet, &directory, audio, CddaForms { raw: forms[0].2, converted: forms[1].2 })? } else { (Vec::new(), None) };
     for (position, track) in sheet.tracks.iter().enumerate().filter(|(_, track)| track.mode == cue::TrackMode::Audio) {
         let stem = format!("track{:02}", track.number);
         let size = cue::audio_track_range(sheet, position).map_or(0, |(start, end)| (end - start) * cue::AUDIO_SECTOR_SIZE);

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! `bof3-edit`: cross-platform headless asset editor and Axum Studio server for Breath of Fire III.
 //!
 //! Runs everywhere with zero GPU/Vulkan requirement via the Axum HTTP + binary WebSocket (`B3FR`)
@@ -8,7 +9,17 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-pub use bof3_studio::{api, catalog, data_dir, engine_host, layers, media, pack, project, save, save_v2, schema, server, spritesheet, workflow, workspace};
+use bof3_studio::{Error as StudioError, api, data_dir, layers, pack, server, spritesheet, workflow, workspace};
+
+#[derive(Debug, thiserror::Error)]
+enum Error {
+    #[error(transparent)]
+    Studio(#[from] StudioError),
+    #[error("{0}")]
+    Usage(String),
+}
+
+type Result<T, E = Error> = std::result::Result<T, E>;
 
 fn usage() {
     eprintln!(
@@ -45,7 +56,7 @@ fn main() -> ExitCode {
         Some("pack-dir") => cmd_pack_dir(&args[1..]),
         Some("sync") => cmd_sync(&args[1..]),
         Some("gui") => cmd_gui(&args[1..]),
-        None if data_dir::DataDirLayout::from_env().is_some() => cmd_serve(&[]),
+        None if data_dir::Layout::from_env().is_some() => cmd_serve(&[]),
         _ => {
             let disc = args.first().map(PathBuf::from);
             let ws_dir = args.get(1).map(PathBuf::from).unwrap_or_else(|| api::default_workspace_dir(disc.as_ref()));
@@ -62,9 +73,9 @@ fn main() -> ExitCode {
                 {
                     eprintln!("bof3-edit: import warning: {e}");
                 }
-                server::serve_with_disc(ws, "127.0.0.1:0", false, Some(disc_dir))
+                server::serve_with_disc(ws, "127.0.0.1:0", false, Some(disc_dir)).map_err(Error::from)
             } else {
-                server::serve(ws, "127.0.0.1:0", false)
+                server::serve(ws, "127.0.0.1:0", false).map_err(Error::from)
             }
         }
     };
@@ -76,7 +87,7 @@ fn main() -> ExitCode {
     }
 }
 
-fn cmd_serve(args: &[String]) -> Result<(), String> {
+fn cmd_serve(args: &[String]) -> Result<()> {
     let mut ws_dir: Option<PathBuf> = None;
     let mut opts = api::ServeOptions { bind: "127.0.0.1:0".to_string(), ..api::ServeOptions::default() };
     let mut i = 0;
@@ -122,11 +133,11 @@ fn cmd_serve(args: &[String]) -> Result<(), String> {
                 opts.open_browser = true;
                 i += 1;
             }
-            other => return Err(format!("unknown serve flag: {other}")),
+            other => return Err(Error::Usage(format!("unknown serve flag: {other}"))),
         }
     }
     let layout = opts.resolve_data_dir();
-    let root = ws_dir.unwrap_or_else(|| layout.as_ref().map_or_else(|| api::default_workspace_dir(opts.disc_dir.as_ref()), data_dir::DataDirLayout::default_projects_dir));
+    let root = ws_dir.unwrap_or_else(|| layout.as_ref().map_or_else(|| api::default_workspace_dir(opts.disc_dir.as_ref()), data_dir::Layout::default_projects_dir));
     let mut ws = workspace::Workspace::open_or_create(&root)?;
     if let Some(disc_dir) = &opts.disc_dir
         && disc_dir.join("BIN").is_dir()
@@ -134,12 +145,12 @@ fn cmd_serve(args: &[String]) -> Result<(), String> {
         let stats = ws.import_legacy_disc(disc_dir, None)?;
         println!("Imported {} assets ({} unique blobs, {} bytes saved)", stats.logical_assets, stats.unique_blobs, stats.saved_bytes);
     }
-    server::serve_with_options(ws, opts)
+    Ok(server::serve_with_options(ws, opts)?)
 }
 
-fn cmd_export(args: &[String]) -> Result<(), String> {
+fn cmd_export(args: &[String]) -> Result<()> {
     if args.len() < 2 {
-        return Err("usage: bof3-edit export <DISC_DIR> <WORKSPACE_DIR> [--limit N]".into());
+        return Err(Error::Usage("usage: bof3-edit export <DISC_DIR> <WORKSPACE_DIR> [--limit N]".into()));
     }
     let disc = PathBuf::from(&args[0]);
     let root = PathBuf::from(&args[1]);
@@ -150,9 +161,9 @@ fn cmd_export(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-fn cmd_dedup(args: &[String]) -> Result<(), String> {
+fn cmd_dedup(args: &[String]) -> Result<()> {
     let Some(root) = args.first() else {
-        return Err("usage: bof3-edit dedup <WORKSPACE_DIR> [--compact]".into());
+        return Err(Error::Usage("usage: bof3-edit dedup <WORKSPACE_DIR> [--compact]".into()));
     };
     let ws = workspace::Workspace::open_or_create(&PathBuf::from(root))?;
     let pruned = if args.iter().any(|a| a == "--compact") { ws.compact()? } else { 0 };
@@ -161,16 +172,16 @@ fn cmd_dedup(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-fn cmd_spritesheet(args: &[String]) -> Result<(), String> {
+fn cmd_spritesheet(args: &[String]) -> Result<()> {
     if args.first().map(String::as_str) != Some("new") || args.len() < 7 {
-        return Err("usage: bof3-edit spritesheet new <DIR> <ID> <FRAME_W> <FRAME_H> <FPS> <FRAME_COUNT>".into());
+        return Err(Error::Usage("usage: bof3-edit spritesheet new <DIR> <ID> <FRAME_W> <FRAME_H> <FPS> <FRAME_COUNT>".into()));
     }
     let dir = PathBuf::from(&args[1]);
     let id = &args[2];
-    let w: u32 = args[3].parse().map_err(|_| "invalid frame width".to_string())?;
-    let h: u32 = args[4].parse().map_err(|_| "invalid frame height".to_string())?;
-    let fps: u32 = args[5].parse().map_err(|_| "invalid fps".to_string())?;
-    let count: usize = args[6].parse().map_err(|_| "invalid frame count".to_string())?;
+    let w: u32 = args[3].parse().map_err(|_| Error::Usage("invalid frame width".into()))?;
+    let h: u32 = args[4].parse().map_err(|_| Error::Usage("invalid frame height".into()))?;
+    let fps: u32 = args[5].parse().map_err(|_| Error::Usage("invalid fps".into()))?;
+    let count: usize = args[6].parse().map_err(|_| Error::Usage("invalid frame count".into()))?;
     let mut sheet = spritesheet::SpriteSheet::new(id, w, h, fps);
     for i in 0..count {
         sheet.add_frame(&format!("frame_{i:03}"), None, None, None);
@@ -180,32 +191,32 @@ fn cmd_spritesheet(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-fn cmd_workflow(args: &[String]) -> Result<(), String> {
+fn cmd_workflow(args: &[String]) -> Result<()> {
     if args.len() < 2 {
-        return Err("usage: bof3-edit workflow <comfyui|chainner> <upscale|pbr_maps|frame_interpolate|portrait_redraw> [INPUT] [MODEL]".into());
+        return Err(Error::Usage("usage: bof3-edit workflow <comfyui|chainner> <upscale|pbr_maps|frame_interpolate|portrait_redraw> [INPUT] [MODEL]".into()));
     }
     let tool = args[0].as_str();
     let task = match args[1].as_str() {
-        "upscale" => workflow::WorkflowTask::Upscale,
-        "pbr_maps" => workflow::WorkflowTask::PbrMaps,
-        "frame_interpolate" => workflow::WorkflowTask::FrameInterpolate,
-        "portrait_redraw" => workflow::WorkflowTask::PortraitRedraw,
-        other => return Err(format!("unknown workflow task: {other}")),
+        "upscale" => workflow::Task::Upscale,
+        "pbr_maps" => workflow::Task::PbrMaps,
+        "frame_interpolate" => workflow::Task::FrameInterpolate,
+        "portrait_redraw" => workflow::Task::PortraitRedraw,
+        other => return Err(Error::Usage(format!("unknown workflow task: {other}"))),
     };
     let input = args.get(2).map(String::as_str).unwrap_or("input.png");
     let model = args.get(3).map(String::as_str).unwrap_or("4x-AnimeSharp.pth");
     let payload = match tool {
         "comfyui" => workflow::comfyui_template(task, input, 4, model),
         "chainner" => workflow::chainner_template(task, input, "out/", model),
-        other => return Err(format!("unknown workflow tool: {other}")),
+        other => return Err(Error::Usage(format!("unknown workflow tool: {other}"))),
     };
     println!("{}", serde_json::to_string_pretty(&payload).unwrap_or_default());
     Ok(())
 }
 
-fn cmd_pack(args: &[String]) -> Result<(), String> {
+fn cmd_pack(args: &[String]) -> Result<()> {
     if args.len() < 4 {
-        return Err("usage: bof3-edit pack <WORKSPACE_DIR> <OUT.zip> <MOD_ID> <MOD_NAME> [VERSION]".into());
+        return Err(Error::Usage("usage: bof3-edit pack <WORKSPACE_DIR> <OUT.zip> <MOD_ID> <MOD_NAME> [VERSION]".into()));
     }
     let ws = workspace::Workspace::open_or_create(&PathBuf::from(&args[0]))?;
     let out = PathBuf::from(&args[1]);
@@ -217,32 +228,32 @@ fn cmd_pack(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-fn cmd_pack_dir(args: &[String]) -> Result<(), String> {
+fn cmd_pack_dir(args: &[String]) -> Result<()> {
     if args.len() < 4 {
-        return Err("usage: bof3-edit pack-dir <WORKSPACE_DIR> <OUT_DIR> <MOD_ID> <MOD_NAME> [VERSION]".into());
+        return Err(Error::Usage("usage: bof3-edit pack-dir <WORKSPACE_DIR> <OUT_DIR> <MOD_ID> <MOD_NAME> [VERSION]".into()));
     }
     let ws = workspace::Workspace::open_or_create(&PathBuf::from(&args[0]))?;
-    let stack = layers::LayerStack::load_from_workspace(&ws)?;
+    let stack = layers::Stack::load_from_workspace(&ws)?;
     let out = PathBuf::from(&args[1]);
-    let opts = pack::PackOptions::assets_default(&args[2], &args[3], args.get(4).map(String::as_str).unwrap_or("1.0.0"));
+    let opts = pack::Options::assets_default(&args[2], &args[3], args.get(4).map(String::as_str).unwrap_or("1.0.0"));
     let report = pack::export_layered_pack_dir(&ws, &stack, &out, &opts)?;
     println!("Exported {} files ({} bytes) to {}", report.file_count, report.total_bytes, out.display());
     Ok(())
 }
 
-fn cmd_sync(args: &[String]) -> Result<(), String> {
+fn cmd_sync(args: &[String]) -> Result<()> {
     if args.len() < 4 {
-        return Err("usage: bof3-edit sync <WORKSPACE_DIR> <MODS_ROOT> <MOD_ID> <MOD_NAME> [VERSION]".into());
+        return Err(Error::Usage("usage: bof3-edit sync <WORKSPACE_DIR> <MODS_ROOT> <MOD_ID> <MOD_NAME> [VERSION]".into()));
     }
     let ws = workspace::Workspace::open_or_create(&PathBuf::from(&args[0]))?;
-    let stack = layers::LayerStack::load_from_workspace(&ws)?;
+    let stack = layers::Stack::load_from_workspace(&ws)?;
     let mods_root = PathBuf::from(&args[1]);
-    let opts = pack::PackOptions::assets_default(&args[2], &args[3], args.get(4).map(String::as_str).unwrap_or("1.0.0"));
+    let opts = pack::Options::assets_default(&args[2], &args[3], args.get(4).map(String::as_str).unwrap_or("1.0.0"));
     let report = pack::sync_to_dev_mods_dir(&ws, &stack, &mods_root, &opts)?;
     println!("Synced {} files ({} stale removed) to {}", report.written_files, report.removed_stale_files, report.target_dir);
     Ok(())
 }
 
-fn cmd_gui(_args: &[String]) -> Result<(), String> {
-    Err("legacy GPUI window has been retired; run `bof3-edit serve` for the unified Studio HTTP/WebSocket server".into())
+fn cmd_gui(_args: &[String]) -> Result<()> {
+    Err(Error::Usage("legacy GPUI window has been retired; run `bof3-edit serve` for the unified Studio HTTP/WebSocket server".into()))
 }

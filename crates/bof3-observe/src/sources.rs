@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Where an upload came from: the disc files the game read, and the EMI entries that hold the
 //! words it sent.
 //!

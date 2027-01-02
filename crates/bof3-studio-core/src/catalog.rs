@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The catalog as the editor opens it: the rules of [`bof3_catalog::catalog`], the scan of the disc
 //! folder and the panel mode the project folder remembers.
 
@@ -6,15 +7,15 @@ use std::path::Path;
 
 pub use bof3_catalog::catalog::*;
 
-use bof3_catalog::archive::ArchivePath;
+use bof3_catalog::archive::Path as ArchivePath;
 
 /// Reads every archive once and keeps only what the catalog needs, so no archive stays in memory.
-pub fn scan(disc: &Path, archives: &[ArchivePath]) -> Result<Vec<Scanned>, String> {
+pub fn scan(disc: &Path, archives: &[ArchivePath]) -> crate::Result<Vec<Scanned>> {
     archives
         .iter()
         .map(|path| {
-            let bytes = fs::read(disc.join(&path.0)).map_err(|error| format!("{}: {error}", path.0))?;
-            scan_archive(path, &bytes).map_err(|error| format!("{}: {error}", path.0))
+            let bytes = fs::read(disc.join(&path.0))?;
+            scan_archive(path, &bytes).map_err(|error| crate::Error::Invalid(format!("{}: {error}", path.0)))
         })
         .collect()
 }

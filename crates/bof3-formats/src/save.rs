@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Memory card saves: the slots of a 128 KiB card image, the party in a save, and a level change with every field
 //! that depends on it recomputed.
 //!

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Export then import, byte for byte, over the texture type of the retail disc.
 //!
 //! The test skips when no disc image is present. Point `BOF3_DISC_IMAGE` at its

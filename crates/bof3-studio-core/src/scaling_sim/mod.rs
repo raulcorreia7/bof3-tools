@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Orthogonal enemy-scaling, combat-calibration, and Dragon Trials simulation engine.
 
 mod combat_math;
@@ -10,8 +11,8 @@ pub use combat_math::{
     EvadeChanceRequest, HitChanceRequest, ReviveHitRequest, StatChangeScaleRequest, StatusHitRequest, eval_physical_evade_chance_pct, eval_physical_hit_chance_pct, eval_revive_hit_chance_pct,
     eval_stat_change_delta, eval_status_ability_hit_chance_pct, eval_true_hit_2rn, eval_true_hit_above_half,
 };
-pub use director::{DirectorBattleSample, DirectorPhase, DragonTrialDirectorState, step_dragon_trial_director};
-pub use simulate::{FormulaCurve, ScalingPoint, ScalingSimParams, ScalingSimReport, evaluate_point, simulate_curves};
+pub use director::{BattleSample, DragonTrialDirectorState, Phase, step_dragon_trial_director};
+pub use simulate::{FormulaCurve, ScalingPoint, SimParams, SimReport, evaluate_point, simulate_curves};
 
 use serde::{Deserialize, Serialize};
 
@@ -683,26 +684,42 @@ pub fn eval_formation_curve_bonus_pct(formation: Formation, slot: i32, is_party:
     if syn > 0 { (100 + eval_formation_bonus_delta(formation, slot, kind, syn)) as i64 } else { 100 }
 }
 
+/// Target faction and encounter classification for resistance rate scaling.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ResistanceTarget {
+    Party,
+    Enemy,
+    Boss,
+}
+
 /// Shifts elemental/status resistance rates while protecting immunities and boss death bit.
-pub fn scale_element_resistance_rate(rate: i64, element_mask: u16, is_party_target: bool, is_boss_target: bool, formula: ScalingFormula) -> i64 {
+pub fn scale_element_resistance_rate(rate: i64, element_mask: u16, target: ResistanceTarget, formula: ScalingFormula) -> i64 {
     const ELEM_DEATH_BIT: u16 = 1u16 << 8;
-    if formula == ScalingFormula::Classic || rate <= 0 || rate >= 100 || (is_boss_target && (element_mask & ELEM_DEATH_BIT) != 0) {
+    if formula == ScalingFormula::Classic || rate <= 0 || rate >= 100 || (target == ResistanceTarget::Boss && (element_mask & ELEM_DEATH_BIT) != 0) {
         return rate;
     }
     let shift = formula.profile().status_resist_shift_pct as i64;
     if shift == 0 {
         return rate;
     }
-    let delta = if is_party_target { -shift } else { shift };
+    let delta = if target == ResistanceTarget::Party { -shift } else { shift };
     (rate + delta).clamp(1, 100)
 }
 
+/// Context flags for elemental property scaling.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ElementalScaleFlags {
+    pub party_attacker: bool,
+    pub undead_target: bool,
+    pub dragon_action: bool,
+}
+
 /// Evaluates elemental weakness, resistance penetration, undead, and dragon synergy scaling.
-pub fn eval_elemental_property_scale_pct(element_dmg_mod: i64, is_party_attacker: bool, is_undead_target: bool, is_dragon_action: bool, formula: ScalingFormula) -> i64 {
+pub fn eval_elemental_property_scale_pct(element_dmg_mod: i64, flags: ElementalScaleFlags, formula: ScalingFormula) -> i64 {
     const WEAK_BONUS_CAP_PCT: i64 = 160;
     const UNDEAD_HOLY_BONUS_PCT: i64 = 8;
     const DRAGON_SYNERGY_PCT: i64 = 6;
-    if !is_party_attacker || formula == ScalingFormula::Classic || element_dmg_mod <= 0 {
+    if !flags.party_attacker || formula == ScalingFormula::Classic || element_dmg_mod <= 0 {
         return 100;
     }
     let profile = formula.profile();
@@ -712,10 +729,10 @@ pub fn eval_elemental_property_scale_pct(element_dmg_mod: i64, is_party_attacker
     } else if element_dmg_mod < 100 && profile.resistance_pen_pct > 0 {
         mult_pct += profile.resistance_pen_pct as i64;
     }
-    if is_undead_target && profile.weakness_mult > 1.0 {
+    if flags.undead_target && profile.weakness_mult > 1.0 {
         mult_pct += UNDEAD_HOLY_BONUS_PCT;
     }
-    if is_dragon_action && profile.formation_synergy_pct > 0 {
+    if flags.dragon_action && profile.formation_synergy_pct > 0 {
         mult_pct += DRAGON_SYNERGY_PCT;
     }
     mult_pct

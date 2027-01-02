@@ -6,14 +6,15 @@
 **BOF3 projects:** [Decompilation](https://github.com/raulcorreia7/bof3-decomp) · [Classic](https://github.com/raulcorreia7/bof3-classic) · [Enhanced](https://github.com/raulcorreia7/bof3-enhanced) · [Downloads](https://github.com/raulcorreia7/bof3-downloads) · [Tools](https://github.com/raulcorreia7/bof3-tools) · [Player](https://github.com/raulcorreia7/bof3-player) · [Mod packs](https://github.com/raulcorreia7/bof3-modpacks) · [Mod releases](https://github.com/raulcorreia7/bof3-mods) · [Previews](https://raulcorreia7.github.io/bof3-previews/) · [Wiki](https://github.com/raulcorreia7/bof3-wiki) · [Status](https://github.com/raulcorreia7/bof3-status)
 
 Disc and asset tools for the US PlayStation release of *Breath of Fire III* (`SLUS-00422`), organized
-as a unified 20-crate Cargo workspace combining `bof3`, `bof3-player`, headless Axum Studio
+as a unified 13-crate Cargo workspace combining `bof3`, headless Axum Studio
 (`bof3-edit`, `bof3-studio-core`, `bof3-studio-schema`, `bof3-studio-wasm`), `bof3-ffi`, and
-`bof3-openbof-ffi`. It builds the command-line tool (`bof3`), the audio player apps (`bof3player`,
-`bof3player-tui` in `cli/bof3-player`), the headless Axum Studio server and CLI (`bof3-edit` in
-`cli/bof3-studio`), the WebAssembly browser modpack cookers (`bof3-studio-wasm`), the C11 ABI
-library (`bof3-ffi`), and the thin OpenBOF C11 ABI consumer (`bof3-openbof-ffi`). Use them to pull
-the game's art, music, maps and text out into open formats, edit them, pack them back, play its
-audio, or link the decoders across the Rust and C11 boundaries.
+`bof3-openbof-ffi`. Audio and PlayStation format primitives (`psx-formats`, `psx-cd`, `psx-audio`,
+`psx-machine`, `emi`, `bof3player`) are consumed directly from
+[`bof3-player`](https://github.com/raulcorreia7/bof3-player). It builds the command-line tool (`bof3`),
+the headless Axum Studio server and CLI (`bof3-edit` in `cli/bof3-studio`), the WebAssembly browser
+modpack cookers (`bof3-studio-wasm`), the C11 ABI library (`bof3-ffi`), and the thin OpenBOF C11 ABI
+consumer (`bof3-openbof-ffi`). Use them to pull the game's art, music, maps and text out into open
+formats, edit them, pack them back, or link the decoders across the Rust and C11 boundaries.
 
 **No game data is included.** Dump your own US disc (a Redump-verified CUE sheet and its two BIN
 tracks). This is a fan project, not affiliated with or endorsed by Capcom. *Breath of Fire* is
@@ -44,14 +45,14 @@ Capcom's trademark.
 
 What you get out:
 
-| Input | Output |
-| --- | --- |
-| CUE and BIN disc image, ISO 9660 | Extracted files, checksums, a rebuilt ISO |
-| EMI archive | Entries by type; a packed archive from files or a folder |
-| Textures, palettes | PNG, TIM, JSON |
-| Sound banks, sequences, XA, CD-DA | SoundFont 2, WAV, FLAC or Ogg, MIDI |
-| Area maps | OBJ, glTF |
-| Text, game tables, encounters | JSON and plain text |
+| Input                             | Output                                                   |
+| --------------------------------- | -------------------------------------------------------- |
+| CUE and BIN disc image, ISO 9660  | Extracted files, checksums, a rebuilt ISO                |
+| EMI archive                       | Entries by type; a packed archive from files or a folder |
+| Textures, palettes                | PNG, TIM, JSON                                           |
+| Sound banks, sequences, XA, CD-DA | SoundFont 2, WAV, FLAC or Ogg, MIDI                      |
+| Area maps                         | OBJ, glTF                                                |
+| Text, game tables, encounters     | JSON and plain text                                      |
 
 Run `./bof3 assets types` for every asset type, and `./bof3 --help` for every command. Next:
 [command line](docs/cli.md), [asset output](docs/assets.md), [editor](docs/editor.md).
@@ -103,7 +104,7 @@ missing for the Make targets.
 - [Cooked assets](docs/cook.md): the offline cookers that turn decoded sources into editor files.
 - [Build and test](docs/build.md): requirements, build options, checks and retail tests.
 - [CI runners](docs/ci.md): self-hosted runners, fork fallback and release targets.
-- [Crates](docs/crates.md): all 20 workspace crates and what each owns, including the 64-symbol
+- [Crates](docs/crates.md): all 13 workspace crates and what each owns, including the 64-symbol
   [C11 ABI (`bof3-ffi`)](docs/crates.md#bof3-ffi),
   [`include/bof3_tools.h`](crates/bof3-ffi/include/bof3_tools.h) and
   [`bof3-openbof-ffi`](docs/crates.md#bof3-openbof-ffi).
@@ -112,9 +113,9 @@ missing for the Make targets.
 - [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md): how to send a change and report a
   vulnerability.
 
-Related projects: [bof3-player](https://github.com/raulcorreia7/bof3-player) and
-[bof3-studio](cli/bof3-studio) (both integrated into this unified
-workspace), [bof3-wiki](https://raulcorreia7.github.io/bof3-wiki/) documents the file formats,
+Related projects: [bof3-player](https://github.com/raulcorreia7/bof3-player) provides the shared
+PlayStation format, disc, audio, and machine crates; [bof3-studio](cli/bof3-studio) is integrated
+into this workspace; [bof3-wiki](https://raulcorreia7.github.io/bof3-wiki/) documents the file formats,
 [bof3-decomp](https://github.com/raulcorreia7/bof3-decomp) uses `bof3` to rebuild a matching disc,
 [bof3-classic](https://github.com/raulcorreia7/bof3-classic) is the classic PC port, and
 [bof3-enhanced](https://github.com/raulcorreia7/bof3-enhanced) is the enhanced PC port.

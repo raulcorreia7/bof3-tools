@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! C11 `engine_editor` ABI v1 contract, POD structs, and `EngineHost` trait seam.
 
 use serde::{Deserialize, Serialize};
@@ -129,9 +130,9 @@ impl PlayMode {
         }
     }
 
-    pub fn transition_to(&mut self, next: Self) -> Result<Self, String> {
+    pub fn transition_to(&mut self, next: Self) -> Result<Self> {
         if !self.can_transition(next) {
-            return Err(format!("illegal play mode transition: {:?} -> {:?}", self, next));
+            return Err(crate::Error::Invalid(format!("illegal play mode transition: {:?} -> {:?}", self, next)));
         }
         *self = next;
         Ok(next)
@@ -208,34 +209,36 @@ pub struct LogEntry {
     pub message: String,
 }
 
+use crate::Result;
+
 /// Narrow swappable seam implemented by dynamic C11 hosts, external Dev-Mode processes, and mocks.
 pub trait EngineHost {
     fn mode(&self) -> PlayMode;
-    fn set_mode(&mut self, mode: PlayMode) -> Result<PlayMode, String>;
-    fn tick(&mut self, dt_seconds: f64) -> Result<(), String>;
-    fn step_frame(&mut self) -> Result<(), String>;
-    fn hot_reload(&mut self) -> Result<(), String>;
+    fn set_mode(&mut self, mode: PlayMode) -> Result<PlayMode>;
+    fn tick(&mut self, dt_seconds: f64) -> Result<()>;
+    fn step_frame(&mut self) -> Result<()>;
+    fn hot_reload(&mut self) -> Result<()>;
     /// Renders an RGBA8888 frame into the caller-owned buffer (`width * height * 4` bytes).
-    fn render_rgba(&mut self, width: u32, height: u32, out_rgba: &mut [u8]) -> Result<(), String>;
+    fn render_rgba(&mut self, width: u32, height: u32, out_rgba: &mut [u8]) -> Result<()>;
     fn set_input(&mut self, input: HostInputState);
-    fn exec_command(&mut self, command: &str) -> Result<String, String>;
-    fn list_entities_json(&self) -> Result<String, String>;
-    fn get_entity_json(&self, entity_id: u64) -> Result<String, String>;
-    fn set_entity_json(&mut self, entity_id: u64, json: &str) -> Result<(), String>;
+    fn exec_command(&mut self, command: &str) -> Result<String>;
+    fn list_entities_json(&self) -> Result<String>;
+    fn get_entity_json(&self, entity_id: u64) -> Result<String>;
+    fn set_entity_json(&mut self, entity_id: u64, json: &str) -> Result<()>;
     fn poll_metrics(&self) -> HostMetrics;
     fn drain_logs(&mut self, out: &mut Vec<LogEntry>);
-    fn set_component_json(&mut self, entity_id: u64, component_name: &str, component_json: &str) -> Result<(), String>;
-    fn reload_asset(&mut self, logical_path: &str) -> Result<(), String>;
-    fn trigger_feedback_cue(&mut self, cue_name: &str, intensity: f32, duration_ms: u32) -> Result<(), String>;
-    fn list_subsystems_json(&self) -> Result<String, String>;
-    fn select_subsystem(&mut self, kind: &str, backend_name: &str) -> Result<(), String>;
-    fn exec_script(&mut self, luau_source: &str) -> Result<String, String>;
-    fn spawn_entity(&mut self, prefab_json: &str) -> Result<u64, String>;
-    fn destroy_entity(&mut self, entity_id: u64) -> Result<(), String>;
-    fn load_scene(&mut self, scene_spec_json: &str) -> Result<(), String>;
-    fn get_state_json(&self, domain: &str) -> Result<String, String>;
-    fn set_state_json(&mut self, domain: &str, patch_json: &str) -> Result<(), String>;
-    fn set_time_scale(&mut self, time_scale: f64) -> Result<(), String>;
+    fn set_component_json(&mut self, entity_id: u64, component_name: &str, component_json: &str) -> Result<()>;
+    fn reload_asset(&mut self, logical_path: &str) -> Result<()>;
+    fn trigger_feedback_cue(&mut self, cue_name: &str, intensity: f32, duration_ms: u32) -> Result<()>;
+    fn list_subsystems_json(&self) -> Result<String>;
+    fn select_subsystem(&mut self, kind: &str, backend_name: &str) -> Result<()>;
+    fn exec_script(&mut self, luau_source: &str) -> Result<String>;
+    fn spawn_entity(&mut self, prefab_json: &str) -> Result<u64>;
+    fn destroy_entity(&mut self, entity_id: u64) -> Result<()>;
+    fn load_scene(&mut self, scene_spec_json: &str) -> Result<()>;
+    fn get_state_json(&self, domain: &str) -> Result<String>;
+    fn set_state_json(&mut self, domain: &str, patch_json: &str) -> Result<()>;
+    fn set_time_scale(&mut self, time_scale: f64) -> Result<()>;
     fn time_scale(&self) -> f64 {
         1.0
     }

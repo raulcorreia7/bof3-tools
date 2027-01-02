@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Observations on disk: `<root>/build/cache/observe/<disc sha>/<route>.json`.
 //!
 //! A cache file is fresh when it was made by this [`FORMAT_VERSION`], this

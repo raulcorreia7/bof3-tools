@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! PS1 Memory Card (`.mcr`/`.mcd`/`.srm`) and Breath of Fire III save-slot decoder and editor.
 //!
 //! Handles the 128 KiB PlayStation memory card container (header block + 15 save blocks, 128-byte
@@ -50,7 +51,7 @@ const CHAR_MASTER_LEVEL: usize = 0x84;
 
 /// Default editable `SaveData` offsets for optional state-summary inspection.
 ///
-/// Callers can override these via [`SaveFieldOffsets`] when inspecting custom save layouts.
+/// Callers can override these via [`FieldOffsets`] when inspecting custom save layouts.
 pub const DEFAULT_ZENNY_OFFSET: usize = 0x5B0;
 pub const DEFAULT_PLAYTIME_OFFSET: usize = 0x5B4;
 pub const DEFAULT_AREA_ID_OFFSET: usize = 0x5B8;
@@ -167,13 +168,13 @@ pub struct CharacterSummary {
 
 /// Byte offsets for optional editable summary fields inside `SaveData`.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-pub struct SaveFieldOffsets {
+pub struct FieldOffsets {
     pub zenny: usize,
     pub playtime_frames: usize,
     pub area_id: usize,
 }
 
-impl Default for SaveFieldOffsets {
+impl Default for FieldOffsets {
     fn default() -> Self {
         Self { zenny: DEFAULT_ZENNY_OFFSET, playtime_frames: DEFAULT_PLAYTIME_OFFSET, area_id: DEFAULT_AREA_ID_OFFSET }
     }
@@ -192,7 +193,7 @@ pub struct Bof3SaveSummary {
     pub zenny: u32,
     pub playtime_frames: u32,
     pub area_id: u16,
-    pub offsets: SaveFieldOffsets,
+    pub offsets: FieldOffsets,
     pub party: Vec<CharacterSummary>,
     pub flag_bytes_preview: Vec<u8>,
 }
@@ -231,7 +232,7 @@ pub struct Bof3SavePatch {
     pub playtime_frames: Option<u32>,
     pub area_id: Option<u16>,
     #[serde(default)]
-    pub offsets: Option<SaveFieldOffsets>,
+    pub offsets: Option<FieldOffsets>,
     #[serde(default)]
     pub party: Vec<CharacterPatch>,
     #[serde(default)]
@@ -283,14 +284,14 @@ pub fn formatted_card() -> Vec<u8> {
 }
 
 /// Writes a block into a memory card image with a properly sealed directory frame.
-pub fn write_bof3_slot(card: &mut [u8], block: usize, filename: &str, payload: &[u8]) -> Result<(), String> {
+pub fn write_bof3_slot(card: &mut [u8], block: usize, filename: &str, payload: &[u8]) -> crate::Result<()> {
     check_card_and_block(card, block)?;
     if payload.len() != bof3_save::PAYLOAD_BYTES {
-        return Err(format!("BoF3 SaveData payload must be {} bytes, got {}", bof3_save::PAYLOAD_BYTES, payload.len()));
+        return Err(crate::Error::Invalid(format!("BoF3 SaveData payload must be {} bytes, got {}", bof3_save::PAYLOAD_BYTES, payload.len())));
     }
     let name_bytes = filename.as_bytes();
     if name_bytes.len() > DIR_NAME_LEN {
-        return Err(format!("directory filename too long ({} > {DIR_NAME_LEN})", name_bytes.len()));
+        return Err(crate::Error::Invalid(format!("directory filename too long ({} > {DIR_NAME_LEN})", name_bytes.len())));
     }
     let dir = frame_mut(card, block);
     dir.fill(0);
@@ -312,9 +313,9 @@ pub fn write_bof3_slot(card: &mut [u8], block: usize, filename: &str, payload: &
 }
 
 /// Inspects a 128 KiB PlayStation memory card image and reports all 15 directory blocks.
-pub fn inspect_card(card: &[u8]) -> Result<MemoryCardReport, String> {
+pub fn inspect_card(card: &[u8]) -> crate::Result<MemoryCardReport> {
     if card.len() != bof3_save::CARD_BYTES {
-        return Err(format!("invalid memory card size: expected {} bytes, got {}", bof3_save::CARD_BYTES, card.len()));
+        return Err(crate::Error::Invalid(format!("invalid memory card size: expected {} bytes, got {}", bof3_save::CARD_BYTES, card.len())));
     }
     let header = frame_ref(card, 0);
     let header_magic_ok = header[0] == b'M' && header[1] == b'C';
@@ -368,12 +369,12 @@ pub fn inspect_card(card: &[u8]) -> Result<MemoryCardReport, String> {
 }
 
 /// Decodes one BoF3 save slot (`block` in `1..=15`) using `bof3_formats::save` offsets.
-pub fn inspect_bof3_slot(card: &[u8], block: usize) -> Result<Bof3SaveSummary, String> {
-    inspect_bof3_slot_with_offsets(card, block, SaveFieldOffsets::default())
+pub fn inspect_bof3_slot(card: &[u8], block: usize) -> crate::Result<Bof3SaveSummary> {
+    inspect_bof3_slot_with_offsets(card, block, FieldOffsets::default())
 }
 
 /// Decodes one BoF3 save slot with explicit header offsets for zenny, playtime, and area id.
-pub fn inspect_bof3_slot_with_offsets(card: &[u8], block: usize, offsets: SaveFieldOffsets) -> Result<Bof3SaveSummary, String> {
+pub fn inspect_bof3_slot_with_offsets(card: &[u8], block: usize, offsets: FieldOffsets) -> crate::Result<Bof3SaveSummary> {
     check_card_and_block(card, block)?;
     let dir = frame_ref(card, block);
     let raw_name = &dir[DIR_NAME_OFFSET..DIR_NAME_OFFSET + DIR_NAME_LEN];
@@ -431,7 +432,7 @@ pub fn inspect_bof3_slot_with_offsets(card: &[u8], block: usize, offsets: SaveFi
 
 /// Applies a non-destructive patch to one BoF3 save slot, leaving untouched bytes intact and
 /// recalculating the BoF3 `+0x70` 16-bit byte sum plus directory/header frame XOR checksums.
-pub fn apply_bof3_patch(card: &mut [u8], block: usize, patch: &Bof3SavePatch) -> Result<Bof3SaveSummary, String> {
+pub fn apply_bof3_patch(card: &mut [u8], block: usize, patch: &Bof3SavePatch) -> crate::Result<Bof3SaveSummary> {
     check_card_and_block(card, block)?;
     let offsets = patch.offsets.unwrap_or_default();
     let payload = bof3_save::payload_mut(card, block);
@@ -444,30 +445,30 @@ pub fn apply_bof3_patch(card: &mut [u8], block: usize, patch: &Bof3SavePatch) ->
     }
     if let Some(zenny) = patch.zenny {
         if offsets.zenny + 4 > payload.len() {
-            return Err("zenny offset out of bounds".into());
+            return Err(crate::Error::Invalid("zenny offset out of bounds".into()));
         }
         put_u32_le(payload, offsets.zenny, zenny);
     }
     if let Some(playtime) = patch.playtime_frames {
         if offsets.playtime_frames + 4 > payload.len() {
-            return Err("playtime offset out of bounds".into());
+            return Err(crate::Error::Invalid("playtime offset out of bounds".into()));
         }
         put_u32_le(payload, offsets.playtime_frames, playtime);
     }
     if let Some(area) = patch.area_id {
         if offsets.area_id + 2 > payload.len() {
-            return Err("area_id offset out of bounds".into());
+            return Err(crate::Error::Invalid("area_id offset out of bounds".into()));
         }
         put_u16_le(payload, offsets.area_id, area);
     }
 
     for cp in &patch.party {
         if cp.index >= bof3_save::CHARACTERS {
-            return Err(format!("character index {} out of range 0..{}", cp.index, bof3_save::CHARACTERS));
+            return Err(crate::Error::Invalid(format!("character index {} out of range 0..{}", cp.index, bof3_save::CHARACTERS)));
         }
         let rec = &mut payload[RECORDS_OFFSET + cp.index * bof3_save::RECORD_BYTES..][..bof3_save::RECORD_BYTES];
         if let Some(ref name) = cp.name {
-            let encoded = name_field(name, 5).map_err(|e| format!("encode name {name:?}: {e}"))?;
+            let encoded = name_field(name, 5).map_err(|e| crate::Error::Invalid(format!("encode name {name:?}: {e}")))?;
             rec[CHAR_NAME..CHAR_NAME + 5].copy_from_slice(&encoded);
         }
         if let Some(level) = cp.level {
@@ -505,10 +506,10 @@ pub fn apply_bof3_patch(card: &mut [u8], block: usize, patch: &Bof3SavePatch) ->
 
     for fp in &patch.flags {
         if fp.offset >= payload.len() {
-            return Err(format!("flag offset {:#x} out of bounds", fp.offset));
+            return Err(crate::Error::Invalid(format!("flag offset {:#x} out of bounds", fp.offset)));
         }
         if fp.offset == CHECKSUM_OFFSET || fp.offset == CHECKSUM_OFFSET + 1 {
-            return Err("cannot overwrite checksum bytes via flag patch".into());
+            return Err(crate::Error::Invalid("cannot overwrite checksum bytes via flag patch".into()));
         }
         if let Some(mask) = fp.mask {
             payload[fp.offset] = (payload[fp.offset] & !mask) | (fp.value & mask);
@@ -531,19 +532,19 @@ pub fn apply_bof3_patch(card: &mut [u8], block: usize, patch: &Bof3SavePatch) ->
 }
 
 /// Validates and returns a clean round-trip memory card byte vector for export.
-pub fn export_card_bytes(card: &[u8]) -> Result<Vec<u8>, String> {
+pub fn export_card_bytes(card: &[u8]) -> crate::Result<Vec<u8>> {
     if !verify_card_header(card) {
-        return Err("memory card failed size or header checksum verification".into());
+        return Err(crate::Error::Invalid("memory card failed size or header checksum verification".into()));
     }
     Ok(card.to_vec())
 }
 
-fn check_card_and_block(card: &[u8], block: usize) -> Result<(), String> {
+fn check_card_and_block(card: &[u8], block: usize) -> crate::Result<()> {
     if card.len() != bof3_save::CARD_BYTES {
-        return Err(format!("expected {} byte card image, got {}", bof3_save::CARD_BYTES, card.len()));
+        return Err(crate::Error::Invalid(format!("expected {} byte card image, got {}", bof3_save::CARD_BYTES, card.len())));
     }
     if !(1..=SLOT_COUNT).contains(&block) {
-        return Err(format!("block index {block} outside 1..={SLOT_COUNT}"));
+        return Err(crate::Error::Invalid(format!("block index {block} outside 1..={SLOT_COUNT}")));
     }
     Ok(())
 }

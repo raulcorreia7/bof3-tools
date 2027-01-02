@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! High-performance Axum 0.8 HTTP + binary WebSocket (`B3FR`) + SSE Studio router
 //! and standalone local server (`bof3-edit serve`).
 
@@ -9,18 +10,18 @@ use std::time::Duration;
 use axum::Router;
 use axum::body::{Bytes, to_bytes};
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{Path as AxumPath, Request, State};
+use axum::extract::{Path as AxumPath, Request as AxumRequest, State};
 use axum::http::{HeaderValue, StatusCode, Uri, header};
 use axum::middleware::{self, Next};
 use axum::response::sse::{Event, KeepAlive, Sse};
-use axum::response::{IntoResponse, Response};
+use axum::response::{IntoResponse, Response as AxumResponse};
 use axum::routing::{any, get};
 use axum::serve::ListenerExt;
 use futures_util::{SinkExt, StreamExt, stream};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 
-use crate::api::{ApiRequest, ApiResponse, MAX_BODY_BYTES, ServeOptions, StudioState, mime_for_path, query_param, routes, validate_safe_rel_path};
+use crate::api::{MAX_BODY_BYTES, Request, Response, ServeOptions, StudioState, mime_for_path, query_param, routes, validate_safe_rel_path};
 use crate::engine_host::{HostInputState, LogEntry, PlayMode};
 use crate::workspace::Workspace;
 
@@ -45,22 +46,22 @@ pub fn standalone_router(state: Arc<StudioState>) -> Router {
 }
 
 /// Serves the Studio API and optional static Svelte bundle on `bind`.
-pub fn serve(workspace: Workspace, bind: &str, open_browser: bool) -> Result<(), String> {
+pub fn serve(workspace: Workspace, bind: &str, open_browser: bool) -> crate::Result<()> {
     serve_with_options(workspace, ServeOptions { bind: bind.to_string(), open_browser, ..ServeOptions::default() })
 }
 
 /// Serves the Studio API with an optional retail disc overlay directory.
-pub fn serve_with_disc(workspace: Workspace, bind: &str, open_browser: bool, disc_dir: Option<std::path::PathBuf>) -> Result<(), String> {
+pub fn serve_with_disc(workspace: Workspace, bind: &str, open_browser: bool, disc_dir: Option<std::path::PathBuf>) -> crate::Result<()> {
     serve_with_options(workspace, ServeOptions { bind: bind.to_string(), open_browser, disc_dir, ..ServeOptions::default() })
 }
 
 /// Runs the multi-threaded Tokio + Axum Studio server until Ctrl-C / SIGTERM.
-pub fn serve_with_options(workspace: Workspace, mut opts: ServeOptions) -> Result<(), String> {
+pub fn serve_with_options(workspace: Workspace, mut opts: ServeOptions) -> crate::Result<()> {
     let data_layout = opts.resolve_data_dir();
-    let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().map_err(|e| format!("build Tokio runtime: {e}"))?;
+    let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
     rt.block_on(async move {
-        let listener = TcpListener::bind(&opts.bind).await.map_err(|e| format!("bind {}: {e}", opts.bind))?;
-        let local_addr = listener.local_addr().map_err(|e| format!("local_addr: {e}"))?;
+        let listener = TcpListener::bind(&opts.bind).await?;
+        let local_addr = listener.local_addr()?;
         let url = format!("http://{local_addr}");
         let mode = if opts.disc_dir.is_some() { "retail_disc" } else { "standalone" };
         println!("BOF3 Studio running at {url} (mode: {mode}, workspace: {})", workspace.root.display());
@@ -72,7 +73,7 @@ pub fn serve_with_options(workspace: Workspace, mut opts: ServeOptions) -> Resul
         let listener = listener.tap_io(|socket| {
             let _ = socket.set_nodelay(true);
         });
-        axum::serve(listener, app).with_graceful_shutdown(shutdown_signal()).await.map_err(|e| format!("serve: {e}"))
+        axum::serve(listener, app).with_graceful_shutdown(shutdown_signal()).await.map_err(crate::Error::from)
     })
 }
 
@@ -91,7 +92,7 @@ async fn shutdown_signal() {
     let _ = tokio::signal::ctrl_c().await;
 }
 
-fn to_axum_response(resp: ApiResponse) -> Response {
+fn to_axum_response(resp: Response) -> AxumResponse {
     let status = StatusCode::from_u16(resp.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
     let mut out = (status, resp.body).into_response();
     let headers = out.headers_mut();
@@ -106,37 +107,37 @@ fn to_axum_response(resp: ApiResponse) -> Response {
     out
 }
 
-async fn health_handler(State(state): State<Arc<StudioState>>) -> Response {
-    to_axum_response(routes::dispatch(&state, &ApiRequest::get("/api/v1/health")))
+async fn health_handler(State(state): State<Arc<StudioState>>) -> AxumResponse {
+    to_axum_response(routes::dispatch(&state, &Request::get("/api/v1/health")))
 }
 
-async fn capabilities_handler(State(state): State<Arc<StudioState>>) -> Response {
-    to_axum_response(routes::dispatch(&state, &ApiRequest::get("/api/v1/capabilities")))
+async fn capabilities_handler(State(state): State<Arc<StudioState>>) -> AxumResponse {
+    to_axum_response(routes::dispatch(&state, &Request::get("/api/v1/capabilities")))
 }
 
-async fn dispatch_studio_rest(State(state): State<Arc<StudioState>>, AxumPath(rest): AxumPath<String>, request: Request) -> Response {
+async fn dispatch_studio_rest(State(state): State<Arc<StudioState>>, AxumPath(rest): AxumPath<String>, request: AxumRequest) -> AxumResponse {
     let method = request.method().as_str().to_string();
     let query = request.uri().query().unwrap_or("").to_string();
     let body = match to_bytes(request.into_body(), MAX_BODY_BYTES).await {
         Ok(b) => b.to_vec(),
-        Err(_) => return to_axum_response(ApiResponse::error(413, "request body exceeds maximum size")),
+        Err(_) => return to_axum_response(Response::error(413, "request body exceeds maximum size")),
     };
-    let req = ApiRequest { method, path: format!("/api/{rest}"), query, body };
+    let req = Request { method, path: format!("/api/{rest}"), query, body };
     match tokio::task::spawn_blocking(move || routes::dispatch(&state, &req)).await {
         Ok(resp) => to_axum_response(resp),
-        Err(_) => to_axum_response(ApiResponse::error(500, "studio worker panicked")),
+        Err(_) => to_axum_response(Response::error(500, "studio worker panicked")),
     }
 }
 
-async fn engine_ws_upgrade(ws: WebSocketUpgrade, State(state): State<Arc<StudioState>>, uri: Uri) -> Response {
+async fn engine_ws_upgrade(ws: WebSocketUpgrade, State(state): State<Arc<StudioState>>, uri: Uri) -> AxumResponse {
     let query = uri.query().unwrap_or("");
     let init_w = query_param(query, "w").and_then(|s| s.parse::<u32>().ok()).unwrap_or(320).clamp(32, 640);
     let init_h = query_param(query, "h").and_then(|s| s.parse::<u32>().ok()).unwrap_or(180).clamp(32, 360);
     let hz = query_param(query, "hz").and_then(|s| s.parse::<u64>().ok()).unwrap_or(30).clamp(5, 60);
-    ws.on_upgrade(move |socket| handle_engine_ws(socket, state, init_w, init_h, hz))
+    ws.on_upgrade(move |socket| serve_engine_ws(socket, state, init_w, init_h, hz))
 }
 
-async fn handle_engine_ws(socket: WebSocket, state: Arc<StudioState>, mut width: u32, mut height: u32, hz: u64) {
+async fn serve_engine_ws(socket: WebSocket, state: Arc<StudioState>, mut width: u32, mut height: u32, hz: u64) {
     let (mut sender, mut receiver) = socket.split();
     let mut ticker = tokio::time::interval(Duration::from_millis((1000 / hz).max(16)));
     let mut last_sig = None;
@@ -278,7 +279,7 @@ async fn engine_sse_events(State(state): State<Arc<StudioState>>) -> Sse<impl fu
     Sse::new(stream).keep_alive(KeepAlive::default())
 }
 
-async fn static_index_handler(State(state): State<Arc<StudioState>>) -> Response {
+async fn static_index_handler(State(state): State<Arc<StudioState>>) -> AxumResponse {
     if let Some(dir) = state.static_dir.clone() {
         serve_static_path(dir, "index.html").await
     } else {
@@ -288,49 +289,49 @@ async fn static_index_handler(State(state): State<Arc<StudioState>>) -> Response
             <p>Pass <code>--static-dir &lt;DIST&gt;</code> to serve the unified Svelte 5 Studio UI, \
             or connect the Studio frontend to <code>/api/v1/capabilities</code> and <code>/api/v1/studio/*</code>.</p>\
             </body>";
-        to_axum_response(ApiResponse::bytes(200, "text/html; charset=utf-8", html.as_bytes().to_vec()))
+        to_axum_response(Response::bytes(200, "text/html; charset=utf-8", html.as_bytes().to_vec()))
     }
 }
 
-async fn static_file_handler(State(state): State<Arc<StudioState>>, AxumPath(path): AxumPath<String>) -> Response {
+async fn static_file_handler(State(state): State<Arc<StudioState>>, AxumPath(path): AxumPath<String>) -> AxumResponse {
     let Some(dir) = state.static_dir.clone() else {
-        return to_axum_response(ApiResponse::error(404, "static UI not configured; pass --static-dir"));
+        return to_axum_response(Response::error(404, "static UI not configured; pass --static-dir"));
     };
     serve_static_path(dir, &path).await
 }
 
-async fn serve_static_path(static_dir: std::path::PathBuf, raw_path: &str) -> Response {
+async fn serve_static_path(static_dir: std::path::PathBuf, raw_path: &str) -> AxumResponse {
     let raw = raw_path.to_string();
     let result = tokio::task::spawn_blocking(move || read_static_asset(&static_dir, &raw)).await;
     match result {
         Ok(resp) => to_axum_response(resp),
-        Err(_) => to_axum_response(ApiResponse::error(500, "static asset worker failed")),
+        Err(_) => to_axum_response(Response::error(500, "static asset worker failed")),
     }
 }
 
-fn read_static_asset(static_dir: &Path, raw_path: &str) -> ApiResponse {
+fn read_static_asset(static_dir: &Path, raw_path: &str) -> Response {
     let trimmed = raw_path.trim_start_matches('/');
     let rel = if trimmed.is_empty() { "index.html" } else { trimmed };
     let safe_rel = match validate_safe_rel_path(rel) {
         Ok(p) => p,
-        Err(msg) => return ApiResponse::error(400, &msg),
+        Err(msg) => return Response::error(400, &msg.to_string()),
     };
     let Ok(root) = std::fs::canonicalize(static_dir) else {
-        return ApiResponse::error(404, "static root unavailable");
+        return Response::error(404, "static root unavailable");
     };
     let Ok(canonical) = std::fs::canonicalize(root.join(&safe_rel)) else {
-        return ApiResponse::error(404, "static asset not found");
+        return Response::error(404, "static asset not found");
     };
     if !canonical.starts_with(&root) || !canonical.is_file() {
-        return ApiResponse::error(403, "path escapes static root");
+        return Response::error(403, "path escapes static root");
     }
     match std::fs::read(&canonical) {
-        Ok(bytes) => ApiResponse::bytes(200, mime_for_path(&safe_rel), bytes),
-        Err(e) => ApiResponse::error(500, &format!("read static asset: {e}")),
+        Ok(bytes) => Response::bytes(200, mime_for_path(&safe_rel), bytes),
+        Err(e) => Response::error(500, &format!("read static asset: {e}")),
     }
 }
 
-fn is_trustworthy_origin(request: &Request) -> bool {
+fn is_trustworthy_origin(request: &AxumRequest) -> bool {
     if request.uri().scheme_str().is_some_and(|s| s.eq_ignore_ascii_case("https")) {
         return true;
     }
@@ -345,7 +346,7 @@ fn is_trustworthy_origin(request: &Request) -> bool {
     lower == "localhost" || lower.ends_with(".localhost") || lower == "::1" || lower.parse::<std::net::Ipv4Addr>().is_ok_and(|ip| ip.is_loopback())
 }
 
-async fn isolate_headers(request: Request, next: Next) -> Response {
+async fn isolate_headers(request: AxumRequest, next: Next) -> AxumResponse {
     let trustworthy = is_trustworthy_origin(&request);
     let mut response = next.run(request).await;
     let headers = response.headers_mut();
@@ -383,7 +384,7 @@ mod tests {
     use tower::ServiceExt;
 
     async fn send_req(app: &Router, method: &str, uri: &str, body: Option<&[u8]>) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {
-        let mut builder = Request::builder().method(method).uri(uri);
+        let mut builder = AxumRequest::builder().method(method).uri(uri);
         if body.is_some() {
             builder = builder.header(header::CONTENT_TYPE, "application/json");
         }
@@ -578,7 +579,7 @@ mod tests {
         let mut png_bytes = 0usize;
         for _ in 0..frame_iters {
             state.invalidate_frame_cache();
-            let resp = routes::dispatch(&state, &ApiRequest::get("/api/v1/studio/engine/frame?w=320&h=180"));
+            let resp = routes::dispatch(&state, &Request::get("/api/v1/studio/engine/frame?w=320&h=180"));
             assert_eq!(resp.status, 200);
             png_bytes = resp.body.len();
         }
@@ -726,12 +727,12 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("bof3-studio-core-stage3-e2e-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let ws = Workspace::open_or_create(&dir).expect("ws");
-        let host = crate::engine_host::DynamicEditorHost::load(Path::new(&lib_path)).expect("load live libengine_editor_ffi.so");
+        let host = crate::engine_host::Dynamic::load(Path::new(&lib_path)).expect("load live libengine_editor_ffi.so");
         assert!(host.has_render_rgba(), "expected Stage 3 libengine_editor_ffi.so to export engine_editor_render_rgba");
 
         let mut state = StudioState::from_workspace(ws, "127.0.0.1:0".into(), None);
         state.engine_host = std::sync::Mutex::new(Box::new(host));
-        state.engine_host_kind = crate::engine_host::EngineHostKind::DynamicFfi;
+        state.engine_host_kind = crate::engine_host::Kind::DynamicFfi;
         let state = Arc::new(state);
         let app = standalone_router(Arc::clone(&state));
 

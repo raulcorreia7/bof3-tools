@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Draws a laid-out page the way the GPU would: a 15-bit canvas with the PlayStation's texture modulation and
 //! semi-transparency (psx-spx, "GPU Rendering Attributes" and "GPU Render Polygon Commands").
 //!

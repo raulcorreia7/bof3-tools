@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Procedural fallback textures for missing or corrupt modern replacement assets.
 //!
 //! Produces a Valve-style magenta/black checkerboard RGBA8 error texture and a flat tangent-space
@@ -55,7 +56,7 @@ pub fn flat_normal_png(size: u32) -> Option<Vec<u8>> {
 
 /// Resolves PNG bytes for a replacement texture path, falling back to the checkerboard error
 /// texture (or flat normal for `_n` companion paths) when missing or corrupt on disk.
-pub fn resolve_texture_or_placeholder(path: &str, bytes: Option<&[u8]>) -> Vec<u8> {
+pub fn resolve_texture(path: &str, bytes: Option<&[u8]>) -> Vec<u8> {
     if let Some(raw) = bytes
         && image::load_from_memory(raw).is_ok()
     {
@@ -94,12 +95,12 @@ mod tests {
         assert!(normal.as_chunks::<4>().0.iter().all(|px| *px == FLAT_NORMAL_RGBA));
 
         // Corrupt bytes fall back to magenta/black PNG; `_n` falls back to flat normal PNG.
-        let fallback_albedo = resolve_texture_or_placeholder("textures/missing.png", Some(b"not-a-png"));
+        let fallback_albedo = resolve_texture("textures/missing.png", Some(b"not-a-png"));
         let decoded_albedo = image::load_from_memory_with_format(&fallback_albedo, ImageFormat::Png).expect("png").to_rgba8();
         assert_eq!(decoded_albedo.get_pixel(0, 0).0, ERROR_MAGENTA);
         assert_eq!(decoded_albedo.get_pixel(PLACEHOLDER_CELL_SIZE, 0).0, ERROR_BLACK);
 
-        let fallback_norm = resolve_texture_or_placeholder("media/normals/missing_n.png", None);
+        let fallback_norm = resolve_texture("media/normals/missing_n.png", None);
         let decoded_norm = image::load_from_memory_with_format(&fallback_norm, ImageFormat::Png).expect("normal png").to_rgba8();
         assert_eq!(decoded_norm.get_pixel(0, 0).0, FLAT_NORMAL_RGBA);
     }

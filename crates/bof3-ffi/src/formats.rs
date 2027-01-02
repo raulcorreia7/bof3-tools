@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Format registry lookups and direct format decoders (`bof3-formats`, `bof3-assets::sprites`).
 
 use std::ffi::{CString, c_char};
@@ -7,7 +8,7 @@ use std::sync::OnceLock;
 
 use bof3_assets::sprites::{self as asset_sprites, Packing};
 use bof3_emi::Entry;
-use bof3_formats::map::{self, MapBundle};
+use bof3_formats::map::{self, Bundle};
 use bof3_formats::{Format, classify, clut, encounter, game_tables, message, sep, vab, vram};
 
 use crate::bytes::{Bof3Bytes, clear_out_bytes, write_out_bytes};
@@ -41,7 +42,7 @@ pub const BOF3_FORMAT_UNCLASSIFIED: Bof3Format = 20;
 pub(crate) fn format_to_id(format: Format) -> Bof3Format {
     match format {
         Format::VramUpload => BOF3_FORMAT_VRAM_UPLOAD,
-        Format::ClutBlock => BOF3_FORMAT_CLUT_BLOCK,
+        Format::Block => BOF3_FORMAT_CLUT_BLOCK,
         Format::VabHeader => BOF3_FORMAT_VAB_HEADER,
         Format::VabBody => BOF3_FORMAT_VAB_BODY,
         Format::SepPackage => BOF3_FORMAT_SEP_PACKAGE,
@@ -67,7 +68,7 @@ pub(crate) fn format_to_id(format: Format) -> Bof3Format {
 pub(crate) fn format_from_id(id: Bof3Format) -> Option<Format> {
     match id {
         BOF3_FORMAT_VRAM_UPLOAD => Some(Format::VramUpload),
-        BOF3_FORMAT_CLUT_BLOCK => Some(Format::ClutBlock),
+        BOF3_FORMAT_CLUT_BLOCK => Some(Format::Block),
         BOF3_FORMAT_VAB_HEADER => Some(Format::VabHeader),
         BOF3_FORMAT_VAB_BODY => Some(Format::VabBody),
         BOF3_FORMAT_SEP_PACKAGE => Some(Format::SepPackage),
@@ -277,7 +278,7 @@ pub unsafe extern "C" fn bof3_clut_decode_rgba(payload: *const u8, payload_len: 
         unsafe { clear_out_bytes(out_rgba) };
         // SAFETY: Caller guarantees `payload` is readable for `payload_len` bytes.
         let bytes = unsafe { read_slice(payload, payload_len, "payload") }?;
-        let block = clut::clut_block(0, bytes).map_err(|error| (BOF3_ERR_PARSE, format!("CLUT RGBA decode: {error}")))?;
+        let block = clut::block(0, bytes).map_err(|error| (BOF3_ERR_PARSE, format!("CLUT RGBA decode: {error}")))?;
         let rgba: Vec<u8> = block.colors.into_iter().flatten().collect();
         // SAFETY: Caller guarantees `out_rgba` is writable if non-null.
         unsafe { write_out_bytes(out_rgba, rgba, "out_rgba") }
@@ -297,7 +298,7 @@ pub unsafe extern "C" fn bof3_map_decode_glb(payload: *const u8, payload_len: us
         let bytes = unsafe { read_slice(payload, payload_len, "payload") }?;
         // SAFETY: Caller guarantees `name` is a valid C string if non-null.
         let mesh_name = unsafe { read_opt_cstr(name, "name") }?.unwrap_or("map");
-        let bundle = MapBundle::decode(bytes).map_err(|error| (BOF3_ERR_PARSE, format!("map bundle decode: {error}")))?;
+        let bundle = Bundle::decode(bytes).map_err(|error| (BOF3_ERR_PARSE, format!("map bundle decode: {error}")))?;
         let glb = map::terrain::glb_of_bundle(&bundle, mesh_name, &[map::terrain::cells_node(&bundle)]).ok_or_else(|| (BOF3_ERR_PARSE, "map bundle contains no terrain cells".to_string()))?;
         // SAFETY: Caller guarantees `out_glb` is writable if non-null.
         unsafe { write_out_bytes(out_glb, glb, "out_glb") }
@@ -322,7 +323,7 @@ pub unsafe extern "C" fn bof3_map_decode_obj(payload: *const u8, payload_len: us
         let bytes = unsafe { read_slice(payload, payload_len, "payload") }?;
         // SAFETY: Caller guarantees `mtl_name` is a valid C string if non-null.
         let mtl_ref = unsafe { read_opt_cstr(mtl_name, "mtl_name") }?.unwrap_or("map.mtl");
-        let bundle = MapBundle::decode(bytes).map_err(|error| (BOF3_ERR_PARSE, format!("map bundle decode: {error}")))?;
+        let bundle = Bundle::decode(bytes).map_err(|error| (BOF3_ERR_PARSE, format!("map bundle decode: {error}")))?;
         let terrain = map::terrain::of_bundle(&bundle, mtl_ref);
         // SAFETY: `out_obj` was validated non-null above.
         unsafe { write_out_bytes(out_obj, terrain.obj.into_bytes(), "out_obj") }?;
@@ -493,7 +494,7 @@ pub unsafe extern "C" fn bof3_sprite_export_palettes_json(decoded_sprites: *cons
         unsafe { clear_out_bytes(out_json) };
         // SAFETY: Caller guarantees `decoded_sprites` is readable for `len` bytes.
         let bytes = unsafe { read_slice(decoded_sprites, len, "decoded_sprites") }?;
-        let json = asset_sprites::character_sprites(bytes).map_err(|error| (BOF3_ERR_PARSE, format!("sprite palettes decode: {error}")))?;
+        let json = asset_sprites::palettes(bytes).map_err(|error| (BOF3_ERR_PARSE, format!("sprite palettes decode: {error}")))?;
         // SAFETY: Caller guarantees `out_json` is writable if non-null.
         unsafe { write_out_bytes(out_json, json, "out_json") }
     })

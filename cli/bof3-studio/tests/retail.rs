@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Round trips over a whole extracted disc: every edit path the editor offers must write back exactly the
 //! bytes it read. Point `BOF3_DISC_DIR` at an extracted disc (the folder that holds `BIN/`); without it the
 //! tests skip, and `BOF3_REQUIRE_RETAIL=1` makes a skip a failure.
@@ -8,7 +9,7 @@ use std::path::PathBuf;
 
 use bof3_emi::text::codec::{self, Encoding};
 use bof3_formats::Format;
-use bof3_formats::map::MapBundle;
+use bof3_formats::map::Bundle;
 use bof3_formats::text::discover::{self, FoundType};
 use bof3_formats::vram::texture_words;
 use bof3_studio::project::{ArchivePath, Project};
@@ -41,7 +42,7 @@ fn an_edit_saves_reloads_and_exports_verified() {
     let mut payload = loaded.original(0).to_vec();
     payload[0] ^= 0xFF;
     project.set(&loaded, 0, payload.clone());
-    assert_eq!(project.save(), Ok(1));
+    assert_eq!(project.save().expect("save"), 1);
 
     let mut reopened = Project::open(&disc, &folder).expect("project reopens");
     let loaded = reopened.load(&game).expect("GAME.EMI loads");
@@ -80,7 +81,7 @@ fn every_entry_round_trips_through_its_editor() {
 
             if loaded.formats[index] == Format::AreaMapBundle {
                 maps.0 += 1;
-                if MapBundle::decode(payload).map(|bundle| bundle.encode()).ok().as_deref() != Some(payload) {
+                if Bundle::decode(payload).map(|bundle| bundle.encode()).ok().as_deref() != Some(payload) {
                     maps.1.push(format!("{}#{index}", path.0));
                 }
             }

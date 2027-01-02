@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The entries that are not an asset format: code images, reserved slots, and what no rule
 //! classifies.
 

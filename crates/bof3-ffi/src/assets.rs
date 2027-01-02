@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Generic asset codec runner and derived-output list handle (`bof3-assets`).
 
 use std::ffi::{CString, c_char};

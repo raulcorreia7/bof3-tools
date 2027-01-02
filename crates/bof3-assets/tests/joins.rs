@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The palette joins over the retail archives: 240 textures and 972 rows.
 //!
 //! The test skips when no retail archive directory is present. Set `BOF3_DISC_DIR` to an

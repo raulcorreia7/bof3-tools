@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The fixed data tables of `ETC/GAME.EMI` entry 0: items, vital items, weapons, armor, accessories,
 //! shops, abilities and level growth.
 //!
@@ -14,7 +15,7 @@ use bof3_emi::record::bytes;
 pub use bof3_emi::text::codec::{name_field, name_text};
 use psx_formats::bytes::u16_le;
 
-use crate::error::{Error, Result};
+use crate::error::{Error as FormatError, Result};
 use crate::text::{deserialize_name, serialize_name};
 
 pub mod open;
@@ -63,7 +64,7 @@ impl Table {
     pub fn bytes(self, payload: &[u8]) -> Result<&[u8]> {
         let start = self.archive_offset - PAYLOAD_START;
         let end = start + self.count * self.record;
-        payload.get(start..end).ok_or(Error::GameTableShort { table: self.name, bytes: payload.len(), needed: end })
+        payload.get(start..end).ok_or(FormatError::GameTableShort { table: self.name, bytes: payload.len(), needed: end })
     }
 }
 
@@ -169,7 +170,7 @@ pub struct Growth {
 
 /// Every table of `ETC/GAME.EMI` entry 0.
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default, Eq, PartialEq)]
-pub struct GameTables {
+pub struct Tables {
     pub items: Vec<Item>,
     pub vital_items: Vec<VitalItem>,
     pub weapons: Vec<Weapon>,
@@ -180,7 +181,7 @@ pub struct GameTables {
     pub level_growth: Vec<Growth>,
 }
 
-impl GameTables {
+impl Tables {
     /// Reads every table from the payload of entry 0.
     pub fn parse(payload: &[u8]) -> Result<Self> {
         Ok(Self {
@@ -245,12 +246,12 @@ fn growth(record: &[u8]) -> Growth {
 
 /// A table record that cannot be written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum GameTableError {
+pub enum Error {
     /// A growth stat above 15: each is a nibble.
     GrowthNibble,
 }
 
-impl std::fmt::Display for GameTableError {
+impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::GrowthNibble => f.write_str("a growth stat is a nibble, from 0 to 15"),
@@ -258,7 +259,7 @@ impl std::fmt::Display for GameTableError {
     }
 }
 
-impl std::error::Error for GameTableError {}
+impl std::error::Error for Error {}
 
 /// Writes a name into a record: its stored bytes, colour codes included.
 fn put_name(record: &mut [u8], name: &[u8; NAME_BYTES]) {
@@ -330,9 +331,9 @@ pub fn put_ability(record: &mut [u8], ability: &Ability) {
 }
 
 /// Writes one level's growth into its record. The four stats are nibbles, so each must be 15 or less.
-pub fn put_growth(record: &mut [u8], growth: &Growth) -> Result<(), GameTableError> {
+pub fn put_growth(record: &mut [u8], growth: &Growth) -> Result<(), Error> {
     if [growth.power, growth.defense, growth.agility, growth.intellect].iter().any(|&stat| stat > 0x0F) {
-        return Err(GameTableError::GrowthNibble);
+        return Err(Error::GrowthNibble);
     }
     record[0..2].copy_from_slice(&growth.exp.to_le_bytes());
     record[2] = growth.hp;
@@ -363,8 +364,8 @@ mod tests {
     #[test]
     fn a_short_payload_names_the_table_it_cannot_read() {
         let short = &payload()[..ITEMS.archive_offset - PAYLOAD_START + 10];
-        let error = GameTables::parse(short).unwrap_err();
-        assert!(matches!(error, Error::GameTableShort { table: "items", .. }), "{error:?}");
+        let error = Tables::parse(short).unwrap_err();
+        assert!(matches!(error, FormatError::GameTableShort { table: "items", .. }), "{error:?}");
     }
 
     #[test]

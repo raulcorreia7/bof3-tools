@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The import direction: the open formats back to the game's own bytes.
 //!
 //! Each import reads what its export wrote and returns the stored bytes of the
@@ -11,7 +12,7 @@ pub fn characters(json: &[u8], payload: &[u8]) -> Result<Vec<u8>> {
     Ok(bof3_formats::characters::import(json, payload)?)
 }
 
-/// The palettes of one character sprites from the JSON of `sprites::character_sprites`, written over the decoded sprites.
+/// The palettes of one character sprites from the JSON of `sprites::palettes`, written over the decoded sprites.
 pub fn character_sprites(json: &[u8], payload: &[u8]) -> Result<Vec<u8>> {
     Ok(bof3_formats::sprite::import_palettes(json, payload)?)
 }

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The game's bitmap fonts as reusable assets: each face of the font page as an atlas, a BMFont `.fnt`, a BDF, a C
 //! header and the raw game data (`wiki: data/text#fonts`).
 //!
@@ -216,7 +217,7 @@ impl Face {
     }
 
     pub fn png(&self, row: &[u16]) -> Vec<u8> {
-        png::rgba_png(self.width as u32, self.height as u32, &self.rgba(row))
+        png::rgba(self.width as u32, self.height as u32, &self.rgba(row))
     }
 
     /// The AngelCode BMFont text descriptor; `image` is the atlas PNG's file name.

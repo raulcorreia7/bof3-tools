@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The container round trip: parse a container, repack its payloads, and compare the bytes with
 //! the original.
 
@@ -6,7 +7,7 @@ use std::path::Path;
 
 use crate::emi::{Archive, archives_under};
 use crate::error::Result;
-use crate::pack::{Payload, pack_payloads};
+use crate::pack::{self, Payload};
 
 /// The container round trip over a set of archives.
 #[derive(Clone, Debug, Default)]
@@ -38,7 +39,7 @@ impl Container {
 
         let payloads: Result<Vec<Payload>> =
             archive.entries().iter().enumerate().map(|(index, entry)| Ok(Payload { bytes: archive.payload(bytes, index)?, file_type: entry.file_type, ram_ptr: entry.ram_ptr })).collect();
-        let packed = payloads.and_then(|payloads| pack_payloads(archive.version(), &payloads));
+        let packed = payloads.and_then(|payloads| pack::payloads(archive.version(), &payloads));
         match packed {
             Ok(packed) => {
                 if let Some(offset) = first_difference(bytes, &packed) {

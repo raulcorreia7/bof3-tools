@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The patched disc image on the owner's disc: the sealing method, and a disc patched with its own files. The
 //! synthetic cases are in `psx-cd/tests/patch.rs`.
 //!

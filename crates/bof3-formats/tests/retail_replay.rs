@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! The load replay over the retail archives: every default scene replays, every type-3 entry
 //! lands in the scene that loads it, and the replayed VRAM agrees with the palette joins proven
 //! earlier from the archives alone.

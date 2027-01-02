@@ -1,10 +1,11 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 mod support;
 
 use std::fs;
 
 use bof3_assets::{
     cook::{Indexed, indexed, sprites},
-    sprites::{SpriteSizes, minimal_section, parse, unpack},
+    sprites::{Sizes, minimal_section, parse, unpack},
 };
 use bof3_formats::{Format, classify};
 
@@ -26,7 +27,7 @@ fn palette_edits_keep_masks_indices_and_identity() {
 
 #[test]
 fn sprite_cels_keep_position_and_timing_and_cannot_cross_the_sheet_edge() {
-    let sizes = SpriteSizes::from_rows([[16, 8]; 16]);
+    let sizes = Sizes::from_rows([[16, 8]; 16]);
     let mut section = parse(&minimal_section()).unwrap().sections.remove(0);
     let output = sprites("hero", &section, &sizes, 0).unwrap();
     output.validate().unwrap();
@@ -41,7 +42,7 @@ fn sprite_cels_keep_position_and_timing_and_cannot_cross_the_sheet_edge() {
 #[test]
 fn retail_sprite_sections_cook_deterministically_or_report_unresolved_data() {
     let Some(root) = support::retail_disc() else { return };
-    let sizes = SpriteSizes::from_executable(&fs::read(root.join("SLUS_004.22")).unwrap()).unwrap();
+    let sizes = Sizes::from_executable(&fs::read(root.join("SLUS_004.22")).unwrap()).unwrap();
     let (mut cooked, mut unresolved, mut frames) = (0, 0, 0);
     for path in bof3_emi::archives_under(&root.join("BIN")) {
         let bytes = fs::read(path).unwrap();
@@ -104,12 +105,12 @@ fn a_jump_to_itself_stages_the_target_frame_once() {
     for _ in 0..3 {
         player.tick(clip, Playback::Loop);
     }
-    let output = sprites("hero", &section, &SpriteSizes::from_rows([[16, 8]; 16]), 0).unwrap();
+    let output = sprites("hero", &section, &Sizes::from_rows([[16, 8]; 16]), 0).unwrap();
     let meta: serde_json::Value = serde_json::from_slice(&output.files["sprite.json"]).unwrap();
     let target = &meta["clips"][0]["steps"][1];
     assert_eq!(target["jump"], true);
     assert_eq!(target["frame"], player.frame());
     assert_eq!(target["ticks"], player.delay());
     section.animations[0].steps[1].frame = 2;
-    assert!(sprites("hero", &section, &SpriteSizes::from_rows([[16, 8]; 16]), 0).is_err());
+    assert!(sprites("hero", &section, &Sizes::from_rows([[16, 8]; 16]), 0).is_err());
 }

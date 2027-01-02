@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Pure-Rust port of `/palettes/cook` (`artwork/palettes.py`): lossless PS1 BGR555 CLUT
 //! interchange (`json`, `clut`, `png`, `gpl`, `pal`), STP-preserving recolor, and `.zip` cooking.
 
@@ -8,7 +9,7 @@ use image::{ImageFormat, Rgba, RgbaImage};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::zip_io::{base64_decode, sha256_hex, write_pk4_bytes};
+use crate::zip_io::{Error, base64_decode, sha256_hex, write_pk4_bytes};
 
 pub const CLUT_FORMAT: &str = "bof3-clut-v1";
 
@@ -31,9 +32,9 @@ pub const fn recolor_bgr555(orig_word: u16, rgb: [u8; 3], alpha: Option<u8>) -> 
 }
 
 /// Encodes CLUT words to a `16 x N` RGBA swatch PNG.
-pub fn encode_clut_swatch_png(words: &[u16]) -> Result<Vec<u8>, String> {
+pub fn encode_clut_swatch_png(words: &[u16]) -> Result<Vec<u8>, Error> {
     if words.is_empty() || !words.len().is_multiple_of(16) {
-        return Err("CLUT word count must be a non-zero multiple of 16".into());
+        return Err(Error::Invalid("CLUT word count must be a non-zero multiple of 16".into()));
     }
     let rows = (words.len() / 16) as u32;
     let mut img = RgbaImage::new(16, rows);
@@ -43,7 +44,7 @@ pub fn encode_clut_swatch_png(words: &[u16]) -> Result<Vec<u8>, String> {
         img.put_pixel((idx % 16) as u32, (idx / 16) as u32, Rgba([r, g, b, a]));
     }
     let mut out = Cursor::new(Vec::new());
-    img.write_to(&mut out, ImageFormat::Png).map_err(|e| format!("encode CLUT PNG: {e}"))?;
+    img.write_to(&mut out, ImageFormat::Png).map_err(|e| Error::Invalid(format!("encode CLUT PNG: {e}")))?;
     Ok(out.into_inner())
 }
 
@@ -64,7 +65,7 @@ pub fn encode_clut_text(id: &str, words: &[u16], jasc: bool) -> String {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct PaletteCellInput {
+pub struct CellInput {
     pub key: String,
     pub width: u32,
     pub height: u32,
@@ -72,7 +73,7 @@ pub struct PaletteCellInput {
 }
 
 #[derive(Clone, Debug, Deserialize)]
-pub struct PaletteCookRequest {
+pub struct CookRequest {
     pub id: String,
     #[serde(default)]
     pub name: Option<String>,
@@ -80,21 +81,21 @@ pub struct PaletteCookRequest {
     #[serde(default)]
     pub overrides: BTreeMap<usize, [u8; 3]>,
     #[serde(default)]
-    pub cells: Vec<PaletteCellInput>,
+    pub cells: Vec<CellInput>,
 }
 
 /// Cooks a verified PS1 BGR555 CLUT palette pack (`.zip`) with `.clut`, `.json`, `.png`, `.gpl`, `.pal`, and optional recolored cells.
-pub fn cook_palette_zip(req: &PaletteCookRequest) -> Result<Vec<u8>, String> {
+pub fn cook_palette_zip(req: &CookRequest) -> Result<Vec<u8>, Error> {
     if req.id.is_empty() || !req.id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'-' | b'.')) {
-        return Err(format!("invalid palette id: {:?}", req.id));
+        return Err(Error::Invalid(format!("invalid palette id: {:?}", req.id)));
     }
     if req.words.len() != 16 && req.words.len() != 256 {
-        return Err("CLUT must contain exactly 16 or 256 BGR555 words".into());
+        return Err(Error::Invalid("CLUT must contain exactly 16 or 256 BGR555 words".into()));
     }
 
     let mut words = req.words.clone();
     for (&idx, &rgb) in &req.overrides {
-        let slot = words.get_mut(idx).ok_or_else(|| format!("palette override index {idx} out of range"))?;
+        let slot = words.get_mut(idx).ok_or_else(|| Error::Invalid(format!("palette override index {idx} out of range")))?;
         *slot = recolor_bgr555(*slot, rgb, None);
     }
 
@@ -108,8 +109,7 @@ pub fn cook_palette_zip(req: &PaletteCookRequest) -> Result<Vec<u8>, String> {
         "id": req.id,
         "sha256": sha,
         "words": words,
-    }))
-    .map_err(|e| format!("encode palette json: {e}"))?;
+    }))?;
     let swatch_png = encode_clut_swatch_png(&words)?;
     let gpl = encode_clut_text(&req.id, &words, false);
     let pal = encode_clut_text(&req.id, &words, true);
@@ -130,11 +130,11 @@ pub fn cook_palette_zip(req: &PaletteCookRequest) -> Result<Vec<u8>, String> {
 
     for cell in &req.cells {
         if cell.width == 0 || cell.height == 0 || cell.width > 1024 || cell.height > 1024 {
-            return Err(format!("invalid cell dimensions for {}", cell.key));
+            return Err(Error::Invalid(format!("invalid cell dimensions for {}", cell.key)));
         }
         let indices = base64_decode(&cell.indices_base64)?;
         if indices.len() != (cell.width as usize) * (cell.height as usize) {
-            return Err(format!("cell {} index count mismatch", cell.key));
+            return Err(Error::Invalid(format!("cell {} index count mismatch", cell.key)));
         }
         let mut img = RgbaImage::new(cell.width, cell.height);
         for (i, &idx) in indices.iter().enumerate() {
@@ -144,11 +144,11 @@ pub fn cook_palette_zip(req: &PaletteCookRequest) -> Result<Vec<u8>, String> {
             img.put_pixel((i as u32) % cell.width, (i as u32) / cell.width, Rgba([r, g, b, a]));
         }
         let mut png_buf = Cursor::new(Vec::new());
-        img.write_to(&mut png_buf, ImageFormat::Png).map_err(|e| format!("encode cell png: {e}"))?;
+        img.write_to(&mut png_buf, ImageFormat::Png).map_err(|e| Error::Invalid(format!("encode cell png: {e}")))?;
         entries.insert(format!("media/render/{}.png", cell.key), png_buf.into_inner());
     }
 
-    write_pk4_bytes(&entries)
+    write_pk4_bytes(&entries).map_err(Error::from)
 }
 
 #[cfg(test)]
@@ -169,12 +169,12 @@ mod tests {
 
         let mut words = vec![0u16; 16];
         words[1] = 0x001F;
-        let zip = cook_palette_zip(&PaletteCookRequest {
+        let zip = cook_palette_zip(&CookRequest {
             id: "ryu_slot0".into(),
             name: Some("Ryu Crimson".into()),
             words,
             overrides: BTreeMap::from([(2, [0, 255, 0])]),
-            cells: vec![PaletteCellInput { key: "ryu-cell-0".into(), width: 2, height: 2, indices_base64: base64_encode(&[0, 1, 2, 0]) }],
+            cells: vec![CellInput { key: "ryu-cell-0".into(), width: 2, height: 2, indices_base64: base64_encode(&[0, 1, 2, 0]) }],
         })
         .expect("cook palette zip");
         let entries = read_pk4_entries(&zip).expect("read palette zip");

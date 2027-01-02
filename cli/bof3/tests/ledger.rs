@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Coverage of distinct placements, including ones with identical bytes.
 #![cfg(feature = "assets")]
 
@@ -5,7 +6,7 @@ use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
 
-use bof3_emi::{Payload, pack_payloads};
+use bof3_emi::pack::{self, Payload};
 use serde_json::{Value, json};
 
 fn ledger(root: &Path) -> Output {
@@ -22,10 +23,10 @@ fn ledger_keeps_identity_and_checks_each_payload() {
     let invalid = Payload { bytes: &[1, 2, 3], ..cue };
     let unknown = Payload { file_type: 255, ..cue };
     let palette = Payload { file_type: 0, ram_ptr: 0x8003_3800, bytes: &[1; 32] };
-    let mut second = pack_payloads(0, &[cue.clone(), palette]).unwrap();
+    let mut second = pack::payloads(0, &[cue.clone(), palette]).unwrap();
     *second.last_mut().unwrap() ^= 1;
     fs::write(dir.join("BIN/Z.emi"), second).unwrap();
-    fs::write(dir.join("BIN/A.EMI"), pack_payloads(0, &[cue, invalid, unknown]).unwrap()).unwrap();
+    fs::write(dir.join("BIN/A.EMI"), pack::payloads(0, &[cue, invalid, unknown]).unwrap()).unwrap();
 
     let result = ledger(&dir);
     assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));

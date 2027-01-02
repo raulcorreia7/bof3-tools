@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Unrestricted spritesheet and animation authoring for modern BOF3 mods.
 //!
 //! Removes legacy 16-color, VRAM page, and fixed frame-count limits: artists can author new
@@ -113,19 +114,20 @@ impl SpriteSheet {
     }
 
     /// Persists `sprite.toml` and `atlas.json` under `dir`.
-    pub fn save_to_dir(&self, dir: &Path) -> Result<(), String> {
-        fs::create_dir_all(dir).map_err(|e| format!("create sprite dir: {e}"))?;
-        let toml_text = toml::to_string_pretty(self).map_err(|e| format!("serialize sprite.toml: {e}"))?;
-        let json_text = serde_json::to_string_pretty(self).map_err(|e| format!("serialize atlas.json: {e}"))?;
-        fs::write(dir.join("sprite.toml"), toml_text).map_err(|e| format!("write sprite.toml: {e}"))?;
-        fs::write(dir.join("atlas.json"), json_text).map_err(|e| format!("write atlas.json: {e}"))
+    pub fn save_to_dir(&self, dir: &Path) -> crate::Result<()> {
+        fs::create_dir_all(dir)?;
+        let toml_text = toml::to_string_pretty(self)?;
+        let json_text = serde_json::to_string_pretty(self)?;
+        fs::write(dir.join("sprite.toml"), toml_text)?;
+        fs::write(dir.join("atlas.json"), json_text)?;
+        Ok(())
     }
 
-    pub fn load_from_toml(path: &Path) -> Result<Self, String> {
-        let raw = fs::read_to_string(path).map_err(|e| format!("read {}: {e}", path.display()))?;
-        let sheet: Self = toml::from_str(&raw).map_err(|e| format!("parse {}: {e}", path.display()))?;
+    pub fn load_from_toml(path: &Path) -> crate::Result<Self> {
+        let raw = fs::read_to_string(path)?;
+        let sheet: Self = toml::from_str(&raw)?;
         if sheet.schema != WORKSPACE_SCHEMA {
-            return Err(format!("unsupported sprite schema {}; expected {WORKSPACE_SCHEMA}", sheet.schema));
+            return Err(crate::Error::Invalid(format!("unsupported sprite schema {}; expected {WORKSPACE_SCHEMA}", sheet.schema)));
         }
         Ok(sheet)
     }

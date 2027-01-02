@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //! Pure-Rust binary codec and modpack cook core for client-side Web Worker inspection and
 //! zero-Python browser modpack cooking in BOF3 Studio.
 //!
@@ -134,7 +135,7 @@ mod wasm_abi {
     fn run_json_cook<T, F>(ptr: *const u8, len: usize, f: F) -> *mut u8
     where
         T: serde::de::DeserializeOwned,
-        F: FnOnce(&T) -> Result<Vec<u8>, String>,
+        F: FnOnce(&T) -> Result<Vec<u8>, crate::zip_io::Error>,
     {
         if ptr.is_null() || len == 0 {
             return return_bytes(Err("empty JSON input".into()));
@@ -142,7 +143,7 @@ mod wasm_abi {
         // SAFETY: caller passes a valid linear-memory slice allocated via `bof3_wasm_alloc`.
         let slice = unsafe { core::slice::from_raw_parts(ptr, len) };
         let parsed = serde_json::from_slice::<T>(slice).map_err(|e| format!("invalid cook JSON: {e}"));
-        return_bytes(parsed.and_then(|req| f(&req)))
+        return_bytes(parsed.and_then(|req| f(&req).map_err(|e| e.to_string())))
     }
 
     #[unsafe(no_mangle)]
